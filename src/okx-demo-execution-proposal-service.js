@@ -24,7 +24,8 @@ export async function createOkxDemoExecutionProposal({
   if (!ledger || typeof ledger.createIntent !== "function") fail("DURABLE_EXECUTION_LEDGER_REQUIRED");
   if (typeof intentId !== "string" || !intentId.trim() ||
       typeof accountScopeId !== "string" || !accountScopeId.trim() ||
-      !proposal || typeof proposal !== "object" || !instrument || typeof instrument !== "object" ||\n      !positionTiers || positionTiers.mode !== "demo" || positionTiers.readOnly !== true ||
+      !proposal || typeof proposal !== "object" || !instrument || typeof instrument !== "object" ||
+      !positionTiers || positionTiers.mode !== "demo" || positionTiers.readOnly !== true ||
       !riskState || riskState.mode !== "demo" || riskState.readOnly !== true ||
       riskState.source !== "OKX_DEMO_RECONCILIATION" ||
       !Number.isSafeInteger(now) || !Number.isSafeInteger(expiresAt) || expiresAt <= now ||
@@ -84,7 +85,8 @@ export async function createOkxDemoExecutionProposal({
     triggerPxType:"mark",
     entryPrice:proposal.entryPrice, markPrice:proposal.markPrice,
     stopLossPrice:proposal.stopLossPrice, takeProfitPrice:proposal.takeProfitPrice,
-    liquidationPrice:String(liquidationPrice),\n    liquidationEstimate,
+    liquidationPrice:String(liquidationPrice),
+    liquidationEstimate,
     orderBodyJson:bodyJson,
     marketDataTimestamp:proposal.marketDataTimestamp,
     accountSnapshotTimestamp:riskState.accountSnapshotTimestamp,
