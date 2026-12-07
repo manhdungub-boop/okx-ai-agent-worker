@@ -13,6 +13,23 @@ Standalone Cloudflare Worker project for the OKX AI Agent preview environment.
 - Only the dedicated `POST /api/paper/simulate` route accepts POST; all other non-GET methods are rejected. Unknown routes return 404.
 - Unit tests use Node.js built-in test runner; no third-party runtime dependencies.
 
+### Example simulation request
+
+```http
+POST /api/paper/simulate
+Content-Type: application/json
+
+{
+  "initialCash": 10000,
+  "trades": [
+    { "side": "BUY", "qty": 1, "price": 100 },
+    { "side": "SELL", "qty": 1, "price": 110 }
+  ]
+}
+```
+
+The simulator accepts up to 100 sequential spot-long BUY/SELL fills, rejects sells above the held quantity, enforces a maximum exposure percentage, and returns a stateless portfolio snapshot. It does not fetch live prices for this endpoint; prices are supplied by the caller.
+
 ## Safety boundaries
 
 - This repository is public. Never commit API keys, tokens, passwords, OAuth credentials, private account data, or Cloudflare secrets.
