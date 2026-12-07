@@ -81,3 +81,31 @@ test("rejects missing ticker, mark, or funding data", async () => {
   }});
   await assert.rejects(() => client.getMarketSnapshot(instId), /OKX_MARKET_DATA_MISSING/);
 });
+
+
+test("reads validated closed-candle payloads for the allowlisted SWAP instruments",async()=>{
+ const rows=Array.from({length:40},(_,i)=>{
+  const close=50000+i,ts=String(1800000000000-(39-i)*300000);
+  return [ts,String(close-2),String(close+5),String(close-5),String(close),"10","1","1","1"];
+ });
+ const client=createOkxPublicSwapClient({fetchImpl:async url=>{
+  assert.match(url,/\/api\/v5\/market\/candles\?/);
+  assert.match(url,/instId=BTC-USDT-SWAP/);
+  assert.match(url,/bar=5m/);
+  return response(rows);
+ }});
+ const result=await client.getCandles(instId,"5m",100);
+ assert.equal(result.code,"0");
+ assert.equal(result.source,"OKX_PUBLIC_REST");
+ assert.equal(result.authenticated,false);
+ assert.equal(result.instrumentId,instId);
+ assert.equal(result.data.length,40);
+});
+
+test("rejects malformed SWAP candle timestamps and invalid candle limits",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response(
+  Array.from({length:30},()=>["bad","50000","50010","49990","50000","1","1","1","1"])
+ )});
+ await assert.rejects(()=>client.getCandles(instId,"5m",100),/OKX_CANDLE_ROW_INVALID/);
+ await assert.rejects(()=>client.getCandles(instId,"5m",20),/INVALID_CANDLE_QUERY/);
+});
