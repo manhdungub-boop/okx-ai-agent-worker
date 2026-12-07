@@ -4,7 +4,7 @@ import { createOkxDemoExecutionHttpHandler } from "../src/okx-demo-execution-htt
 
 const fingerprint="a".repeat(64);
 const proposal={instrumentId:"BTC-USDT-SWAP",direction:"long",contracts:"1",entryPrice:"50000",
- stopLossPrice:"49000",takeProfitPrice:"52000",liquidationPrice:"45000",leverage:2,marginMode:"isolated",orderType:"limit"};
+ stopLossPrice:"49000",takeProfitPrice:"52000",leverage:2,marginMode:"isolated",orderType:"limit"};
 function fixture({enabled=true,principal={subject:"owner-subject"},authenticateRequest,submitResult={submitted:true,status:"ACKNOWLEDGED"},cancellationClient=false,cancellationResult={cancelled:true,status:"TERMINAL_STATE_VERIFIED"}}={}){
  const calls=[];
  const coordinator={
@@ -59,7 +59,7 @@ test("proposes only allowlisted input fields and never accepts client market dat
  assert.equal(response.status,201);
  assert.equal((await payload(response)).fingerprint,fingerprint);
  assert.deepEqual(calls[0],["propose",{proposal}]);
- const bad=await handler(req("/api/demo/execution/proposals",{method:"POST",body:{proposal:{...proposal,markPrice:"1"}}}));
+ const bad=await handler(req("/api/demo/execution/proposals",{method:"POST",body:{proposal:{...proposal,liquidationPrice:"45000"}}}));
  assert.equal(bad.status,400);
  assert.equal(calls.length,1);
 });
