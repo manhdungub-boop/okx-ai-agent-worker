@@ -1,4 +1,5 @@
-const SYMBOL = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}$/;\nconst SWAP_SYMBOL = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}-SWAP$/;
+const SYMBOL = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}$/;
+const SWAP_SYMBOL = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}-SWAP$/;
 const ALLOWED_BARS = new Set(["1m", "3m", "5m", "15m", "30m", "1H", "2H", "4H", "1D"]);
 
 function number(value) {
