@@ -297,3 +297,42 @@ test("arbitrage analysis endpoint rejects malformed and oversized bodies", async
   assert.equal(malformed.status, 400);
   assert.equal(oversized.status, 413);
 });
+
+
+test("public arbitrage scan endpoint fetches two venues and analyzes after costs", async () => {
+  const fakeFetch = async url => {
+    const host = new URL(url).hostname;
+    const payload = host === "api.binance.com"
+      ? { bidPrice: "99.8", askPrice: "100" }
+      : { code: "0", data: [{ bidPx: "102.8", askPx: "103", ts: String(Date.now()) }] };
+    return new Response(JSON.stringify(payload), { status: 200 });
+  };
+  const response = await handleRequest(new Request("https://worker.example/api/arbitrage/scan", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      instrument: "BTC-USDT",
+      exchanges: ["binance", "okx"],
+      feeRates: { binance: 0.001, okx: 0.001 }
+    })
+  }), {}, fakeFetch);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.readOnly, true);
+  assert.equal(body.ordersSubmitted, false);
+  assert.equal(body.orderWritesEnabled, false);
+  assert.equal(body.scan.successfulQuotes, 2);
+  assert.equal(body.analysis.bestOpportunity.buyExchange, "binance");
+  assert.equal(body.analysis.bestOpportunity.sellExchange, "okx");
+});
+
+test("public arbitrage scan endpoint requires explicit fee assumptions", async () => {
+  const response = await handleRequest(new Request("https://worker.example/api/arbitrage/scan", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ instrument: "BTC-USDT", exchanges: ["binance", "okx"], feeRates: { binance: 0.001 } })
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.match(body.error, /VALID_FEE_RATE_REQUIRED/);
+});
