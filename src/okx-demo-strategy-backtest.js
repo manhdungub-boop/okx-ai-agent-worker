@@ -8,7 +8,7 @@ function parseCandles(payload,instrumentId){
     payload.instrumentId!==instrumentId||payload.bar!=="5m") fail("TRUSTED_HISTORY_CANDLES_REQUIRED");
  const map=new Map();
  for(const row of payload.data){
-  if(!Array.isArray(row)||row.length<9||typeof row[0]!=="string"||!/^\\d{13}$/.test(row[0])||String(row[8])!=="1")continue;
+  if(!Array.isArray(row)||row.length<9||typeof row[0]!=="string"||!/^\d{13}$/.test(row[0])||String(row[8])!=="1")continue;
   const [ts,o,h,l,c,v]=row.slice(0,6).map(Number);
   if(![ts,o,h,l,c,v].every(finite)||ts<=0||o<=0||h<=0||l<=0||c<=0||v<0||
     h<Math.max(o,c,l)||l>Math.min(o,c,h))fail("HISTORICAL_CANDLE_INVALID");
