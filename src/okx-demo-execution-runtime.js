@@ -47,7 +47,7 @@ export async function createOkxDemoExecutionRuntime({
  if(typeof fetchImpl!=="function"||!cryptoProvider?.subtle||typeof clock!=="function")fail("PREVIEW_RUNTIME_PLATFORM_REQUIRED");
  const allowedSubjects=env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value=>value.trim());
  if(!allowedSubjects.length||allowedSubjects.some(value=>!value)||new Set(allowedSubjects).size!==allowedSubjects.length)fail("GOOGLE_REVIEWER_CONFIGURATION_INVALID");
- const ledgerScopeId=executionEnabled?env.OKX_DEMO_EXECUTION_SCOPE_ID:env.OKX_DEMO_OAUTH_SCOPE_ID;
+ const ledgerScopeId=env.OKX_DEMO_EXECUTION_SCOPE_ID||env.OKX_DEMO_OAUTH_SCOPE_ID;
  if(!text(ledgerScopeId))fail(executionEnabled?"PREVIEW_EXECUTION_CONFIGURATION_REQUIRED":"PREVIEW_OAUTH_SCOPE_REQUIRED");
  const ledger=getOkxDemoExecutionLedgerStub(env,ledgerScopeId);
  const authenticateGoogle=createGoogleReviewerAuthenticator({
