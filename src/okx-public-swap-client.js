@@ -143,6 +143,35 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
+  async function getHistoryCandles(instId, bar = "5m", limit = 300, after) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    if (bar !== "5m" || !Number.isSafeInteger(limit) || limit < 30 || limit > 300 ||
+        (after !== undefined && (typeof after !== "string" || !/^\\d{13}$/.test(after)))) {
+      fail("INVALID_HISTORY_CANDLE_QUERY");
+    }
+    const params = new URLSearchParams({instId,bar,limit:String(limit)});
+    if (after !== undefined) params.set("after",after);
+    const rows = await requestJson(fetchImpl,"/api/v5/market/history-candles?"+params.toString(),timeoutMs);
+    if (rows.length > limit) fail("OKX_HISTORY_CANDLE_COUNT_INVALID");
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length < 9 || typeof row[0] !== "string" ||
+          !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
+        fail("OKX_HISTORY_CANDLE_ROW_INVALID");
+      }
+      const [open,high,low,close,volume]=row.slice(1,6).map(Number);
+      if (![open,high,low,close,volume].every(Number.isFinite) ||
+          open<=0 || high<=0 || low<=0 || close<=0 || volume<0 ||
+          high<Math.max(open,close,low) || low>Math.min(open,close,high)) {
+        fail("OKX_HISTORY_CANDLE_VALUES_INVALID");
+      }
+    }
+    return Object.freeze({
+      code:"0",source:"OKX_PUBLIC_REST",authenticated:false,
+      instrumentId:instId,bar,
+      data:Object.freeze(rows.map(row=>Object.freeze([...row])))
+    });
+  }
+
   async function getPositionTiers(instId) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     const underlying = instId.replace(/-SWAP$/, "");
@@ -165,5 +194,5 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getPositionTiers });
+  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getHistoryCandles, getPositionTiers });
 }
