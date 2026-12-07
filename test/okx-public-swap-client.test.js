@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createOkxPublicSwapClient } from "../src/okx-public-swap-client.js";
+
+const instId = "BTC-USDT-SWAP";
+const instrument = {
+  instType: "SWAP", instId, settleCcy: "USDT", ctType: "linear", state: "live",
+  ctVal: "0.01", ctValCcy: "BTC", lotSz: "1", minSz: "1", tickSz: "0.1"
+};
+const ticker = { instId, last: "60000", bidPx: "59999", askPx: "60001", ts: "1800000000000" };
+const mark = { instId, markPx: "60000", ts: "1800000000001" };
+const funding = { instId, fundingRate: "0.0001", fundingTime: "1800000000000", nextFundingTime: "1800003600000" };
+function response(data, { status = 200, code = "0", contentType = "application/json" } = {}) {
+  return new Response(JSON.stringify({ code, msg: "", data }), { status, headers: { "content-type": contentType } });
+}
+function fakeFetch(url) {
+  const path = new URL(url).pathname;
+  if (path.endsWith("/public/instruments")) return response([instrument]);
+  if (path.endsWith("/market/ticker")) return response([ticker]);
+  if (path.endsWith("/public/mark-price")) return response([mark]);
+  if (path.endsWith("/public/funding-rate")) return response([funding]);
+  throw new Error("UNEXPECTED_ENDPOINT");
+}
+
+test("reads only allowlisted USDT linear SWAP public endpoints without credentials", async () => {
+  const calls = [];
+  const client = createOkxPublicSwapClient({ fetchImpl: async (url, options) => {
+    calls.push({ url, options });
+    return fakeFetch(url);
+  }});
+  const snapshot = await client.getMarketSnapshot(instId);
+  assert.equal(snapshot.instrumentId, instId);
+  assert.equal(snapshot.contractValue, 0.01);
+  assert.equal(snapshot.ctVal, "0.01");
+  assert.equal(snapshot.ctValCcy, "BTC");
+  assert.equal(snapshot.lotSz, "1");
+  assert.equal(snapshot.minSz, "1");
+  assert.equal(snapshot.tickSz, "0.1");
+  assert.equal(snapshot.markPrice, 60000);
+  assert.equal(snapshot.fundingRate, 0.0001);
+  assert.equal(snapshot.nextFundingTime, 1800003600000);
+  assert.equal(snapshot.marketDataTimestamp, 1800000000000);
+  assert.equal(snapshot.authenticated, false);
+  assert.equal(calls.length, 4);
+  for (const call of calls) {
+    assert.equal(new URL(call.url).origin, "https://www.okx.com");
+    assert.equal(call.options.method, "GET");
+    assert.equal(call.options.redirect, "error");
+    assert.equal("authorization" in call.options.headers, false);
+    assert.equal("OK-ACCESS-KEY" in call.options.headers, false);
+  }
+});
+
+test("rejects instruments outside the explicit BTC/ETH USDT-SWAP allowlist", async () => {
+  const client = createOkxPublicSwapClient({ fetchImpl: fakeFetch });
+  await assert.rejects(() => client.getInstrument("BTC-USDT"), /INSTRUMENT_NOT_ALLOWED/);
+});
+
+test("rejects non-linear, non-USDT, or non-live contract metadata", async () => {
+  const client = createOkxPublicSwapClient({ fetchImpl: async url => {
+    const row = { ...instrument, ctType: "inverse" };
+    return response([row]);
+  }});
+  await assert.rejects(() => client.getInstrument(instId), /OKX_INSTRUMENT_NOT_TRADABLE/);
+});
+
+test("rejects exchange API errors and unexpected content types", async () => {
+  const apiError = createOkxPublicSwapClient({ fetchImpl: async () => response([], { code: "50000" }) });
+  await assert.rejects(() => apiError.getInstrument(instId), /OKX_PUBLIC_API_ERROR/);
+  const badType = createOkxPublicSwapClient({ fetchImpl: async () => response([instrument], { contentType: "text/html" }) });
+  await assert.rejects(() => badType.getInstrument(instId), /OKX_PUBLIC_CONTENT_TYPE_INVALID/);
+});
+
+test("rejects missing ticker, mark, or funding data", async () => {
+  const client = createOkxPublicSwapClient({ fetchImpl: async url => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/public/instruments")) return response([instrument]);
+    if (path.endsWith("/market/ticker")) return response([]);
+    if (path.endsWith("/public/mark-price")) return response([mark]);
+    return response([funding]);
+  }});
+  await assert.rejects(() => client.getMarketSnapshot(instId), /OKX_MARKET_DATA_MISSING/);
+});
