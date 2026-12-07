@@ -662,7 +662,7 @@ test("cancellation claim accepts a partial fill but requires the matching active
   const claim=ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now});
   assert.equal(claim.claimed,true);
   const bad={...snapshots,algoOrder:{...snapshots.algoOrder,state:"canceled"}};
-  await assert.rejects(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...bad,now}),/CANCELLATION_PROTECTION_ORDER_MISMATCH|CANCELLATION_ALREADY_CLAIMED/);
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...bad,now}),/CANCELLATION_PROTECTION_ORDER_MISMATCH|CANCELLATION_ALREADY_CLAIMED/);
  }finally{db.close();}
 });
 
@@ -671,13 +671,13 @@ test("cancellation claim rejects stale, mismatched, terminal, and unprotected or
  try{
   const {result,p}=await submittedForCancellation(ledger,authority);
   const good=cancellationSnapshots(p);
-  await assert.rejects(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
    parentOrder:{...good.parentOrder,observedAt:now-6000},algoOrder:good.algoOrder,now}),/CANCELLATION_ORDER_SNAPSHOT_STALE/);
-  await assert.rejects(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
    parentOrder:{...good.parentOrder,ordId:"other-order"},algoOrder:good.algoOrder,now}),/CANCELLATION_PARENT_ORDER_MISMATCH/);
-  await assert.rejects(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
    parentOrder:{...good.parentOrder,state:"canceled"},algoOrder:good.algoOrder,now}),/CANCELLATION_PARENT_ORDER_MISMATCH/);
-  await assert.rejects(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
    parentOrder:good.parentOrder,algoOrder:{...good.algoOrder,slTriggerPx:"18000"},now}),/CANCELLATION_PROTECTION_ORDER_MISMATCH/);
   assert.equal(ledger.getEvents(result.intentId).some(e=>e.event_type==="CANCEL_CLAIMED"),false);
  }finally{db.close();}
