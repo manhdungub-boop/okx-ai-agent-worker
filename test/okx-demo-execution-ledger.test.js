@@ -639,7 +639,7 @@ async function submittedForCancellation(ledger,authority,values={}) {
  return {result,p};
 }
 
-test("durably claims a parent cancellation once after exact live parent and TP/SL verification",async()=>{
+test("durably claims a parent cancellation once after exact unfilled parent verification",async()=>{
  const {db,ledger,authority}=fixture();
  try{
   const {result,p}=await submittedForCancellation(ledger,authority);
