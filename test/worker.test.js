@@ -5,6 +5,14 @@ import { handleRequest } from "../src/index.js";
 const request = (path, method = "GET") =>
   new Request(`https://worker.example${path}`, { method });
 
+const fakeTickerFetch = async (_url, init) => {
+  assert.equal(init.method, "GET");
+  return new Response(JSON.stringify({
+    code: "0",
+    data: [{ last: "100", bidPx: "99", askPx: "101", ts: "123456" }]
+  }), { status: 200 });
+};
+
 test("health endpoint returns service status", async () => {
   const response = await handleRequest(request("/health"));
   assert.equal(response.status, 200);
@@ -30,6 +38,7 @@ test("paper status never submits or persists orders", async () => {
   assert.equal(response.status, 200);
   assert.equal(body.execution, false);
   assert.equal(body.orderWrites, false);
+  assert.equal(body.persistentPositions, false);
 });
 
 test("market ticker validates instrument before network access", async () => {
@@ -49,10 +58,9 @@ test("market ticker validates instrument before network access", async () => {
 
 test("market ticker uses only public GET market endpoint", async () => {
   let requestedUrl = "";
-  let requestedMethod = "";
   const fakeFetch = async (url, init) => {
     requestedUrl = String(url);
-    requestedMethod = init.method;
+    assert.equal(init.method, "GET");
     return new Response(JSON.stringify({
       code: "0",
       data: [{ last: "95000", bidPx: "94999", askPx: "95001", ts: "123456" }]
@@ -66,10 +74,62 @@ test("market ticker uses only public GET market endpoint", async () => {
   );
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(requestedMethod, "GET");
   assert.match(requestedUrl, /^https:\/\/www\.okx\.com\/api\/v5\/market\/ticker\?/);
   assert.equal(body.source, "OKX_PUBLIC_MARKET_DATA");
   assert.equal(body.ticker.last, "95000");
+});
+
+test("paper BUY estimate includes fees and adverse slippage without writing orders", async () => {
+  const response = await handleRequest(
+    request("/api/paper/estimate?instId=BTC-USDT&side=BUY&qty=2"),
+    {},
+    fakeTickerFetch
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.simulatedOnly, true);
+  assert.equal(body.ordersSubmitted, false);
+  assert.equal(body.positionsPersisted, false);
+  assert.equal(body.estimate.entryFillPrice, 101.0505);
+  assert.equal(body.estimate.exitFillPrice, 98.9505);
+  assert.equal(body.estimate.entryFee, 0.202101);
+  assert.equal(body.estimate.exitFee, 0.197901);
+  assert.equal(body.estimate.netPnl, -4.6);
+});
+
+test("paper SELL estimate models opposite-side exit and costs", async () => {
+  const response = await handleRequest(
+    request("/api/paper/estimate?instId=BTC-USDT&side=SELL&qty=2"),
+    {},
+    fakeTickerFetch
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.side, "SELL");
+  assert.equal(body.estimate.entryFillPrice, 98.9505);
+  assert.equal(body.estimate.exitFillPrice, 101.0505);
+  assert.equal(body.estimate.netPnl, -4.6);
+});
+
+test("paper estimate rejects invalid side and quantity before network access", async () => {
+  let called = false;
+  const noNetwork = async () => {
+    called = true;
+    throw new Error("must not be called");
+  };
+  const badSide = await handleRequest(
+    request("/api/paper/estimate?side=HOLD&qty=1"),
+    {},
+    noNetwork
+  );
+  const badQuantity = await handleRequest(
+    request("/api/paper/estimate?side=BUY&qty=0"),
+    {},
+    noNetwork
+  );
+  assert.equal(badSide.status, 400);
+  assert.equal(badQuantity.status, 400);
+  assert.equal(called, false);
 });
 
 test("non-GET requests are rejected", async () => {

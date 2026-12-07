@@ -5,7 +5,9 @@ const JSON_HEADERS = {
 };
 
 const MARKET_ORIGIN = "https://www.okx.com";
-const INSTRUMENT_PATTERN = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}(?:-[A-Z0-9]{2,20})?$/;
+const INSTRUMENT_PATTERN = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}$/;
+const PAPER_FEE_RATE = 0.001;
+const PAPER_SLIPPAGE_RATE = 0.0005;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -16,6 +18,57 @@ function json(data, status = 200) {
 
 function methodNotAllowed() {
   return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+}
+
+async function loadSpotTicker(instrument, fetchImpl) {
+  let upstream;
+  try {
+    upstream = await fetchImpl(
+      `${MARKET_ORIGIN}/api/v5/market/ticker?instId=${encodeURIComponent(instrument)}`,
+      {
+        method: "GET",
+        headers: { "accept": "application/json" },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+  } catch {
+    return { ok: false, response: json({ ok: false, error: "MARKET_DATA_UNAVAILABLE" }, 502) };
+  }
+
+  if (!upstream.ok) {
+    return { ok: false, response: json({ ok: false, error: "MARKET_DATA_UPSTREAM_ERROR" }, 502) };
+  }
+
+  let payload;
+  try {
+    payload = await upstream.json();
+  } catch {
+    return { ok: false, response: json({ ok: false, error: "INVALID_MARKET_DATA_RESPONSE" }, 502) };
+  }
+
+  const ticker = payload?.data?.[0];
+  const bid = Number(ticker?.bidPx);
+  const ask = Number(ticker?.askPx);
+  const last = Number(ticker?.last);
+
+  if (payload?.code !== "0" || !ticker || !Number.isFinite(bid) ||
+      !Number.isFinite(ask) || bid <= 0 || ask <= 0 || bid > ask) {
+    return { ok: false, response: json({ ok: false, error: "MARKET_DATA_NOT_FOUND_OR_INVALID" }, 502) };
+  }
+
+  return {
+    ok: true,
+    ticker: {
+      bid,
+      ask,
+      last: Number.isFinite(last) && last > 0 ? last : null,
+      timestamp: ticker.ts ?? null
+    }
+  };
+}
+
+function round(value) {
+  return Number(value.toFixed(8));
 }
 
 export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
@@ -50,57 +103,92 @@ export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
       enabled: true,
       execution: false,
       orderWrites: false,
-      note: "Paper-only preview. No exchange orders are submitted or persisted."
+      persistentPositions: false,
+      note: "Paper-only estimates. No orders are submitted and no positions are persisted."
     });
   }
 
-  if (url.pathname === "/api/market/ticker") {
+  if (url.pathname === "/api/market/ticker" || url.pathname === "/api/paper/estimate") {
     const instrument = url.searchParams.get("instId") ?? "BTC-USDT";
     if (!INSTRUMENT_PATTERN.test(instrument)) {
-      return json({ ok: false, error: "INVALID_INSTRUMENT" }, 400);
+      return json({ ok: false, error: "INVALID_SPOT_INSTRUMENT" }, 400);
     }
 
-    let upstream;
-    try {
-      upstream = await fetchImpl(
-        `${MARKET_ORIGIN}/api/v5/market/ticker?instId=${encodeURIComponent(instrument)}`,
-        {
-          method: "GET",
-          headers: { "accept": "application/json" },
-          signal: AbortSignal.timeout(8000)
+    if (url.pathname === "/api/paper/estimate") {
+      const side = (url.searchParams.get("side") ?? "").toUpperCase();
+      const quantity = Number(url.searchParams.get("qty"));
+      if (side !== "BUY" && side !== "SELL") {
+        return json({ ok: false, error: "SIDE_MUST_BE_BUY_OR_SELL" }, 400);
+      }
+      if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000) {
+        return json({ ok: false, error: "INVALID_QUANTITY" }, 400);
+      }
+    }
+
+    const result = await loadSpotTicker(instrument, fetchImpl);
+    if (!result.ok) return result.response;
+
+    if (url.pathname === "/api/market/ticker") {
+      return json({
+        ok: true,
+        source: "OKX_PUBLIC_MARKET_DATA",
+        readOnly: true,
+        instrument,
+        ticker: {
+          last: result.ticker.last === null ? null : String(result.ticker.last),
+          bidPx: String(result.ticker.bid),
+          askPx: String(result.ticker.ask),
+          timestamp: result.ticker.timestamp
         }
-      );
-    } catch {
-      return json({ ok: false, error: "MARKET_DATA_UNAVAILABLE" }, 502);
+      });
     }
 
-    if (!upstream.ok) {
-      return json({ ok: false, error: "MARKET_DATA_UPSTREAM_ERROR" }, 502);
-    }
+    const side = url.searchParams.get("side").toUpperCase();
+    const quantity = Number(url.searchParams.get("qty"));
+    const entryReference = side === "BUY" ? result.ticker.ask : result.ticker.bid;
+    const exitReference = side === "BUY" ? result.ticker.bid : result.ticker.ask;
+    const entryFill = entryReference * (1 + (side === "BUY" ? PAPER_SLIPPAGE_RATE : -PAPER_SLIPPAGE_RATE));
+    const exitFill = exitReference * (1 + (side === "BUY" ? -PAPER_SLIPPAGE_RATE : PAPER_SLIPPAGE_RATE));
+    const entryNotional = entryFill * quantity;
+    const exitNotional = exitFill * quantity;
+    const entryFee = entryNotional * PAPER_FEE_RATE;
+    const exitFee = exitNotional * PAPER_FEE_RATE;
+    const grossPnl = side === "BUY"
+      ? (exitFill - entryFill) * quantity
+      : (entryFill - exitFill) * quantity;
+    const netPnl = grossPnl - entryFee - exitFee;
 
-    let payload;
-    try {
-      payload = await upstream.json();
-    } catch {
-      return json({ ok: false, error: "INVALID_MARKET_DATA_RESPONSE" }, 502);
-    }
-
-    if (payload?.code !== "0" || !Array.isArray(payload.data) || payload.data.length === 0) {
-      return json({ ok: false, error: "MARKET_DATA_NOT_FOUND" }, 502);
-    }
-
-    const ticker = payload.data[0];
     return json({
       ok: true,
-      source: "OKX_PUBLIC_MARKET_DATA",
-      readOnly: true,
+      mode: "paper",
+      simulatedOnly: true,
+      ordersSubmitted: false,
+      positionsPersisted: false,
       instrument,
-      ticker: {
-        last: ticker.last ?? null,
-        bidPx: ticker.bidPx ?? null,
-        askPx: ticker.askPx ?? null,
-        timestamp: ticker.ts ?? null
-      }
+      side,
+      quantity,
+      quote: {
+        bid: result.ticker.bid,
+        ask: result.ticker.ask,
+        timestamp: result.ticker.timestamp
+      },
+      assumptions: {
+        feeRatePerSide: PAPER_FEE_RATE,
+        slippageRatePerSide: PAPER_SLIPPAGE_RATE,
+        feeRatePercent: PAPER_FEE_RATE * 100,
+        slippageRatePercent: PAPER_SLIPPAGE_RATE * 100
+      },
+      estimate: {
+        entryFillPrice: round(entryFill),
+        exitFillPrice: round(exitFill),
+        entryNotional: round(entryNotional),
+        exitNotional: round(exitNotional),
+        entryFee: round(entryFee),
+        exitFee: round(exitFee),
+        grossPnl: round(grossPnl),
+        netPnl: round(netPnl)
+      },
+      disclaimer: "Illustrative immediate round-trip estimate using public bid/ask. Actual fees, liquidity, fills and slippage vary. This does not create an order or a persistent position."
     });
   }
 
