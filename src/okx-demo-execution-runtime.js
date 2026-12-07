@@ -125,7 +125,7 @@ export async function createOkxDemoExecutionRuntime({
  });
  const coordinator=createOkxDemoExecutionCoordinator({
   mode:"demo",accountScopeId:env.OKX_DEMO_EXECUTION_SCOPE_ID,
-  getRiskState:refreshRiskState,publicClient,ledger,approvalGate,
+  getRiskState:refreshRiskState,publicClient,getLeverageInfo:instId=>accountClient.getLeverageInfo(instId),ledger,approvalGate,
   executionClient,reconciler,policy,cryptoProvider,clock,approvalTtlMs:60000,maxSnapshotAgeMs:5000
  });
  return createOkxDemoExecutionHttpHandler({
