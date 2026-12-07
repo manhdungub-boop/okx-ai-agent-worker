@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "okx-ai-agent-preview",
+  "main": "src/okx-demo-worker-cloudflare.js",
+  "compatibility_date": "2026-11-30",
+  "compatibility_flags": [],
+  "account_id": "859ef7c124fc1dd9bdd0e38d70ee10c9",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "usage_model": "standard",
+  "vars": {
+    "OKX_DEMO_MODE": "demo",
+    "OKX_DEMO_EXECUTION_ENABLED": "false",
+    "OKX_DEMO_ORDER_WRITES_ENABLED": "false",
+    "OKX_DEMO_EXECUTION_SCOPE_ID": "okx-demo-preview-v1",
+    "OKX_DEMO_OAUTH_SCOPE_ID": "okx-demo-preview-oauth-v1",
+    "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
+    "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
+    "OKX_DEMO_PREVIEW_ORIGIN": "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "OKX_DEMO_LEDGER",
+        "class_name": "OkxDemoSnapshotLedger"
+      },
+      {
+        "name": "OKX_DEMO_EXECUTION_LEDGER",
+        "class_name": "OkxDemoExecutionLedger"
+      }
+    ]
+  },
+  "exports": {
+    "OkxDemoSnapshotLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "OkxDemoExecutionLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}
