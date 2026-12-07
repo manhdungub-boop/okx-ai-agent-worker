@@ -74,7 +74,7 @@ test("read-only account health requires a reviewer session and performs no excha
   OKX_DEMO_API_KEY:"demo-key",OKX_DEMO_SECRET_KEY:"demo-secret",OKX_DEMO_PASSPHRASE:"demo-passphrase",
   OKX_DEMO_EXECUTION_LEDGER:{
    idFromName(){return "oauth-object-id";},
-   get(){return {async resolveReviewerSession(){return null;},async touchReviewerSession(){return null;}};}
+   get(){return {async createOAuthTransaction(){return {created:true};},async consumeOAuthTransaction(){return null;},async createReviewerSession(){return {created:true};},async resolveReviewerSession(){return null;},async revokeReviewerSession(){return {revoked:true};},async admitOAuthStart(){return {allowed:true,retryAt:Date.now()+60000};},async touchReviewerSession(){return null;}};}
   }
  });
  const handle=await createOkxDemoExecutionRuntime({
@@ -96,8 +96,9 @@ test("authenticated read-only account health verifies Demo private REST without 
   OKX_DEMO_EXECUTION_LEDGER:{
    idFromName(name){assert.equal(name,"okx-demo-execution-v1:oauth-test-scope");return "oauth-object-id";},
    get(){return {
-    async resolveReviewerSession(input){assert.match(input.sessionHash,/^[a-f0-9]{64}$/);return session;},
-    async touchReviewerSession(){return session;}
+    async createOAuthTransaction(){return {created:true};},async consumeOAuthTransaction(){return null;},
+    async createReviewerSession(){return {created:true};},async resolveReviewerSession(input){assert.match(input.sessionHash,/^[a-f0-9]{64}$/);return session;},
+    async revokeReviewerSession(){return {revoked:true};},async admitOAuthStart(){return {allowed:true,retryAt:now+60000};},async touchReviewerSession(){return session;}
    };}
   }
  });
