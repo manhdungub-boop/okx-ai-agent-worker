@@ -115,5 +115,33 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  return Object.freeze({ getInstrument, getMarketSnapshot });
+  async function getCandles(instId, bar = "5m", limit = 100) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    const bars = new Set(["1m","3m","5m","15m","30m","1H","2H","4H","1D"]);
+    if (!bars.has(bar) || !Number.isSafeInteger(limit) || limit < 30 || limit > 300) {
+      fail("INVALID_CANDLE_QUERY");
+    }
+    const rows = await requestJson(fetchImpl,
+      "/api/v5/market/candles?instId=" + encodeURIComponent(instId) +
+      "&bar=" + encodeURIComponent(bar) + "&limit=" + String(limit), timeoutMs);
+    if (rows.length < 30 || rows.length > limit) fail("OKX_CANDLE_COUNT_INVALID");
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length < 9 || typeof row[0] !== "string" ||
+          !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
+        fail("OKX_CANDLE_ROW_INVALID");
+      }
+      const [open,high,low,close,volume]=row.slice(1,6).map(Number);
+      if (![open,high,low,close,volume].every(Number.isFinite) ||
+          open<=0 || high<=0 || low<=0 || close<=0 || volume<0 ||
+          high<Math.max(open,close,low) || low>Math.min(open,close,high)) {
+        fail("OKX_CANDLE_VALUES_INVALID");
+      }
+    }
+    return Object.freeze({
+      code:"0",data:Object.freeze(rows.map(row=>Object.freeze([...row]))),
+      source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar
+    });
+  }
+
+  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles });
 }
