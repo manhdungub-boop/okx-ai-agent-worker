@@ -119,8 +119,8 @@ export default {
       request.method==="GET"&&["/auth/session","/auth/google/start","/auth/google/sub-diagnostic/start",
         "/auth/google/sub-diagnostic/connectivity","/auth/google/sub-diagnostic/jwks","/auth/google/callback"].includes(url.pathname)||
       request.method==="POST"&&url.pathname==="/auth/logout";
-    const readOnlyAccountRoute=request.method==="GET"&&url.pathname==="/api/demo/account/health";
-    if(env?.OKX_DEMO_EXECUTION_ENABLED!=="true"&&!oauthRoute&&!readOnlyAccountRoute) {
+    const readOnlyReviewerRoute=request.method==="GET"&&["/api/demo/account/health","/api/demo/strategy/backtest"].includes(url.pathname);
+    if(env?.OKX_DEMO_EXECUTION_ENABLED!=="true"&&!oauthRoute&&!readOnlyReviewerRoute) {
       return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
     }
     try {
