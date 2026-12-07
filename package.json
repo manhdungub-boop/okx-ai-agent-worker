@@ -6,7 +6,7 @@
   "description": "Read-only OKX market data and paper-trading preview Worker",
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/paper-ledger.js && node --check src/okx-orderbook.js"
+    "check": "node --check src/index.js && node --check src/paper-ledger.js && node --check src/okx-orderbook.js && node --check src/okx-signal.js"
   },
   "engines": {
     "node": ">=20"
