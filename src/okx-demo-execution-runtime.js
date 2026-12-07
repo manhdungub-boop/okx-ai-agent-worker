@@ -1,6 +1,8 @@
 import { createGoogleReviewerAuthenticator } from "./google-reviewer-authenticator.js";
 import { createOkxDemoWebCryptoSigner } from "./okx-demo-webcrypto-signer.js";
 import { createOkxDemoOrderSigner } from "./okx-demo-order-signer.js";
+import { createOkxDemoCancelSigner } from "./okx-demo-cancel-signer.js";
+import { createOkxDemoCancellationClient } from "./okx-demo-cancellation-client.js";
 import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
 import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
 import { createOkxDemoRiskStateProvider } from "./okx-demo-risk-state-provider.js";
@@ -111,12 +113,22 @@ export async function createOkxDemoExecutionRuntime({
  const reconciler=createOkxDemoOrderReconciler({
   mode:"demo",accountClient,getRiskState:refreshRiskState,ledger,clock,maxSnapshotAgeMs:5000
  });
+ const cancelSignerAuthority=Object.freeze({capability:"preview-demo-cancel-signing"});
+ const cancelSigner=createOkxDemoCancelSigner({
+  mode:"demo",writeEnabled:true,apiKey:env.OKX_DEMO_API_KEY,
+  secretKey:env.OKX_DEMO_SECRET_KEY,passphrase:env.OKX_DEMO_PASSPHRASE,
+  signingAuthority:cancelSignerAuthority,cryptoProvider,clock
+ });
+ const cancellationClient=createOkxDemoCancellationClient({
+  mode:"demo",writeEnabled:true,signer:cancelSigner,signerAuthority:cancelSignerAuthority,
+  ledger,accountClient,reconciler,fetchImpl,clock,timeoutMs:8000
+ });
  const coordinator=createOkxDemoExecutionCoordinator({
   mode:"demo",accountScopeId:env.OKX_DEMO_EXECUTION_SCOPE_ID,
   getRiskState:refreshRiskState,publicClient,ledger,approvalGate,
   executionClient,reconciler,policy,cryptoProvider,clock,approvalTtlMs:60000,maxSnapshotAgeMs:5000
  });
  return createOkxDemoExecutionHttpHandler({
-  enabled:true,coordinator,ledger,authenticateRequest:authenticate
+  enabled:true,coordinator,ledger,authenticateRequest:authenticate,cancellationClient
  });
 }
