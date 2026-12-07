@@ -48,12 +48,12 @@ test("rejects stale market snapshots before returning strategy signals",async()=
  await assert.rejects(()=>scanner.scanInstrument("BTC-USDT-SWAP"),/TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED/);
 });
 
-test("rejects unsupported instruments and does not expose an execution method",()=>{
+test("rejects unsupported instruments and does not expose an execution method",async()=>{
  const scanner=createOkxDemoStrategyScanner({
   mode:"demo",publicClient:{getCandles:async()=>candles(),getMarketSnapshot:async()=>market("BTC-USDT-SWAP")}
  });
  assert.equal(typeof scanner.scanAll,"function");
  assert.equal(scanner.submitOrder,undefined);
  assert.equal(scanner.approveIntent,undefined);
- assert.rejects(()=>scanner.scanInstrument("DOGE-USDT-SWAP"),/INSTRUMENT_NOT_ALLOWED/);
+ await assert.rejects(()=>scanner.scanInstrument("DOGE-USDT-SWAP"),/INSTRUMENT_NOT_ALLOWED/);
 });
