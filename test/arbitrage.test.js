@@ -84,11 +84,13 @@ test("invalid symbols, venues, prices and fee assumptions are rejected", () => {
     nowMs,
     quotes: [quote("binance", 99, 100), quote("okx", 102, 103)]
   }), /INVALID_SPOT_INSTRUMENT/);
-  assert.throws(() => analyzeCrossExchangeQuotes({
+  const unsupportedVenue = analyzeCrossExchangeQuotes({
     instrument: "BTC-USDT",
     nowMs,
     quotes: [quote("binance", 99, 100), quote("unknown", 102, 103)]
-  }), /QUOTES_MUST_CONTAIN/);
+  });
+  assert.equal(unsupportedVenue.evaluatedQuotes, 1);
+  assert.equal(unsupportedVenue.rejectedQuotes.invalid, 1);
   const result = analyzeCrossExchangeQuotes({
     instrument: "BTC-USDT",
     nowMs,
