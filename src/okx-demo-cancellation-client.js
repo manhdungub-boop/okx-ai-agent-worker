@@ -126,6 +126,7 @@ export function createOkxDemoCancellationClient({
 
     const controller = new AbortController();
     let timer;
+    let result;
     try {
       const timeout = new Promise((_,reject)=>{
         timer=setTimeout(()=>{controller.abort();reject(new Error("OKX_DEMO_CANCEL_TIMEOUT"));},timeoutMs);
@@ -137,39 +138,7 @@ export function createOkxDemoCancellationClient({
         });
         return readJson(response);
       })();
-      const result = await Promise.race([operation,timeout]);
-      if (!result || typeof result.code !== "string" || !Array.isArray(result.data) || result.data.length !== 1) {
-        fail("OKX_DEMO_CANCEL_RESPONSE_AMBIGUOUS");
-      }
-      const item=result.data[0];
-      if (result.code !== "0" || item?.sCode !== "0" ||
-          item.clOrdId !== proposal.clientOrderId || item.ordId !== exchangeOrderId) {
-        await ledger.recordCancellationOutcome({
-          intentId,operationId:claim.operationId,outcome:"UNKNOWN",
-          exchangeCode:typeof item?.sCode==="string"?item.sCode:result.code,now:clock()
-        });
-        await reconciler.reconcileIntent(intentId);
-        return Object.freeze({cancelled:false,status:"CANCEL_EXCHANGE_OUTCOME_UNRESOLVED",intentId,operationId:claim.operationId});
-      }
-      await ledger.recordCancellationOutcome({
-        intentId,operationId:claim.operationId,outcome:"ACKNOWLEDGED",
-        exchangeCode:item.sCode,now:clock()
-      });
-      const reconciliation=await reconciler.reconcileIntent(intentId);
-      if (["CANCELED","FILLED","REJECTED"].includes(reconciliation?.state)) {
-        const verified=await ledger.recordCancellationVerification({
-          intentId,operationId:claim.operationId,terminalState:reconciliation.state,now:clock()
-        });
-        return Object.freeze({
-          cancelled:reconciliation.state==="CANCELED",
-          status:"TERMINAL_STATE_VERIFIED",intentId,operationId:claim.operationId,
-          terminalState:reconciliation.state,verification:verified
-        });
-      }
-      return Object.freeze({
-        cancelled:false,status:"CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ",
-        intentId,operationId:claim.operationId,reconciliation
-      });
+      result = await Promise.race([operation,timeout]);
     } catch {
       await ledger.recordCancellationOutcome({
         intentId,operationId:claim.operationId,outcome:"UNKNOWN",now:clock()
@@ -182,6 +151,60 @@ export function createOkxDemoCancellationClient({
     } finally {
       clearTimeout(timer);
     }
+
+    if (!result || typeof result.code !== "string" || !Array.isArray(result.data) || result.data.length !== 1) {
+      await ledger.recordCancellationOutcome({
+        intentId,operationId:claim.operationId,outcome:"UNKNOWN",now:clock()
+      });
+      await reconciler.reconcileIntent(intentId);
+      return Object.freeze({cancelled:false,status:"CANCEL_RESPONSE_AMBIGUOUS_SCOPE_FROZEN",intentId,operationId:claim.operationId});
+    }
+    const item=result.data[0];
+    if (result.code !== "0" || item?.sCode !== "0" ||
+        item.clOrdId !== proposal.clientOrderId || item.ordId !== exchangeOrderId) {
+      await ledger.recordCancellationOutcome({
+        intentId,operationId:claim.operationId,outcome:"UNKNOWN",
+        exchangeCode:typeof item?.sCode==="string"?item.sCode:result.code,now:clock()
+      });
+      await reconciler.reconcileIntent(intentId);
+      return Object.freeze({cancelled:false,status:"CANCEL_EXCHANGE_OUTCOME_UNRESOLVED",intentId,operationId:claim.operationId});
+    }
+    try {
+      await ledger.recordCancellationOutcome({
+        intentId,operationId:claim.operationId,outcome:"ACKNOWLEDGED",
+        exchangeCode:item.sCode,now:clock()
+      });
+    } catch {
+      await ledger.freezeScope({intentId,reason:"CANCEL_ACK_LEDGER_WRITE_FAILED",now:clock()});
+      return Object.freeze({cancelled:false,status:"CANCEL_ACK_LEDGER_WRITE_FAILED_SCOPE_FROZEN",intentId,operationId:claim.operationId});
+    }
+
+    let reconciliation;
+    try {
+      reconciliation=await reconciler.reconcileIntent(intentId);
+    } catch {
+      await ledger.freezeScope({intentId,reason:"CANCEL_TERMINAL_RECONCILIATION_FAILED",now:clock()});
+      return Object.freeze({cancelled:false,status:"CANCEL_ACKNOWLEDGED_RECONCILIATION_FAILED_SCOPE_FROZEN",intentId,operationId:claim.operationId});
+    }
+    if (["CANCELED","FILLED","REJECTED"].includes(reconciliation?.state) && reconciliation?.observation) {
+      try {
+        const verified=await ledger.recordCancellationVerification({
+          intentId,operationId:claim.operationId,observation:reconciliation.observation,now:clock()
+        });
+        return Object.freeze({
+          cancelled:reconciliation.state==="CANCELED",
+          status:"TERMINAL_STATE_VERIFIED",intentId,operationId:claim.operationId,
+          terminalState:reconciliation.state,verification:verified
+        });
+      } catch {
+        await ledger.freezeScope({intentId,reason:"CANCEL_TERMINAL_VERIFICATION_FAILED",now:clock()});
+        return Object.freeze({cancelled:false,status:"CANCEL_TERMINAL_VERIFICATION_FAILED_SCOPE_FROZEN",intentId,operationId:claim.operationId});
+      }
+    }
+    return Object.freeze({
+      cancelled:false,status:"CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ",
+      intentId,operationId:claim.operationId,reconciliation
+    });
   }
 
   return Object.freeze({mode:"demo",writeEnabled:true,cancelUnfilledIntent});
