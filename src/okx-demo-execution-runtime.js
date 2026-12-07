@@ -68,10 +68,52 @@ export async function createOkxDemoExecutionRuntime({
     "x-content-type-options":"nosniff","vary":"cookie"}
   });
  };
+ const accountHealth=async(request,existingClient=null)=>{
+  const reviewer=await authenticateRequest(request);
+  const headers={"content-type":"application/json; charset=utf-8","cache-control":"no-store, max-age=0",
+   "pragma":"no-cache","x-content-type-options":"nosniff","vary":"cookie"};
+  if(!reviewer||!Array.isArray(reviewer.roles)||!reviewer.roles.includes("reviewer")){
+   return new Response(JSON.stringify({error:"REVIEWER_AUTHENTICATION_REQUIRED"}),{status:401,headers});
+  }
+  const credentials=["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE"];
+  if(credentials.some(key=>!text(env[key]))){
+   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE"}),{status:503,headers});
+  }
+  const now=clock();
+  if(!Number.isSafeInteger(now)||now<=0){
+   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE"}),{status:503,headers});
+  }
+  try{
+   const client=existingClient||createOkxDemoWorkerAccountClient({
+    mode:"demo",readOnly:true,
+    signer:createOkxDemoWebCryptoSigner({mode:"demo",readOnly:true,
+     apiKey:env.OKX_DEMO_API_KEY,secretKey:env.OKX_DEMO_SECRET_KEY,
+     passphrase:env.OKX_DEMO_PASSPHRASE,cryptoProvider,clock}),
+    fetchImpl,timeoutMs:5000
+   });
+   const [config,balance,positions,risk]=await Promise.all([
+    client.getAccountConfig(),client.getBalance(),client.getPositions(),client.getAccountPositionRisk()
+   ]);
+   const validTagged=value=>value?.source==="OKX_DEMO_PRIVATE_REST"&&value.mode==="demo"&&value.readOnly===true&&Array.isArray(value.data);
+   if(!validTagged(config)||!validTagged(balance)||!validTagged(positions)||!validTagged(risk)||
+      config.data.length!==1||!Array.isArray(balance.data[0]?.details)||
+      !Array.isArray(risk.data[0]?.posData))throw new Error("DEMO_ACCOUNT_READ_INVALID");
+   return new Response(JSON.stringify({
+    status:"OK",mode:"demo",readOnly:true,exchangeOrderWrites:false,
+    observedAt:now,positionMode:config.data[0].posMode,
+    balanceAssetCount:balance.data[0].details.length,
+    positionsCount:positions.data.length,
+    riskPositionCount:risk.data[0].posData.length
+   }),{status:200,headers});
+  }catch{
+   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE"}),{status:503,headers});
+  }
+ };
  if(!executionEnabled||!orderWritesEnabled){
   return async request=>{
    const url=new URL(request.url);
    if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
+   if(request.method==="GET"&&url.pathname==="/api/demo/account/health")return accountHealth(request);
    const oauthResponse=await oauthHandler(request);
    return oauthResponse||new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   };
@@ -165,6 +207,7 @@ export async function createOkxDemoExecutionRuntime({
  return async request=>{
   const url=new URL(request.url);
   if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
+  if(request.method==="GET"&&url.pathname==="/api/demo/account/health")return accountHealth(request,accountClient);
   const oauthResponse=await oauthHandler(request);
   return oauthResponse||executionHandler(request);
  };
