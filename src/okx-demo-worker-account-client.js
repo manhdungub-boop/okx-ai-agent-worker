@@ -101,7 +101,7 @@ export function createOkxDemoWorkerAccountClient({
   }
   async function getFillsHistory({instId,ordId,after,limit=100}={}) {
     validateHistoryQuery({instId,after,limit});
-    if(ordId!==undefined&&(typeof ordId!=="string"||!/\d{1,24}$/.test(ordId)))fail("INVALID_HISTORY_ORDER_ID");
+    if(ordId!==undefined&&(typeof ordId!=="string"||!/^\d{1,24}$/.test(ordId)))fail("INVALID_HISTORY_ORDER_ID");
     const params=new URLSearchParams({instType:"SWAP",instId,limit:String(limit)});
     if(ordId!==undefined)params.set("ordId",ordId);
     if(after!==undefined)params.set("after",after);
