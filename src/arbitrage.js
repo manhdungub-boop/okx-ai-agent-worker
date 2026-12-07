@@ -59,11 +59,6 @@ export function analyzeCrossExchangeQuotes(input) {
       rejected.invalid += 1;
       continue;
     }
-    if (seenExchanges.has(exchange)) {
-      rejected.duplicate += 1;
-      continue;
-    }
-    seenExchanges.add(exchange);
     if (ts > nowMs + 5000) {
       rejected.future += 1;
       continue;
@@ -72,6 +67,11 @@ export function analyzeCrossExchangeQuotes(input) {
       rejected.stale += 1;
       continue;
     }
+    if (seenExchanges.has(exchange)) {
+      rejected.duplicate += 1;
+      continue;
+    }
+    seenExchanges.add(exchange);
     valid.push({ exchange, bid, ask, timestamp: ts, feeRate });
   }
 
