@@ -1,5 +1,5 @@
 const ALLOWED = new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
-const DECIMAL = /^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/;
+const DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const DEFAULT_LIQUIDATION_FEE_RATE = 0.001;
 
 function fail(code) { throw new Error(code); }
@@ -40,7 +40,7 @@ export function estimateOkxIsolatedUsdtSwapLiquidation({
   const rows = tiers.data.map(row => {
     if (!row || row.instType !== "SWAP" || row.tdMode !== "isolated" ||
         row.uly !== instrumentId.replace(/-SWAP$/, "") ||
-        !/^\\d+$/.test(String(row.tier)) ||
+        !/^\d+$/.test(String(row.tier)) ||
         typeof row.minSz !== "string" || !DECIMAL.test(row.minSz) && row.minSz !== "0" ||
         typeof row.maxSz !== "string" || !DECIMAL.test(row.maxSz) ||
         typeof row.mmr !== "string" || !DECIMAL.test(row.mmr) ||
