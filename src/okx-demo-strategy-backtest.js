@@ -34,8 +34,7 @@ function indicators(candles){
   else {if(change>0)gains=(gains*13+change)/14;else losses=(losses*13-change)/14;}
   if(i>=14){const rs=losses===0?(gains===0?1e9:1e9):gains/losses;rsi14[i]=losses===0?(gains===0?50:100):100-100/(1+rs);}
   const tr=Math.max(c.high-c.low,Math.abs(c.high-p.close),Math.abs(c.low-p.close));
-  if(i<=14)trSum+=tr;
-  else if(i===15){trSum/=14;trSum=(trSum*13+tr)/14;}
+  if(i<=14){trSum+=tr;if(i===14)trSum/=14;}
   else trSum=(trSum*13+tr)/14;
   if(i>=14)atr14[i]=trSum;
  }
@@ -76,7 +75,7 @@ function metrics(trades){
   equity*=1+r;peak=Math.max(peak,equity);maxDrawdown=Math.max(maxDrawdown,(peak-equity)/peak);
  }
  return Object.freeze({tradeCount:trades.length,winRate:trades.length?wins/trades.length:0,
-  expectancyPct:trades.length?sum/trades.length*100:0,profitFactor:losses>0?gains/losses:gains>0?Infinity:0,
+  expectancyPct:trades.length?sum/trades.length*100:0,profitFactor:losses>0?gains/losses:gains>0?999:0,
   totalReturnPct:(equity-1)*100,maxDrawdownPct:maxDrawdown*100});
 }
 
