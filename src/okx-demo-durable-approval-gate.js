@@ -17,6 +17,9 @@ export function createOkxDemoDurableApprovalGate({ledger,authenticateRequest}={}
     catch { return null; }
     if(!principal||!text(principal.subject)||!Array.isArray(principal.roles)||
         !principal.roles.includes("reviewer")) return null;
+    if(typeof principal.sessionSecret==="string"&&/^[A-Za-z0-9_-]{43}$/.test(principal.sessionSecret)){
+      return {subject:principal.subject,sessionSecret:principal.sessionSecret};
+    }
     const authorization=request.headers.get("Authorization");
     const match=typeof authorization==="string"?authorization.match(/^Bearer ([A-Za-z0-9_.-]+)$/):null;
     if(!match||!match[1]) return null;
@@ -28,7 +31,7 @@ export function createOkxDemoDurableApprovalGate({ledger,authenticateRequest}={}
     if(!principal) return Object.freeze({approved:false,reason:"AUTHENTICATION_REQUIRED"});
     try {
       return await ledger.approveIntent({
-        intentId,fingerprint,confirmationPhrase,idToken:principal.idToken
+        intentId,fingerprint,confirmationPhrase,...(principal.sessionSecret?{sessionSecret:principal.sessionSecret}:{idToken:principal.idToken})
       });
     } catch {
       return Object.freeze({approved:false,reason:"DURABLE_APPROVAL_FAILED"});
@@ -40,7 +43,7 @@ export function createOkxDemoDurableApprovalGate({ledger,authenticateRequest}={}
     if(!principal) return Object.freeze({rejected:false,reason:"AUTHENTICATION_REQUIRED"});
     try {
       return await ledger.rejectIntent({
-        intentId,fingerprint,confirmationPhrase,idToken:principal.idToken
+        intentId,fingerprint,confirmationPhrase,...(principal.sessionSecret?{sessionSecret:principal.sessionSecret}:{idToken:principal.idToken})
       });
     } catch {
       return Object.freeze({rejected:false,reason:"DURABLE_REJECTION_FAILED"});
