@@ -40,5 +40,5 @@ test("fails closed on untrusted, wrong instrument, incomplete or ambiguous tier 
  assert.throws(()=>estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:{...tiers,source:"caller"}}),/TRUSTED_POSITION_TIERS_REQUIRED/);
  assert.throws(()=>estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:{...tiers,instrumentId:"ETH-USDT-SWAP"}}),/TRUSTED_POSITION_TIERS_REQUIRED/);
  assert.throws(()=>estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:{...tiers,data:[]}}),/TRUSTED_POSITION_TIERS_REQUIRED/);
- assert.throws(()=>estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:{...tiers,data:[...tiers.data,...tiers.data]}}),/POSITION_TIER_NOT_UNAMBIGUOUS/);
+ assert.throws(()=>estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:{...tiers,data:[...tiers.data,...tiers.data]}}),/POSITION_TIER_TABLE_AMBIGUOUS/);
 });
