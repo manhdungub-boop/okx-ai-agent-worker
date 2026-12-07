@@ -20,6 +20,7 @@ const RESERVED = Object.freeze([
 const TERMINAL = new Set(["REJECTED", "FILLED", "CANCELED"]);
 const text = value => typeof value === "string" && value.trim().length > 0;
 const positive = value => typeof value === "number" && Number.isFinite(value) && value > 0;
+const positiveOrZeroMoney = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const nonNegativeDecimalString = value => typeof value === "string" && /^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value);
 const positiveDecimalString = value => nonNegativeDecimalString(value) && /[1-9]/.test(value);
 function compareDecimalStrings(a,b) {
@@ -489,10 +490,20 @@ export class OkxDemoExecutionLedger {
     });
   }
 
-  recordCancellationVerification({ intentId, operationId, terminalState, now = this.clock() } = {}) {
-    if (!text(intentId) || !text(operationId) || !["CANCELED", "FILLED", "REJECTED"].includes(terminalState) || !integer(now)) {
+  recordCancellationVerification({ intentId, operationId, observation, now = this.clock() } = {}) {
+    if (!text(intentId) || !text(operationId) || !observation || observation.verified !== true ||
+        !["CANCELED", "FILLED", "REJECTED"].includes(observation.state) ||
+        observation.parentTerminal !== true || observation.positionReconciled !== true ||
+        typeof observation.protectionVerified !== "boolean" ||
+        !Number.isSafeInteger(observation.observedAt) || !Number.isSafeInteger(observation.exchangeOrderUpdatedAt) ||
+        !Number.isSafeInteger(observation.accountSnapshotAt) || !integer(now) ||
+        observation.observedAt > now || observation.exchangeOrderUpdatedAt > observation.observedAt ||
+        observation.accountSnapshotAt > now || !nonNegativeDecimalString(observation.filledSize) ||
+        !positiveOrZeroMoney(observation.positionNotionalUsdt)) {
       fail("INVALID_CANCELLATION_VERIFICATION");
     }
+    if ((observation.state === "FILLED" || observation.positionNotionalUsdt > 0) &&
+        observation.protectionVerified !== true) fail("CANCELLATION_POSITION_NOT_PROTECTED");
     return this.#tx(sql => {
       const operation = rows(sql.exec(
         "SELECT * FROM okx_demo_execution_cancel_operations WHERE scope_id=? AND intent_id=? AND operation_id=? AND operation_type='PARENT_CANCEL'",
@@ -500,12 +511,29 @@ export class OkxDemoExecutionLedger {
       ))[0];
       if (!operation || !["ACKNOWLEDGED", "UNKNOWN"].includes(operation.status)) fail("CANCELLATION_OUTCOME_REQUIRED");
       const row = this.#intent(sql, intentId);
-      if (!row || row.fingerprint !== operation.fingerprint) fail("CANCELLATION_INTENT_MISMATCH");
+      if (!row || row.fingerprint !== operation.fingerprint || row.exchange_order_id !== operation.exchange_order_id ||
+          observation.clOrdId !== row.client_order_id) fail("CANCELLATION_INTENT_MISMATCH");
+      const latest = rows(sql.exec(
+        "SELECT observation_json FROM okx_demo_execution_reconciliations WHERE scope_id=? AND intent_id=? ORDER BY observed_at DESC,observation_id DESC LIMIT 1",
+        this.scopeId, intentId
+      ))[0];
+      if (!latest) fail("CANCELLATION_RECONCILIATION_REQUIRED");
+      const persisted = JSON.parse(latest.observation_json);
+      if (persisted.state !== observation.state || persisted.clOrdId !== row.client_order_id ||
+          persisted.observedAt !== observation.observedAt || persisted.parentTerminal !== true ||
+          persisted.positionReconciled !== true ||
+          persisted.protectionVerified !== observation.protectionVerified ||
+          persisted.positionNotionalUsdt !== observation.positionNotionalUsdt) {
+        fail("CANCELLATION_RECONCILIATION_MISMATCH");
+      }
       sql.exec("UPDATE okx_demo_execution_cancel_operations SET status='VERIFIED_TERMINAL',updated_at=?,details_json=? WHERE operation_id=? AND status IN ('ACKNOWLEDGED','UNKNOWN')",
-        now, JSON.stringify({ terminalState }), operationId);
+        now, JSON.stringify({ terminalState:observation.state, observedAt:observation.observedAt,
+          positionReconciled:observation.positionReconciled, protectionVerified:observation.protectionVerified }),
+        operationId);
       this.#event(sql, { intentId, type:"CANCEL_TERMINAL_VERIFIED", now, actor:"read-only-reconciler",
-        fingerprint:row.fingerprint, details:{ operationId, terminalState } });
-      return Object.freeze({ intentId, operationId, status:"VERIFIED_TERMINAL", terminalState });
+        fingerprint:row.fingerprint, details:{ operationId, terminalState:observation.state,
+          observedAt:observation.observedAt } });
+      return Object.freeze({ intentId, operationId, status:"VERIFIED_TERMINAL", terminalState:observation.state });
     });
   }
 
