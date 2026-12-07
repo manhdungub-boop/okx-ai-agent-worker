@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { OkxDemoSnapshotLedger, runOkxDemoSnapshotCron } from "../src/okx-demo-worker.js";
+import worker, { OkxDemoSnapshotLedger, runOkxDemoSnapshotCron, runOkxDemoScheduledTasks } from "../src/okx-demo-worker.js";
 
 const now = 1_800_000_000_000;
 
@@ -85,6 +85,38 @@ test("cron does not claim a lease when snapshot storage read fails",async()=>{
  ledger.getLatestSnapshotTimes=async()=>{throw new Error("STORAGE_UNAVAILABLE");};
  await assert.rejects(()=>runOkxDemoSnapshotCron(makeEnv(ledger),()=>now),/STORAGE_UNAVAILABLE/);
  assert.deepEqual(ledger.calls,[]);
+});
+
+test("scheduled tasks never start execution reconciliation while either Preview execution flag is false",async()=>{
+ const env=makeEnv(makeLedger(),{
+  OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_ORDER_WRITES_ENABLED:"false"
+ });
+ let monitorCalls=0;
+ const result=await runOkxDemoScheduledTasks(env,{
+  snapshotCron:async()=>({status:"NOT_DUE",readOnly:true}),
+  executionMonitorCron:async()=>{monitorCalls++;return {status:"RECONCILED"};}
+ });
+ assert.equal(result.executionMonitor.status,"DISABLED");
+ assert.equal(result.executionMonitor.exchangeOrderWrites,false);
+ assert.equal(monitorCalls,0);
+});
+
+test("scheduled tasks run the read-only execution monitor only when both Preview flags are true",async()=>{
+ const env=makeEnv(makeLedger(),{
+  OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_ORDER_WRITES_ENABLED:"true"
+ });
+ let monitorCalls=0;
+ const result=await runOkxDemoScheduledTasks(env,{
+  snapshotCron:async()=>({status:"NOT_DUE",readOnly:true}),
+  executionMonitorCron:async receivedEnv=>{
+   monitorCalls++;
+   assert.equal(receivedEnv,env);
+   return {status:"NOT_DUE",mode:"demo",readOnly:true,exchangeOrderWrites:false};
+  }
+ });
+ assert.equal(monitorCalls,1);
+ assert.equal(result.executionMonitor.readOnly,true);
+ assert.equal(result.executionMonitor.exchangeOrderWrites,false);
 });
 
 test("Worker serves a noindex Preview landing page and exposes only the reviewer login link",async()=>{
