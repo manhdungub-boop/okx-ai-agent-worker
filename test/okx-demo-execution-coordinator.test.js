@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createOkxDemoExecutionCoordinator } from "../src/okx-demo-execution-coordinator.js";
+import { DEFAULT_FUTURES_POLICY } from "../src/futures-risk-engine.js";
+
+const now=1800000000000;
+const instrument={instrumentId:"BTC-USDT-SWAP",instType:"SWAP",ctType:"linear",ctVal:"0.0001",
+ ctValCcy:"BTC",settleCcy:"USDT",lotSz:"1",minSz:"1",tickSz:"0.1"};
+const market={instrumentId:"BTC-USDT-SWAP",markPrice:60000,marketDataTimestamp:now,source:"OKX_PUBLIC_REST",authenticated:false};
+const riskState={mode:"demo",source:"OKX_DEMO_RECONCILIATION",readOnly:true,equityUsdt:50,
+ openPositions:[],positionRisk:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,
+ strategyDrawdownUsdt:0,accountSnapshotTimestamp:now,positionMode:"net_mode"};
+const proposal={instrumentId:"BTC-USDT-SWAP",direction:"long",contracts:"1",entryPrice:"60000",
+ markPrice:"1",stopLossPrice:"59000",takeProfitPrice:"63000",liquidationPrice:"57000",
+ leverage:2,marketDataTimestamp:now-60000,marginMode:"isolated",orderType:"limit"};
+function fixture({marketSnapshot=market}={}){
+ let counter=0;
+ const cryptoProvider={randomUUID(){counter++;return "00000000-0000-4000-8000-"+String(counter).padStart(12,"0");}};
+ const calls={ledger:[],approval:[],execution:[],reconcile:[]};
+ const ledger={async createIntent(input){calls.ledger.push(input);return {intentId:input.intentId,fingerprint:"a".repeat(64),state:"AWAITING_APPROVAL",expiresAt:input.expiresAt};}};
+ const coordinator=createOkxDemoExecutionCoordinator({
+  mode:"demo",accountScopeId:"demo-scope",getRiskState:async()=>riskState,
+  publicClient:{async getInstrument(){return instrument;},async getMarketSnapshot(){return marketSnapshot;}},
+  ledger,
+  approvalGate:{async approve(input){calls.approval.push(input);return {approved:true};},async reject(input){calls.approval.push(input);return {rejected:true};}},
+  executionClient:{async submitApprovedIntent(input){calls.execution.push(input);return {submitted:true};}},
+  reconciler:{async reconcileIntent(id){calls.reconcile.push(id);return {status:"RECONCILED"};}},
+  cryptoProvider,clock:()=>now,policy:DEFAULT_FUTURES_POLICY
+ });
+ return {coordinator,calls};
+}
+test("coordinator builds a fresh risk-approved intent with server-generated IDs",async()=>{
+ const {coordinator,calls}=fixture();
+ const result=await coordinator.propose({proposal});
+ assert.equal(result.created,true);
+ assert.equal(result.status,"AWAITING_HUMAN_APPROVAL");
+ assert.equal(calls.ledger.length,1);
+ const saved=calls.ledger[0];
+ assert.equal(saved.proposal.markPrice,"60000");
+ assert.equal(saved.proposal.marketDataTimestamp,now);
+ assert.equal(saved.proposal.clientOrderId.length,32);
+ assert.equal(saved.proposal.algoClientOrderId.length,32);
+ assert.notEqual(saved.proposal.clientOrderId,saved.proposal.algoClientOrderId);
+ assert.equal(saved.proposal.contractValue,"0.0001");
+ assert.equal(saved.riskDecision.approved,true);
+});
+test("coordinator refuses stale public market data before writing an intent",async()=>{
+ const {coordinator,calls}=fixture({marketSnapshot:{...market,marketDataTimestamp:now-60000}});
+ await assert.rejects(()=>coordinator.propose({proposal}),/FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED/);
+ assert.equal(calls.ledger.length,0);
+});
+test("coordinator delegates approval, rejection, execution and reconciliation to gated modules",async()=>{
+ const {coordinator,calls}=fixture();
+ const approval={request:{},intentId:"intent-1",fingerprint:"a".repeat(64),confirmationPhrase:"APPROVE intent-1"};
+ assert.equal((await coordinator.approve(approval)).approved,true);
+ assert.equal((await coordinator.reject({...approval,confirmationPhrase:"REJECT intent-1"})).rejected,true);
+ assert.equal((await coordinator.submitApproved({intentId:"intent-1",fingerprint:"a".repeat(64)})).submitted,true);
+ assert.equal((await coordinator.reconcile("intent-1")).status,"RECONCILED");
+ assert.equal(calls.approval.length,2);
+ assert.equal(calls.execution.length,1);
+ assert.deepEqual(calls.reconcile,["intent-1"]);
+});
+test("coordinator cannot be constructed for Live mode",()=>{
+ assert.throws(()=>createOkxDemoExecutionCoordinator({mode:"live"}),/DEMO_MODE_REQUIRED/);
+});

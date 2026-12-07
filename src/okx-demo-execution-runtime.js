@@ -1,0 +1,122 @@
+import { createGoogleReviewerAuthenticator } from "./google-reviewer-authenticator.js";
+import { createOkxDemoWebCryptoSigner } from "./okx-demo-webcrypto-signer.js";
+import { createOkxDemoOrderSigner } from "./okx-demo-order-signer.js";
+import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
+import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
+import { createOkxDemoRiskStateProvider } from "./okx-demo-risk-state-provider.js";
+import { createStrategyRiskMetricsProvider } from "./strategy-risk-metrics-provider.js";
+import { createOkxDemoExecutionCoordinator } from "./okx-demo-execution-coordinator.js";
+import { createOkxDemoDurableApprovalGate } from "./okx-demo-durable-approval-gate.js";
+import { createOkxDemoExecutionClient } from "./okx-demo-execution-client.js";
+import { createOkxDemoOrderReconciler } from "./okx-demo-order-reconciler.js";
+import { createOkxDemoExecutionHttpHandler } from "./okx-demo-execution-http-handler.js";
+import { getOkxDemoExecutionLedgerStub } from "./okx-demo-execution-ledger-binding.js";
+import { DEFAULT_FUTURES_POLICY } from "./futures-risk-engine.js";
+import { syncOkxDemoPnlHistory, syncOkxDemoPnlHistoryIncremental } from "./okx-demo-history-importer.js";
+import { syncOkxDemoEquitySnapshot } from "./okx-demo-equity-snapshot.js";
+
+function fail(code){throw new Error(code);}
+const text=value=>typeof value==="string"&&value.trim().length>0;
+
+function vnRiskWindow(now,initialEquityUsdt){
+ const offset=7*60*60*1000,localNow=now+offset;
+ const dayStart=Math.floor(localNow/86400000)*86400000-offset;
+ const weekday=new Date(localNow).getUTCDay(),daysSinceMonday=(weekday+6)%7;
+ return Object.freeze({now,dayStart,weekStart:dayStart-daysSinceMonday*86400000,
+  initialEquityUsdt,maxSnapshotAgeMs:5000,maxPnlAgeMs:300000});
+}
+
+/**
+ * Composes the Preview-only execution graph. Construction is inert: it creates
+ * clients and adapters but sends no request and submits no order. The Worker
+ * calls this factory only after the explicit Preview execution feature flag.
+ */
+export async function createOkxDemoExecutionRuntime({
+ env,fetchImpl=globalThis.fetch,cryptoProvider=globalThis.crypto,clock=()=>Date.now()
+}={}){
+ if(!env||env.OKX_DEMO_MODE!=="demo")fail("DEMO_MODE_REQUIRED");
+ if(env.OKX_DEMO_EXECUTION_ENABLED!=="true"||env.OKX_DEMO_ORDER_WRITES_ENABLED!=="true")fail("DEMO_EXECUTION_FEATURE_FLAG_REQUIRED");
+ for(const key of ["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE","GOOGLE_OAUTH_CLIENT_ID","GOOGLE_REVIEWER_SUBJECTS","OKX_DEMO_EXECUTION_SCOPE_ID"]){
+  if(!text(env[key]))fail("PREVIEW_EXECUTION_CONFIGURATION_REQUIRED");
+ }
+ if(typeof fetchImpl!=="function"||!cryptoProvider?.subtle||typeof clock!=="function")fail("PREVIEW_RUNTIME_PLATFORM_REQUIRED");
+ const allowedSubjects=env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value=>value.trim());
+ if(!allowedSubjects.length||allowedSubjects.some(value=>!value)||new Set(allowedSubjects).size!==allowedSubjects.length)fail("GOOGLE_REVIEWER_CONFIGURATION_INVALID");
+ const authenticateRequest=createGoogleReviewerAuthenticator({
+  clientId:env.GOOGLE_OAUTH_CLIENT_ID,allowedSubjects,fetchImpl,cryptoProvider,clock
+ });
+ const ledger=getOkxDemoExecutionLedgerStub(env);
+ const readSigner=createOkxDemoWebCryptoSigner({
+  mode:"demo",readOnly:true,apiKey:env.OKX_DEMO_API_KEY,
+  secretKey:env.OKX_DEMO_SECRET_KEY,passphrase:env.OKX_DEMO_PASSPHRASE,
+  cryptoProvider,clock
+ });
+ const accountClient=createOkxDemoWorkerAccountClient({
+  mode:"demo",readOnly:true,signer:readSigner,fetchImpl,timeoutMs:5000
+ });
+ const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
+ const policy=DEFAULT_FUTURES_POLICY;
+ const getRiskWindow=async()=>{
+  const baseline=await ledger.getInitialEquityBaseline();
+  if(!baseline||typeof baseline.equityUsdt!=="number"||baseline.equityUsdt<=0)fail("STRATEGY_EQUITY_BASELINE_REQUIRED");
+  const now=clock();if(!Number.isSafeInteger(now)||now<=0)fail("INVALID_RISK_WINDOW_CLOCK");
+  return vnRiskWindow(now,baseline.equityUsdt);
+ };
+ const getStrategyRiskMetrics=createStrategyRiskMetricsProvider({ledger,getRiskWindow});
+ const riskStateProvider=createOkxDemoRiskStateProvider({
+  mode:"demo",accountClient,publicClient,getStrategyRiskMetrics,clock,
+  maxMarketDataAgeMs:policy.maxMarketDataAgeMs,maxAccountSnapshotAgeMs:5000,maxLeverage:policy.maxLeverage
+ });
+ async function refreshRiskState(){
+  const initial=await syncOkxDemoPnlHistory({
+   mode:"demo",accountClient,ledger,clock,limit:100,maxPagesPerStream:2
+  });
+  if(initial.complete){
+   await syncOkxDemoPnlHistoryIncremental({
+    mode:"demo",accountClient,ledger,clock,limit:100,maxPagesPerStream:2
+   });
+  }
+  await syncOkxDemoEquitySnapshot({mode:"demo",accountClient,ledger,clock,maxExchangeSnapshotAgeMs:30000});
+  return riskStateProvider();
+ }
+ const authenticate=authenticateRequest;
+ const approvalGate=createOkxDemoDurableApprovalGate({ledger,authenticateRequest:authenticate});
+ const signerAuthority=Object.freeze({capability:"preview-demo-order-signing"});
+ const orderSigner={
+  mode:"demo",writeEnabled:true,
+  async signOrder(input){
+   if(input?.authority!==signerAuthority||!input?.proposal)fail("SIGNING_AUTHORITY_REQUIRED");
+   const [instrument,config]=await Promise.all([
+    publicClient.getInstrument(input.proposal.instrumentId),accountClient.getAccountConfig()
+   ]);
+   if(config?.source!=="OKX_DEMO_PRIVATE_REST"||config.mode!=="demo"||config.readOnly!==true||config.data?.length!==1)fail("TRUSTED_ACCOUNT_CONFIG_REQUIRED");
+   const positionMode=config.data[0].posMode;
+   if(!["net_mode","long_short_mode"].includes(positionMode))fail("UNSUPPORTED_POSITION_MODE");
+   const signer=createOkxDemoOrderSigner({
+    mode:"demo",writeEnabled:true,apiKey:env.OKX_DEMO_API_KEY,
+    secretKey:env.OKX_DEMO_SECRET_KEY,passphrase:env.OKX_DEMO_PASSPHRASE,
+    signingAuthority:signerAuthority,
+    trustedPolicy:{instrument,positionMode,maxNotionalUsdt:policy.maxPositionNotionalUsdt,maxMarketDataAgeMs:policy.maxMarketDataAgeMs},
+    trustedMarketSnapshotProvider:instId=>publicClient.getMarketSnapshot(instId),
+    cryptoProvider,clock
+   });
+   return signer.signOrder(input);
+  }
+ };
+ const executionClient=createOkxDemoExecutionClient({
+  mode:"demo",writeEnabled:true,signer:orderSigner,signerAuthority,ledger,
+  getReconciledState:refreshRiskState,getLeverageInfo:instId=>accountClient.getLeverageInfo(instId),
+  policy,fetchImpl,timeoutMs:8000,clock
+ });
+ const reconciler=createOkxDemoOrderReconciler({
+  mode:"demo",accountClient,getRiskState:refreshRiskState,ledger,clock,maxSnapshotAgeMs:5000
+ });
+ const coordinator=createOkxDemoExecutionCoordinator({
+  mode:"demo",accountScopeId:env.OKX_DEMO_EXECUTION_SCOPE_ID,
+  getRiskState:refreshRiskState,publicClient,ledger,approvalGate,
+  executionClient,reconciler,policy,cryptoProvider,clock,approvalTtlMs:60000,maxSnapshotAgeMs:5000
+ });
+ return createOkxDemoExecutionHttpHandler({
+  enabled:true,coordinator,ledger,authenticateRequest:authenticate
+ });
+}
