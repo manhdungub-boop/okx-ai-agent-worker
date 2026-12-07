@@ -7,6 +7,8 @@ export function simulatePaperPortfolio(input, costs = {}) {
   const { initialCash, trades, maxExposurePct = 100 } = input ?? {};
 
   if (!finitePositive(initialCash) || initialCash > 1_000_000_000) throw new Error("INVALID_INITIAL_CASH");
+  if (!Number.isFinite(feeRate) || feeRate < 0 || feeRate >= 1) throw new Error("INVALID_FEE_RATE");
+  if (!Number.isFinite(slippageRate) || slippageRate < 0 || slippageRate >= 1) throw new Error("INVALID_SLIPPAGE_RATE");
   if (!Array.isArray(trades) || trades.length < 1 || trades.length > 100) throw new Error("TRADES_MUST_CONTAIN_1_TO_100_ITEMS");
   if (!Number.isFinite(maxExposurePct) || maxExposurePct <= 0 || maxExposurePct > 100) throw new Error("INVALID_MAX_EXPOSURE_PERCENT");
 
@@ -25,13 +27,16 @@ export function simulatePaperPortfolio(input, costs = {}) {
     const side = String(trade?.side ?? "").toUpperCase();
     const quantity = Number(trade?.qty);
     const referencePrice = Number(trade?.price);
-    if ((side !== "BUY" && side !== "SELL") || !finitePositive(quantity) || quantity > 1_000_000 || !finitePositive(referencePrice)) {
+    if ((side !== "BUY" && side !== "SELL") || !finitePositive(quantity) || quantity > 1_000_000 || !finitePositive(referencePrice) || referencePrice > 1_000_000_000_000) {
       throw new Error(`INVALID_TRADE_AT_INDEX_${index}`);
     }
 
     const fillPrice = referencePrice * (side === "BUY" ? 1 + slippageRate : 1 - slippageRate);
     const notional = fillPrice * quantity;
     const fee = notional * feeRate;
+    if (!Number.isFinite(fillPrice) || !Number.isFinite(notional) || !Number.isFinite(fee)) {
+      throw new Error(`TRADE_VALUE_OUT_OF_RANGE_AT_INDEX_${index}`);
+    }
 
     if (side === "BUY") {
       const currentExposure = positionQty * referencePrice;
@@ -64,7 +69,7 @@ export function simulatePaperPortfolio(input, costs = {}) {
   }
 
   const markPrice = input.markPrice === undefined ? lastPrice : Number(input.markPrice);
-  if (!finitePositive(markPrice)) throw new Error("INVALID_MARK_PRICE");
+  if (!finitePositive(markPrice) || markPrice > 1_000_000_000_000) throw new Error("INVALID_MARK_PRICE");
   const marketValue = positionQty * markPrice;
   const equity = cash + marketValue;
   peakEquity = Math.max(peakEquity, equity);

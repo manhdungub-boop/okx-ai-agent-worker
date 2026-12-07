@@ -208,3 +208,52 @@ test("paper simulation route rejects malformed JSON and other POST routes", asyn
   assert.equal(malformed.status, 400);
   assert.equal(forbidden.status, 405);
 });
+
+
+test("paper simulation accounts for partial closes and marks remaining inventory", () => {
+  const result = simulatePaperPortfolio({
+    initialCash: 10000,
+    trades: [
+      { side: "BUY", qty: 2, price: 100 },
+      { side: "SELL", qty: 1, price: 110 }
+    ],
+    markPrice: 105
+  });
+  assert.equal(result.position.quantity, 1);
+  assert.equal(result.position.side, "LONG");
+  assert.equal(result.closedEvents, 1);
+  assert.equal(result.wins, 1);
+  assert.equal(result.cash, 9907.78989);
+  assert.equal(result.position.marketValue, 105);
+  assert.ok(result.equity > 0);
+  assert.equal(result.statePersisted, false);
+});
+
+test("paper simulation rejects invalid cost assumptions and extreme prices", () => {
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 1000,
+    trades: [{ side: "BUY", qty: 1, price: 10 }]
+  }, { feeRate: -0.1 }), /INVALID_FEE_RATE/);
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 1000,
+    trades: [{ side: "BUY", qty: 1, price: 10 }]
+  }, { slippageRate: 1 }), /INVALID_SLIPPAGE_RATE/);
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 1000,
+    trades: [{ side: "BUY", qty: 1, price: 1e13 }]
+  }), /INVALID_TRADE_AT_INDEX_0/);
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 1000,
+    trades: [{ side: "BUY", qty: 1, price: 10 }],
+    markPrice: 1e13
+  }), /INVALID_MARK_PRICE/);
+});
+
+test("paper simulation rejects oversized request bodies", async () => {
+  const response = await handleRequest(new Request("https://worker.example/api/paper/simulate", {
+    method: "POST",
+    headers: { "content-length": "20000" },
+    body: JSON.stringify({ initialCash: 1000, trades: [{ side: "BUY", qty: 1, price: 10 }] })
+  }));
+  assert.equal(response.status, 413);
+});
