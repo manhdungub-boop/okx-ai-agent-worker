@@ -21,7 +21,7 @@ test("all callers for a configured account scope resolve the same Durable Object
   idFromName(name){names.push(name);return "id:"+name;},
   get(id){assert.equal(id,"id:okx-demo-execution-v1:scope-a");return stub;}
  };
- const env={OKX_DEMO_EXECUTION_SCOPE_ID:"scope-a",OKX_DEMO_EXECUTION_LEDGER:namespace};
+ const env={OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-a",OKX_DEMO_EXECUTION_LEDGER:namespace};
  assert.equal(getOkxDemoExecutionLedgerStub(env),stub);
  assert.equal(getOkxDemoExecutionLedgerStub(env),stub);
  assert.deepEqual(names,["okx-demo-execution-v1:scope-a","okx-demo-execution-v1:scope-a"]);
