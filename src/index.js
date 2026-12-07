@@ -1,3 +1,5 @@
+import { simulatePaperPortfolio } from "./paper-ledger.js";
+
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
@@ -73,6 +75,27 @@ function round(value) {
 
 export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
   const url = new URL(request.url);
+
+  if (request.method === "POST" && url.pathname === "/api/paper/simulate") {
+    const declaredLength = Number(request.headers.get("content-length") ?? 0);
+    if (declaredLength > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
+    let input;
+    try {
+      const raw = await request.text();
+      if (raw.length > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
+      input = JSON.parse(raw);
+    } catch {
+      return json({ ok: false, error: "INVALID_JSON_BODY" }, 400);
+    }
+    try {
+      return json({
+        ok: true,
+        ...simulatePaperPortfolio(input, { feeRate: PAPER_FEE_RATE, slippageRate: PAPER_SLIPPAGE_RATE })
+      });
+    } catch (error) {
+      return json({ ok: false, error: error.message || "PAPER_SIMULATION_FAILED" }, 400);
+    }
+  }
 
   if (request.method !== "GET") {
     return methodNotAllowed();

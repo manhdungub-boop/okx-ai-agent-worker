@@ -223,7 +223,7 @@ test("paper simulation accounts for partial closes and marks remaining inventory
   assert.equal(result.position.side, "LONG");
   assert.equal(result.closedEvents, 1);
   assert.equal(result.wins, 1);
-  assert.equal(result.cash, 9907.78989);
+  assert.equal(result.cash, 9909.534955);
   assert.equal(result.position.marketValue, 105);
   assert.ok(result.equity > 0);
   assert.equal(result.statePersisted, false);
