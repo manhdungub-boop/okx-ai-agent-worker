@@ -31,3 +31,17 @@ This design is intentionally stricter than a direct exchange cancel call. The si
 ## Deployment gate
 
 Do not expose a cancel HTTP route, enable either Demo write flag, or deploy this branch until the durable claim, signer/client, reconciliation state machine, Durable Object RPC, and all tests are complete. Preserve the existing Preview migration tag and namespace IDs; any new Durable Object storage schema requires a reviewed migration plan.
+
+## Current Preview implementation status
+
+The current isolated branch implements only the safe subset below:
+
+- A Durable Object SQLite table records one unique `PARENT_CANCEL` claim per intent, binds it to the stored exchange order ID and immutable fingerprint, and prevents replay.
+- The authenticated Preview route is `POST /api/demo/execution/intents/:id/cancel`, protected by the same Google reviewer authentication and same-origin check as the other execution routes.
+- The cancellation client only permits a parent order still in `live` state with `accFillSz="0"`. It requires a fresh private order lookup, exact instrument/client/exchange order IDs, isolated margin, side, price, size, and attached-algo client ID.
+- OKX documentation states attached TP/SL algo orders are generated only after the parent order is fully filled. Accordingly, this no-fill cancel path requires no active algo order to exist; an unexpected algo record freezes the scope for review.
+- Any partial fill is rejected from this automated cancel path and freezes the account scope for manual intervention. No automatic TP/SL cancellation or replacement order is attempted.
+- The cancel request is sent at most once after the durable claim. Timeout, disconnect, malformed response, or mismatched exchange response is recorded as `UNKNOWN` and freezes the scope.
+- A successful cancel response is only an acknowledgement. The client performs a separate read-only reconciliation and marks the cancellation terminal only when the parent is independently observed as `CANCELED`, `FILLED`, or `REJECTED`.
+
+This remains a supervised, Preview-only capability. It is not an autonomous strategy runner and must not be used as evidence that the full trading agent is ready. Both Demo write flags remain disabled in the deployed Preview Worker until source provenance, billing limits, authenticated private API smoke tests, and the full release gates are resolved.
