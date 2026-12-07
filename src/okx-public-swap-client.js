@@ -150,12 +150,12 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
       "/api/v5/public/position-tiers?instType=SWAP&tdMode=isolated&uly=" + encodeURIComponent(underlying),
       timeoutMs);
     if (!rows.length || rows.some(row => !row || row.uly !== underlying ||
-        !/^\\d+$/.test(String(row.tier)) ||
-        typeof row.minSz !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.minSz) ||
-        typeof row.maxSz !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.maxSz) ||
-        typeof row.mmr !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.mmr) ||
-        typeof row.imr !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.imr) ||
-        typeof row.maxLever !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.maxLever))) {
+        !/^\d+$/.test(String(row.tier)) ||
+        typeof row.minSz !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row.minSz) ||
+        typeof row.maxSz !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row.maxSz) ||
+        typeof row.mmr !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row.mmr) ||
+        typeof row.imr !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row.imr) ||
+        typeof row.maxLever !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row.maxLever))) {
       fail("OKX_POSITION_TIERS_INVALID");
     }
     return Object.freeze({
