@@ -2,7 +2,7 @@ import { createOkxDemoWebCryptoSigner } from "./okx-demo-webcrypto-signer.js";
 import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
 import { syncOkxDemoReadOnlySnapshots } from "./okx-demo-snapshot-sync.js";
 import { createOkxDemoExecutionRuntime } from "./okx-demo-execution-runtime.js";
-import { runOkxDemoStrategyScan } from "./okx-demo-strategy-scan.js";
+import { handleOkxDemoStrategyScanRequest } from "./okx-demo-strategy-scan.js";
 export { OkxDemoSnapshotLedger } from "./okx-demo-durable-object-ledger.js";
 
 const MIN_INTERVAL_MS = 60_000;
@@ -81,27 +81,8 @@ export async function runOkxDemoSnapshotCron(env, clock = () => Date.now()) {
 
 export default {
   async fetch(request, env) {
-    const url=new URL(request.url);
-    if(request.method==="GET"&&url.pathname==="/api/demo/strategy/scan") {
-      try {
-        const result=await runOkxDemoStrategyScan();
-        return new Response(JSON.stringify(result),{
-          status:200,headers:{
-            "content-type":"application/json; charset=utf-8",
-            "cache-control":"no-store, max-age=0",
-            "x-content-type-options":"nosniff"
-          }
-        });
-      } catch {
-        return new Response(JSON.stringify({error:"STRATEGY_SCAN_UNAVAILABLE"}),{
-          status:503,headers:{
-            "content-type":"application/json; charset=utf-8",
-            "cache-control":"no-store, max-age=0",
-            "x-content-type-options":"nosniff"
-          }
-        });
-      }
-    }
+    const strategyScanResponse=await handleOkxDemoStrategyScanRequest(request);
+    if(strategyScanResponse) return strategyScanResponse;
     if (env?.OKX_DEMO_EXECUTION_ENABLED !== "true") {
       return new Response("Not Found", { status: 404, headers: { "cache-control": "no-store" } });
     }
