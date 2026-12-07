@@ -691,10 +691,20 @@ test("unknown cancellation outcome freezes the account scope and requires indepe
   assert.equal(unknown.scopeFrozen,true);
   assert.equal(ledger.getFreeze().frozen,true);
   assert.throws(()=>ledger.recordCancellationOutcome({intentId:result.intentId,operationId:claim.operationId,outcome:"ACKNOWLEDGED",now:now+1100}),/CANCELLATION_NOT_CLAIMED/);
-  const verified=ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,terminalState:"CANCELED",now:now+2000});
+  const evidence={
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+2000,
+   exchangeOrderUpdatedAt:now+2000,accountSnapshotAt:now+2000,filledSize:"0",
+   parentTerminal:true,positionReconciled:true,protectionVerified:false,positionNotionalUsdt:0
+  };
+  assert.throws(()=>ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+2000}),/CANCELLATION_RECONCILIATION_REQUIRED/);
+  const reconciled=ledger.recordReconciliation({intentId:result.intentId,now:now+2000,observation:{
+   ...evidence,cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,reconciledFilledNotionalUsdt:0
+  }});
+  assert.equal(reconciled.state,"CANCELED");
+  const verified=ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+2001});
   assert.equal(verified.status,"VERIFIED_TERMINAL");
   assert.equal(verified.terminalState,"CANCELED");
-  assert.throws(()=>ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,terminalState:"CANCELED",now:now+3000}),/CANCELLATION_OUTCOME_REQUIRED/);
-  assert.equal(ledger.getFreeze().frozen,true);
+  assert.throws(()=>ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+3000}),/CANCELLATION_OUTCOME_REQUIRED/);
+  assert.equal(ledger.getFreeze().frozen,false);
  }finally{db.close();}
 });
