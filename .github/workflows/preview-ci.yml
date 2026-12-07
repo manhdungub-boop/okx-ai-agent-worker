@@ -9,12 +9,20 @@ on:
       - "test/**"
       - "package.json"
       - ".github/workflows/preview-ci.yml"
+  pull_request:
+    branches:
+      - "main"
+    paths:
+      - "src/**"
+      - "test/**"
+      - "package.json"
+      - ".github/workflows/preview-ci.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: preview-ci-${{ github.ref }}
+  group: preview-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
