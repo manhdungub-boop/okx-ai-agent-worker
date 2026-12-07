@@ -1,0 +1,86 @@
+import { createOkxDemoExecutionProposal } from "./okx-demo-execution-proposal-service.js";
+import { DEFAULT_FUTURES_POLICY } from "./futures-risk-engine.js";
+
+function fail(code) { throw new Error(code); }
+const ALLOWED = new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+
+function makeId(cryptoProvider,prefix="") {
+  const uuid=cryptoProvider?.randomUUID?.();
+  if(typeof uuid!=="string"||!uuid) fail("SECURE_RANDOM_UNAVAILABLE");
+  return prefix+uuid.replaceAll("-","").slice(0,32);
+}
+
+/**
+ * Internal orchestration only. This factory exposes no HTTP route and does not
+ * bypass OIDC approval, the durable one-time claim, the fixed signer, or the
+ * read-only reconciler. A trusted Worker handler must authenticate callers.
+ */
+export function createOkxDemoExecutionCoordinator({
+  mode,accountScopeId,getRiskState,publicClient,ledger,approvalGate,
+  executionClient,reconciler,policy=DEFAULT_FUTURES_POLICY,cryptoProvider=globalThis.crypto,
+  clock=()=>Date.now(),approvalTtlMs=60000,maxSnapshotAgeMs=5000
+}={}) {
+  if(mode!=="demo") fail("DEMO_MODE_REQUIRED");
+  if(typeof accountScopeId!=="string"||!accountScopeId.trim()||
+      typeof getRiskState!=="function"||!publicClient||
+      !["getInstrument","getMarketSnapshot"].every(k=>typeof publicClient[k]==="function")||
+      !ledger||typeof ledger.createIntent!=="function"||
+      !approvalGate||typeof approvalGate.approve!=="function"||typeof approvalGate.reject!=="function"||
+      !executionClient||typeof executionClient.submitApprovedIntent!=="function"||
+      !reconciler||typeof reconciler.reconcileIntent!=="function"||
+      typeof clock!=="function"||!Number.isSafeInteger(approvalTtlMs)||approvalTtlMs<1000||
+      !Number.isSafeInteger(maxSnapshotAgeMs)||maxSnapshotAgeMs<1||
+      !cryptoProvider?.randomUUID) fail("INVALID_DEMO_EXECUTION_COORDINATOR");
+
+  async function propose(input={}) {
+    const proposal=input.proposal;
+    if(!proposal||typeof proposal!=="object"||!ALLOWED.has(proposal.instrumentId)) fail("INVALID_PROPOSAL");
+    const [instrument,marketSnapshot,riskState]=await Promise.all([
+      publicClient.getInstrument(proposal.instrumentId),
+      publicClient.getMarketSnapshot(proposal.instrumentId),
+      getRiskState()
+    ]);
+    const now=clock();
+    if(!Number.isSafeInteger(now)||now<=0) fail("INVALID_COORDINATOR_CLOCK");
+    if(!marketSnapshot||marketSnapshot.source!=="OKX_PUBLIC_REST"||
+        marketSnapshot.authenticated!==false||marketSnapshot.instrumentId!==proposal.instrumentId||
+        !Number.isFinite(marketSnapshot.markPrice)||marketSnapshot.markPrice<=0||
+        !Number.isSafeInteger(marketSnapshot.marketDataTimestamp)||
+        marketSnapshot.marketDataTimestamp>now||
+        now-marketSnapshot.marketDataTimestamp>policy.maxMarketDataAgeMs) {
+      fail("FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED");
+    }
+    const intentId=makeId(cryptoProvider,"demo-");
+    const clientOrderId=makeId(cryptoProvider);
+    let algoClientOrderId=makeId(cryptoProvider);
+    if(algoClientOrderId===clientOrderId) algoClientOrderId=makeId(cryptoProvider);
+    const approvedInput={
+      ...proposal,
+      markPrice:String(marketSnapshot.markPrice),
+      marketDataTimestamp:marketSnapshot.marketDataTimestamp,
+      clientOrderId,
+      attachAlgoClientOrderId:algoClientOrderId
+    };
+    return createOkxDemoExecutionProposal({
+      mode:"demo",intentId,accountScopeId,proposal:approvedInput,
+      instrument,riskState,ledger,policy,now,
+      expiresAt:now+approvalTtlMs,maxSnapshotAgeMs
+    });
+  }
+
+  async function approve(input) { return approvalGate.approve(input); }
+  async function reject(input) { return approvalGate.reject(input); }
+  async function submitApproved(input={}) {
+    if(typeof input.intentId!=="string"||!input.intentId.trim()||
+        typeof input.fingerprint!=="string"||! /^[a-f0-9]{64}$/.test(input.fingerprint)) {
+      fail("INVALID_SUBMISSION_REQUEST");
+    }
+    return executionClient.submitApprovedIntent(input);
+  }
+  async function reconcile(intentId) { return reconciler.reconcileIntent(intentId); }
+
+  return Object.freeze({
+    mode:"demo",
+    propose,approve,reject,submitApproved,reconcile
+  });
+}
