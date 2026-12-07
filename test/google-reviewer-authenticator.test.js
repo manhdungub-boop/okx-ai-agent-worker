@@ -75,9 +75,17 @@ test("verifies a Google OIDC token and derives reviewer role from server-side su
  assert.equal(calls.length,1);
  assert.equal(calls[0].url,GOOGLE_OIDC_JWKS_URI);
  assert.equal(calls[0].options.method,"GET");
- assert.equal(calls[0].options.redirect,"error");
+ assert.equal(calls[0].options.redirect,"manual");
 });
 
+test("binds OAuth ID token nonce and diagnostic identity to the expected transaction",async()=>{
+ const {pair,auth}=await fixture();
+ const jwt=await token(pair,{nonce:"expected-nonce-value"});
+ assert.deepEqual(await auth(request(jwt),{expectedNonce:"expected-nonce-value"}),
+  {subject:"google-reviewer-subject",roles:["reviewer"]});
+ assert.equal(await auth(request(jwt),{expectedNonce:"different-nonce-value"}),null);
+ assert.equal(await auth(request(jwt),{expectedNonce:"bad"}),null);
+});
 test("rejects unlisted subjects even when the token claims reviewer role",async()=>{
  const {pair,auth}=await fixture();
  assert.equal(await auth(request(await token(pair,{sub:"attacker-subject",roles:["reviewer"]}))),null);
