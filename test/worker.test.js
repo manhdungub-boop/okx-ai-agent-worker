@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleRequest } from "../src/index.js";
+import { simulatePaperPortfolio } from "../src/paper-ledger.js";
 
 const request = (path, method = "GET") =>
   new Request(`https://worker.example${path}`, { method });
@@ -140,4 +141,70 @@ test("non-GET requests are rejected", async () => {
 test("unknown paths return 404", async () => {
   const response = await handleRequest(request("/api/orders"));
   assert.equal(response.status, 404);
+});
+
+
+test("paper simulation computes fees, slippage, realized PnL and equity without persistence", async () => {
+  const response = await handleRequest(new Request("https://worker.example/api/paper/simulate", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      initialCash: 10000,
+      trades: [
+        { side: "BUY", qty: 1, price: 100 },
+        { side: "SELL", qty: 1, price: 110 }
+      ]
+    })
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.simulatedOnly, true);
+  assert.equal(body.ordersSubmitted, false);
+  assert.equal(body.statePersisted, false);
+  assert.equal(body.position.side, "FLAT");
+  assert.equal(body.closedEvents, 1);
+  assert.equal(body.wins, 1);
+  assert.equal(body.losses, 0);
+  assert.equal(body.netPnl, 9.685005);
+  assert.equal(body.realizedNetPnl, 9.685005);
+});
+
+test("paper simulation blocks selling more than the held quantity", () => {
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 1000,
+    trades: [{ side: "SELL", qty: 1, price: 100 }]
+  }), /SELL_EXCEEDS_PAPER_POSITION/);
+});
+
+test("paper simulation blocks insufficient cash and exposure breaches", () => {
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 100,
+    trades: [{ side: "BUY", qty: 2, price: 100 }]
+  }), /MAX_EXPOSURE_EXCEEDED|INSUFFICIENT_PAPER_CASH/);
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 1000,
+    maxExposurePct: 10,
+    trades: [{ side: "BUY", qty: 2, price: 100 }]
+  }), /MAX_EXPOSURE_EXCEEDED/);
+});
+
+test("paper simulation validates input and limits trade count", () => {
+  assert.throws(() => simulatePaperPortfolio({ initialCash: 1000, trades: [] }), /TRADES_MUST_CONTAIN/);
+  assert.throws(() => simulatePaperPortfolio({
+    initialCash: 1000,
+    trades: [{ side: "HOLD", qty: 1, price: 100 }]
+  }), /INVALID_TRADE_AT_INDEX_0/);
+});
+
+test("paper simulation route rejects malformed JSON and other POST routes", async () => {
+  const malformed = await handleRequest(new Request("https://worker.example/api/paper/simulate", {
+    method: "POST",
+    body: "{"
+  }));
+  const forbidden = await handleRequest(new Request("https://worker.example/api/orders", {
+    method: "POST",
+    body: "{}"
+  }));
+  assert.equal(malformed.status, 400);
+  assert.equal(forbidden.status, 405);
 });
