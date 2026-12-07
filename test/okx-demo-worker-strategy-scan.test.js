@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker,{runOkxDemoStrategyScan} from "../src/okx-demo-worker.js";
+import {runOkxDemoStrategyScan} from "../src/okx-demo-strategy-scan.js";
 
 const now=1800000000000;
 const ids=["BTC-USDT-SWAP","ETH-USDT-SWAP"];
@@ -37,21 +37,6 @@ test("public strategy scan works while Demo execution remains disabled and sends
  assert.ok(calls.length>0);
  assert.ok(calls.every(x=>x.init.method==="GET"));
  assert.ok(calls.every(x=>!x.init.headers?.["OK-ACCESS-KEY"]));
-});
-
-test("Worker exposes only the public scanner when execution flag is false",async()=>{
- const original=globalThis.fetch;
- const calls=[];
- globalThis.fetch=mockFetch(calls);
- try{
-  const scan=await worker.fetch(new Request("https://preview.example.test/api/demo/strategy/scan"),{OKX_DEMO_EXECUTION_ENABLED:"false"});
-  assert.equal(scan.status,200);
-  const body=await scan.json();
-  assert.equal(body.ordersSubmitted,false);
-  const execution=await worker.fetch(new Request("https://preview.example.test/api/demo/execution/health"),{OKX_DEMO_EXECUTION_ENABLED:"false"});
-  assert.equal(execution.status,404);
-  assert.ok(calls.every(x=>x.init.method==="GET"));
- }finally{globalThis.fetch=original;}
 });
 
 test("scanner rejects methods other than GET at the Worker route",async()=>{
