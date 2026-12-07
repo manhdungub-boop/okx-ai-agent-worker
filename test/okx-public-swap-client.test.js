@@ -109,3 +109,31 @@ test("rejects malformed SWAP candle timestamps and invalid candle limits",async(
  await assert.rejects(()=>client.getCandles(instId,"5m",100),/OKX_CANDLE_ROW_INVALID/);
  await assert.rejects(()=>client.getCandles(instId,"5m",20),/INVALID_CANDLE_QUERY/);
 });
+
+
+test("reads only isolated public position tiers for allowlisted USDT SWAP families",async()=>{
+ const calls=[];
+ const rows=[{uly:"BTC-USDT",tier:"1",minSz:"0",maxSz:"100",mmr:"0.005",imr:"0.01",maxLever:"100"}];
+ const client=createOkxPublicSwapClient({fetchImpl:async(url,options)=>{
+  calls.push({url:String(url),options});
+  return response(rows);
+ }});
+ const result=await client.getPositionTiers(instId);
+ assert.equal(result.source,"OKX_PUBLIC_REST");
+ assert.equal(result.readOnly,true);
+ assert.equal(result.authenticated,false);
+ assert.equal(result.tdMode,"isolated");
+ assert.equal(result.data[0].mmr,"0.005");
+ assert.match(calls[0].url,/\/api\/v5\/public\/position-tiers\?/);
+ assert.match(calls[0].url,/tdMode=isolated/);
+ assert.match(calls[0].url,/uly=BTC-USDT/);
+ assert.equal(calls[0].options.method,"GET");
+ assert.equal("OK-ACCESS-KEY" in calls[0].options.headers,false);
+});
+
+test("rejects incomplete or malformed public position tier metadata",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response([
+  {uly:"BTC-USDT",tier:"1",minSz:"0",maxSz:"100",mmr:"invalid",imr:"0.01",maxLever:"100"}
+ ])});
+ await assert.rejects(()=>client.getPositionTiers(instId),/OKX_POSITION_TIERS_INVALID/);
+});
