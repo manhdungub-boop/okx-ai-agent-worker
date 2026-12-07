@@ -13,7 +13,7 @@ function oauthEnv(overrides={}) {
   GOOGLE_OAUTH_CLIENT_SECRET:"test-client-secret",
   OKX_DEMO_EXECUTION_LEDGER:{
    idFromName(name){assert.equal(name,"okx-demo-execution-v1:oauth-test-scope");return "object-id";},
-   get(id){assert.equal(id,"object-id");return {};}
+   get(id){assert.equal(id,"object-id");return {async resolveReviewerSession(){return null;},async touchReviewerSession(){return null;}};}
   },
   ...overrides
  };
