@@ -21,7 +21,7 @@ test("computes OKX best bid/ask, spread, depth and imbalance", () => {
   assert.equal(result.bestAsk, 101);
   assert.equal(result.midpoint, 100.5);
   assert.equal(result.spread, 1);
-  assert.equal(result.spreadBps, 99.502488);
+  assert.equal(result.spreadBps, 99.50248756);
   assert.equal(result.bidDepthQty, 5);
   assert.equal(result.askDepthQty, 5);
   assert.equal(result.depthImbalance, 0);
