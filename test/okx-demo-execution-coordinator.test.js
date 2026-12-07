@@ -16,7 +16,7 @@ const riskState={mode:"demo",source:"OKX_DEMO_RECONCILIATION",readOnly:true,equi
 const proposal={instrumentId:"BTC-USDT-SWAP",direction:"long",contracts:"1",entryPrice:"60000",
  markPrice:"1",stopLossPrice:"59000",takeProfitPrice:"63000",liquidationPrice:"57000",
  leverage:2,marketDataTimestamp:now-60000,marginMode:"isolated",orderType:"limit"};
-function fixture({marketSnapshot=market}={}){
+function fixture({marketSnapshot=market,strategySignal="BULLISH_SETUP"}={}){
  let counter=0;
  const cryptoProvider={randomUUID(){counter++;return "00000000-0000-4000-8000-"+String(counter).padStart(12,"0");}};
  const calls={ledger:[],approval:[],execution:[],reconcile:[]};
@@ -29,6 +29,7 @@ function fixture({marketSnapshot=market}={}){
   approvalGate:{async approve(input){calls.approval.push(input);return {approved:true};},async reject(input){calls.approval.push(input);return {rejected:true};}},
   executionClient:{async submitApprovedIntent(input){calls.execution.push(input);return {submitted:true};}},
   reconciler:{async reconcileIntent(id){calls.reconcile.push(id);return {status:"RECONCILED"};}},
+  strategyScanner:{async scanInstrument(instrumentId){return {instrumentId,signal:{strategy:"EMA_CROSS_LONG_V1",signal:strategySignal,readOnly:true,ordersSubmitted:false,candle:{closed:true}}};}},
   cryptoProvider,clock:()=>now,policy:DEFAULT_FUTURES_POLICY
  });
  return {coordinator,calls};
@@ -53,6 +54,11 @@ test("coordinator builds a fresh risk-approved intent with server-generated IDs"
 test("coordinator refuses stale public market data before writing an intent",async()=>{
  const {coordinator,calls}=fixture({marketSnapshot:{...market,marketDataTimestamp:now-60000}});
  await assert.rejects(()=>coordinator.propose({proposal}),/FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED/);
+ assert.equal(calls.ledger.length,0);
+});
+test("coordinator refuses to create an intent unless the live scanner confirms the exact bullish strategy",async()=>{
+ const {coordinator,calls}=fixture({strategySignal:"WAIT"});
+ await assert.rejects(()=>coordinator.propose({proposal}),/STRATEGY_SIGNAL_GATE_NOT_PASSED/);
  assert.equal(calls.ledger.length,0);
 });
 test("coordinator delegates approval, rejection, execution and reconciliation to gated modules",async()=>{
