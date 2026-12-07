@@ -28,7 +28,7 @@ export function estimateOkxIsolatedUsdtSwapLiquidation({
   const size = decimal(String(contracts), "LIQUIDATION_SIZE_INVALID");
   const face = decimal(String(contractValue), "LIQUIDATION_CONTRACT_VALUE_INVALID");
   const entry = decimal(String(entryPrice), "LIQUIDATION_ENTRY_PRICE_INVALID");
-  if (!Number.isInteger(leverage) || leverage < 1 || leverage > 2 ||
+  if (!Number.isInteger(leverage) || leverage < 1 || leverage > 125 ||
       typeof feeRate !== "number" || !Number.isFinite(feeRate) || feeRate < 0 || feeRate > 0.01) {
     fail("LIQUIDATION_LEVERAGE_OR_FEE_INVALID");
   }
@@ -53,6 +53,13 @@ export function estimateOkxIsolatedUsdtSwapLiquidation({
         !Number.isFinite(mmr) || mmr <= 0 || mmr >= 1) fail("POSITION_TIER_ROW_INVALID");
     return { tier:Number(row.tier),min,max,mmr,maxLever:Number(row.maxLever) };
   }).sort((a,b)=>a.min-b.min);
+  const tierIds = new Set();
+  for (let i=0;i<rows.length;i++) {
+    if (tierIds.has(rows[i].tier) || (i>0 && rows[i].min < rows[i-1].max)) {
+      fail("POSITION_TIER_TABLE_AMBIGUOUS");
+    }
+    tierIds.add(rows[i].tier);
+  }
   const eligible = rows.filter(row => size >= row.min).sort((a,b)=>b.min-a.min);
   if (!eligible.length || size > eligible[0].max) fail("POSITION_TIER_NOT_UNAMBIGUOUS");
   const tier = eligible[0];
