@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { webcrypto } from "node:crypto";
 import {
   createOkxDemoExecutionLedgerRpcClass,
   getOkxDemoExecutionLedgerStub,
@@ -20,7 +21,7 @@ test("all callers for a configured account scope resolve the same Durable Object
   idFromName(name){names.push(name);return "id:"+name;},
   get(id){assert.equal(id,"id:okx-demo-execution-v1:scope-a");return stub;}
  };
- const env={OKX_DEMO_EXECUTION_SCOPE_ID:"scope-a",OKX_DEMO_EXECUTION_LEDGER:namespace};
+ const env={OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-a",OKX_DEMO_EXECUTION_LEDGER:namespace};
  assert.equal(getOkxDemoExecutionLedgerStub(env),stub);
  assert.equal(getOkxDemoExecutionLedgerStub(env),stub);
  assert.deepEqual(names,["okx-demo-execution-v1:scope-a","okx-demo-execution-v1:scope-a"]);
@@ -41,7 +42,7 @@ test("RPC adapter schedules a durable alarm after a submission claim",async()=>{
   async deleteAlarm(){alarms.push("deleted");}
  }};
  const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger);
- const instance=new Rpc(ctx,{OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
+ const instance=new Rpc(ctx,{OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
  const result=await instance.claimSubmission({intentId:"i"});
  assert.deepEqual(result,{claimed:true});
  assert.equal(alarms.length,1);
@@ -62,7 +63,7 @@ test("alarm freezes due intents when Demo credentials are unavailable and applie
  }
  const ctx={storage:{async setAlarm(value){alarms.push(value);},async deleteAlarm(){}}};
  const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger);
- const instance=new Rpc(ctx,{OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
+ const instance=new Rpc(ctx,{OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
  await instance.alarm();
  assert.equal(calls.some(x=>x[0]==="freeze"&&x[1].reason==="MONITOR_FAILED"),true);
  assert.equal(calls.some(x=>x[0]==="defer"&&x[1].retryAfterMs===30000),true);
@@ -75,7 +76,7 @@ test("approval RPC fails closed when Google OIDC is not configured",async()=>{
  class Base {constructor(){}}
  class Ledger {constructor(){} approveIntent(input){calls.push(input);return {approved:true};} rejectIntent(input){calls.push(input);return {rejected:true};}}
  const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger);
- const instance=new Rpc({storage:{}},{OKX_DEMO_EXECUTION_SCOPE_ID:"scope-no-access"});
+ const instance=new Rpc({storage:{}},{OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-no-access"});
  await assert.rejects(()=>instance.approveIntent({intentId:"i",idToken:"forged",reviewer:"attacker"}),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/);
  assert.equal(calls.length,0);
 });
@@ -101,7 +102,7 @@ test("RPC adapter fixes the scope from trusted Worker environment and delegates 
   getReconciliations(x){return [{observationId:x}];}
   getFreeze(){return {frozen:false};}
  }
- const ctx={storage:"sqlite"},env={OKX_DEMO_EXECUTION_SCOPE_ID:"scope-b",GOOGLE_OAUTH_CLIENT_ID:"okx-preview-client-id.apps.googleusercontent.com",GOOGLE_REVIEWER_SUBJECTS:"verified-subject"};
+ const ctx={storage:"sqlite"},env={OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-b",GOOGLE_OAUTH_CLIENT_ID:"okx-preview-client-id.apps.googleusercontent.com",GOOGLE_REVIEWER_SUBJECTS:"verified-subject"};
  const googleFactory=({clientId,allowedSubjects})=>{
   assert.equal(clientId,"okx-preview-client-id.apps.googleusercontent.com");
   assert.deepEqual(allowedSubjects,["verified-subject"]);
@@ -174,7 +175,7 @@ test("Durable Object alarm freezes and retries a due intent using the real SQLit
   orderBodyJson:JSON.stringify(orderBody)
  };
  const env={
-  OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-do-sqlite",
+  OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-do-sqlite",
   GOOGLE_OAUTH_CLIENT_ID:"preview-reviewer.apps.googleusercontent.com",
   GOOGLE_REVIEWER_SUBJECTS:"reviewer-subject"
  };
@@ -217,4 +218,71 @@ test("Durable Object alarm freezes and retries a due intent using the real SQLit
  }finally{
   db.close();
  }
+});
+
+
+test("Durable Object persists OAuth transactions, rate limits starts, and verifies reviewer sessions",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const storage={
+  sql:{exec(query,...bindings){
+   const statement=db.prepare(query);
+   if(/^\s*(SELECT|PRAGMA|WITH)\b/i.test(query))return {toArray:()=>statement.all(...bindings)};
+   statement.run(...bindings);return {toArray:()=>[]};
+  }},
+  transactionSync(callback){db.exec("BEGIN IMMEDIATE");try{const value=callback();db.exec("COMMIT");return value;}catch(error){db.exec("ROLLBACK");throw error;}},
+  async setAlarm(){},async deleteAlarm(){}
+ };
+ const calls=[],now=1800000000000,sessionSecret="s".repeat(43);
+ class Base {constructor(){}}
+ class Ledger {
+  constructor(){}
+  approveIntent(input){calls.push(input);return {approved:true,reviewer:input.reviewer};}
+  rejectIntent(input){calls.push(input);return {rejected:true,reviewer:input.reviewer};}
+ }
+ const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger,()=>null,()=>now);
+ const env={OKX_DEMO_OAUTH_SCOPE_ID:"oauth-scope",GOOGLE_REVIEWER_SUBJECTS:"reviewer-subject"};
+ const instance=new Rpc({storage},env);
+ const stateHash="a".repeat(64),cookieHash="b".repeat(64);
+ await instance.createOAuthTransaction({stateHash,cookieHash,nonce:"nonce-value-123456",
+  codeVerifier:"v".repeat(43),redirectUri:"https://preview.example.test/auth/google/callback",
+  now,expiresAt:now+300000});
+ assert.equal(await instance.consumeOAuthTransaction({stateHash,cookieHash:"c".repeat(64),now}),null);
+ const consumed=await instance.consumeOAuthTransaction({stateHash,cookieHash,now});
+ assert.equal(consumed.nonce,"nonce-value-123456");
+ assert.equal(await instance.consumeOAuthTransaction({stateHash,cookieHash,now}),null);
+ const bucket="d".repeat(64);
+ for(let i=0;i<5;i++)assert.equal((await instance.admitOAuthStart({now:now+i,bucket})).allowed,true);
+ assert.equal((await instance.admitOAuthStart({now:now+6,bucket})).allowed,false);
+ const digest=await webcrypto.subtle.digest("SHA-256",new TextEncoder().encode("okx-google-reviewer-session:v1:"+sessionSecret));
+ const sessionHash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join("");
+ await instance.createReviewerSession({sessionHash,subject:"reviewer-subject",createdAt:now,now,
+  absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000});
+ assert.equal((await instance.resolveReviewerSession({sessionHash,now:now+1000})).subject,"reviewer-subject");
+ const touched=await instance.touchReviewerSession({sessionHash});
+ assert.ok(touched.idleExpiresAt>=now+1800000);
+ const approved=await instance.approveIntent({intentId:"intent-session",fingerprint:"a".repeat(64),
+  confirmationPhrase:"APPROVE intent-session",sessionSecret});
+ assert.deepEqual(approved,{approved:true,reviewer:"reviewer-subject"});
+ assert.equal(calls.length,1);
+ await instance.revokeReviewerSession({sessionHash,now:now+2000});
+ assert.equal(await instance.resolveReviewerSession({sessionHash,now:now+3000}),null);
+ db.close();
+});
+
+test("Durable Object retains the stable account execution scope inside OAuth-only namespace instances",()=>{
+ const names=[];
+ class Base {constructor(){}}
+ class Ledger {constructor(ctx,config){names.push(config.scopeId);}}
+ const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger,()=>null);
+ new Rpc({},{
+  OKX_DEMO_EXECUTION_ENABLED:"false",
+  OKX_DEMO_EXECUTION_SCOPE_ID:"execution-scope",
+  OKX_DEMO_OAUTH_SCOPE_ID:"oauth-scope"
+ });
+ new Rpc({},{
+  OKX_DEMO_EXECUTION_ENABLED:"true",
+  OKX_DEMO_EXECUTION_SCOPE_ID:"execution-scope",
+  OKX_DEMO_OAUTH_SCOPE_ID:"oauth-scope"
+ });
+ assert.deepEqual(names,["execution-scope","execution-scope"]);
 });

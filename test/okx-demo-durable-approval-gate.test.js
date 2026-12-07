@@ -55,3 +55,13 @@ test("durable ledger failures do not report successful approval or rejection",as
 test("rejects invalid gate configuration",()=>{
  assert.throws(()=>createOkxDemoDurableApprovalGate({}),/INVALID_DURABLE_APPROVAL_GATE/);
 });
+
+
+test("forwards an authenticated OAuth reviewer session secret to the Durable Object",async()=>{
+ const sessionSecret="s".repeat(43);
+ const {gate,calls}=fixture({principal:{subject:"google-sub",roles:["reviewer"],sessionSecret}});
+ const noBearer=new Request("https://preview.example.test/api/approve",{method:"POST"});
+ const result=await gate.approve({request:noBearer,intentId,fingerprint,confirmationPhrase:"APPROVE intent-1"});
+ assert.deepEqual(result,{approved:true,reviewer:undefined});
+ assert.deepEqual(calls,[[ "approve",{intentId,fingerprint,confirmationPhrase:"APPROVE intent-1",sessionSecret} ]]);
+});

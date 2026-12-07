@@ -8,8 +8,7 @@ export function okxDemoExecutionObjectName(scopeId){
 }
 
 /** All callers for the same configured scope resolve to the same DO instance. */
-export function getOkxDemoExecutionLedgerStub(env){
- const scopeId=env?.OKX_DEMO_EXECUTION_SCOPE_ID;
+export function getOkxDemoExecutionLedgerStub(env,scopeId=env?.OKX_DEMO_EXECUTION_SCOPE_ID){
  const namespace=env?.OKX_DEMO_EXECUTION_LEDGER;
  if(!validScope(scopeId)||!namespace||typeof namespace.idFromName!=="function"||typeof namespace.get!=="function"){
   fail("EXECUTION_LEDGER_BINDING_REQUIRED");

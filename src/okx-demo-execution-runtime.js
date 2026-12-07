@@ -1,4 +1,7 @@
 import { createGoogleReviewerAuthenticator } from "./google-reviewer-authenticator.js";
+import { createGoogleReviewerOAuthHandler } from "./google-reviewer-oauth-handler.js";
+import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-session-authenticator.js";
+import { createCloudflareAccessReviewerAuthenticator } from "./cloudflare-access-reviewer-authenticator.js";
 import { createOkxDemoWebCryptoSigner } from "./okx-demo-webcrypto-signer.js";
 import { createOkxDemoOrderSigner } from "./okx-demo-order-signer.js";
 import { createOkxDemoCancelSigner } from "./okx-demo-cancel-signer.js";
@@ -34,20 +37,48 @@ function vnRiskWindow(now,initialEquityUsdt){
  * calls this factory only after the explicit Preview execution feature flag.
  */
 export async function createOkxDemoExecutionRuntime({
- env,fetchImpl=globalThis.fetch,cryptoProvider=globalThis.crypto,clock=()=>Date.now()
+ env,accessIdentity=null,fetchImpl=globalThis.fetch,cryptoProvider=globalThis.crypto,clock=()=>Date.now()
 }={}){
  if(!env||env.OKX_DEMO_MODE!=="demo")fail("DEMO_MODE_REQUIRED");
- if(env.OKX_DEMO_EXECUTION_ENABLED!=="true"||env.OKX_DEMO_ORDER_WRITES_ENABLED!=="true")fail("DEMO_EXECUTION_FEATURE_FLAG_REQUIRED");
- for(const key of ["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE","GOOGLE_OAUTH_CLIENT_ID","GOOGLE_REVIEWER_SUBJECTS","OKX_DEMO_EXECUTION_SCOPE_ID"]){
-  if(!text(env[key]))fail("PREVIEW_EXECUTION_CONFIGURATION_REQUIRED");
- }
+ const executionEnabled=env.OKX_DEMO_EXECUTION_ENABLED==="true";
+ const orderWritesEnabled=executionEnabled&&env.OKX_DEMO_ORDER_WRITES_ENABLED==="true";
+ if(!text(env.GOOGLE_REVIEWER_SUBJECTS))fail("GOOGLE_REVIEWER_CONFIGURATION_REQUIRED");
+ if(!text(env.GOOGLE_OAUTH_CLIENT_ID)||!text(env.GOOGLE_OAUTH_CLIENT_SECRET))fail("GOOGLE_OAUTH_CONFIGURATION_REQUIRED");
  if(typeof fetchImpl!=="function"||!cryptoProvider?.subtle||typeof clock!=="function")fail("PREVIEW_RUNTIME_PLATFORM_REQUIRED");
  const allowedSubjects=env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value=>value.trim());
  if(!allowedSubjects.length||allowedSubjects.some(value=>!value)||new Set(allowedSubjects).size!==allowedSubjects.length)fail("GOOGLE_REVIEWER_CONFIGURATION_INVALID");
- const authenticateRequest=createGoogleReviewerAuthenticator({
+ const ledgerScopeId=executionEnabled?env.OKX_DEMO_EXECUTION_SCOPE_ID:env.OKX_DEMO_OAUTH_SCOPE_ID;
+ if(!text(ledgerScopeId))fail(executionEnabled?"PREVIEW_EXECUTION_CONFIGURATION_REQUIRED":"PREVIEW_OAUTH_SCOPE_REQUIRED");
+ const ledger=getOkxDemoExecutionLedgerStub(env,ledgerScopeId);
+ const authenticateGoogle=createGoogleReviewerAuthenticator({
   clientId:env.GOOGLE_OAUTH_CLIENT_ID,allowedSubjects,fetchImpl,cryptoProvider,clock
  });
- const ledger=getOkxDemoExecutionLedgerStub(env);
+ const authenticateRequest=accessIdentity?createCloudflareAccessReviewerAuthenticator({
+  executionLedger:ledger,identity:accessIdentity,expectedEmail:env.OKX_DEMO_ACCESS_REVIEWER_EMAIL,
+  cryptoProvider,clock,subject:env.OKX_DEMO_ACCESS_REVIEWER_SUBJECT||"cloudflare-access-owner"
+ }):createGoogleReviewerSessionAuthenticator({executionLedger:ledger,cryptoProvider,clock});
+ const oauthHandler=createGoogleReviewerOAuthHandler({
+  env,executionLedger:ledger,authenticateGoogle,fetchImpl,cryptoProvider,clock
+ });
+ const sessionStatus=async request=>{
+  const reviewer=await authenticateRequest(request);
+  return new Response(JSON.stringify({authenticated:Boolean(reviewer)}),{
+   status:200,headers:{"content-type":"application/json; charset=utf-8",
+    "cache-control":"no-store, max-age=0","pragma":"no-cache",
+    "x-content-type-options":"nosniff","vary":"cookie"}
+  });
+ };
+ if(!executionEnabled||!orderWritesEnabled){
+  return async request=>{
+   const url=new URL(request.url);
+   if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
+   const oauthResponse=await oauthHandler(request);
+   return oauthResponse||new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
+  };
+ }
+ for(const key of ["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE","OKX_DEMO_EXECUTION_SCOPE_ID"]){
+  if(!text(env[key]))fail("PREVIEW_EXECUTION_CONFIGURATION_REQUIRED");
+ }
  const readSigner=createOkxDemoWebCryptoSigner({
   mode:"demo",readOnly:true,apiKey:env.OKX_DEMO_API_KEY,
   secretKey:env.OKX_DEMO_SECRET_KEY,passphrase:env.OKX_DEMO_PASSPHRASE,
@@ -128,7 +159,13 @@ export async function createOkxDemoExecutionRuntime({
   getRiskState:refreshRiskState,publicClient,getLeverageInfo:instId=>accountClient.getLeverageInfo(instId),ledger,approvalGate,
   executionClient,reconciler,policy,cryptoProvider,clock,approvalTtlMs:60000,maxSnapshotAgeMs:5000
  });
- return createOkxDemoExecutionHttpHandler({
+ const executionHandler=createOkxDemoExecutionHttpHandler({
   enabled:true,coordinator,ledger,authenticateRequest:authenticate,cancellationClient
  });
+ return async request=>{
+  const url=new URL(request.url);
+  if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
+  const oauthResponse=await oauthHandler(request);
+  return oauthResponse||executionHandler(request);
+ };
 }
