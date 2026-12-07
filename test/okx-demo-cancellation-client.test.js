@@ -44,7 +44,12 @@ function fixture(overrides={}) {
     "OK-ACCESS-TIMESTAMP":"2026-12-08T00:00:00.000Z","OK-ACCESS-PASSPHRASE":"demo-pass"}
   })
  };
- const reconciler={mode:"demo",readOnly:true,reconcileIntent:async()=>{calls.reconciles++;return overrides.reconciliation??{state:"CANCELED"};}};
+ const terminalObservation={
+  verified:true,state:"CANCELED",clOrdId:"client-1",observedAt:now,
+  exchangeOrderUpdatedAt:now,accountSnapshotAt:now,filledSize:"0",
+  parentTerminal:true,positionReconciled:true,protectionVerified:false,positionNotionalUsdt:0
+ };
+ const reconciler={mode:"demo",readOnly:true,reconcileIntent:async()=>{calls.reconciles++;return overrides.reconciliation??{state:"CANCELED",observation:terminalObservation};}};
  const fetchImpl=async(url,init)=>{
   calls.fetch++;calls.url=url;calls.init=init;
   if(overrides.fetchError)throw new Error("network lost");
@@ -69,7 +74,7 @@ test("cancels one unfilled Demo parent once and verifies terminal state independ
  assert.equal(calls.init.method,"POST");
  assert.equal(calls.init.headers["x-simulated-trading"],"1");
  assert.equal(calls.outcomes[0].outcome,"ACKNOWLEDGED");
- assert.equal(calls.verified[0].terminalState,"CANCELED");
+ assert.equal(calls.verified[0].observation.state,"CANCELED");
 });
 
 test("partial fills are frozen for manual review without sending a cancel request",async()=>{
