@@ -10,6 +10,7 @@ Standalone Cloudflare Worker project for the OKX AI Agent preview environment. T
 - `GET /api/paper/estimate?instId=BTC-USDT&side=BUY&qty=0.01`: immediate round-trip estimate from OKX public bid/ask, including illustrative 0.1% fee and 0.05% slippage per side. These are assumptions, not the account's actual fee tier.
 - `GET /api/market/ticker?instId=BTC-USDT`: public OKX Spot ticker.
 - `GET /api/market/orderbook?instId=BTC-USDT&sz=20`: public OKX Spot order book, best bid/ask, spread, depth and imbalance. Rejects stale, malformed or crossed books.
+- `GET /api/signal?instId=BTC-USDT&bar=5m&limit=100`: indicator-only signal analysis from confirmed OKX Spot candles using EMA9/EMA21, RSI14, ATR14 and short-term momentum. Rejects stale data and never submits orders.
 - `POST /api/paper/simulate`: in-memory portfolio simulation; no persistent positions or submitted orders.
 - No other exchange adapters or cross-exchange arbitrage endpoints are included.
 - All exchange market-data requests use fixed HTTPS OKX public endpoints and GET only. No API key or private account endpoint is used.
