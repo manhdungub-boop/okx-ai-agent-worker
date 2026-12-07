@@ -44,8 +44,8 @@ test("fails closed when history is untrusted or too short",async()=>{
   /UNTRUSTED_LATEST_CANDLE_PAGE/);
 });
 
-test("enforces hard pagination bounds and allowlisted instruments",()=>{
- assert.throws(()=>loadOkxDemoHistoryCandles({mode:"demo",instrumentId:"DOGE-USDT-SWAP",
+test("enforces hard pagination bounds and allowlisted instruments",async()=>{
+ await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",instrumentId:"DOGE-USDT-SWAP",
   publicClient:{getCandles(){},getHistoryCandles(){}},pageSize:300,maxPages:2,minCandles:500}),
   /INVALID_HISTORY_CANDLE_LOADER/);
 });
