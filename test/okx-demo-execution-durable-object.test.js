@@ -269,7 +269,7 @@ test("Durable Object persists OAuth transactions, rate limits starts, and verifi
  db.close();
 });
 
-test("Durable Object chooses OAuth or execution scope to match the runtime feature gate",()=>{
+test("Durable Object retains the stable account execution scope inside OAuth-only namespace instances",()=>{
  const names=[];
  class Base {constructor(){}}
  class Ledger {constructor(ctx,config){names.push(config.scopeId);}}
@@ -284,5 +284,5 @@ test("Durable Object chooses OAuth or execution scope to match the runtime featu
   OKX_DEMO_EXECUTION_SCOPE_ID:"execution-scope",
   OKX_DEMO_OAUTH_SCOPE_ID:"oauth-scope"
  });
- assert.deepEqual(names,["oauth-scope","execution-scope"]);
+ assert.deepEqual(names,["execution-scope","execution-scope"]);
 });
