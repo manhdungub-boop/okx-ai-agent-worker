@@ -21,7 +21,7 @@ function methodNotAllowed() {
 export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
   const url = new URL(request.url);
 
-  if (request.method !== "GET" && request.method !== "HEAD") {
+  if (request.method !== "GET") {
     return methodNotAllowed();
   }
 
