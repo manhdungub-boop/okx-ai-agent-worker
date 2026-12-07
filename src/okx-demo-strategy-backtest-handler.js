@@ -47,7 +47,7 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
    mode:"demo",source:"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST",
    readOnly:true,ordersSubmitted:false,proposalCreated:false,
    strategy:backtest.strategy,instrumentId:backtest.instrumentId,
-   bar:backtest.bar,candleCount:backtest.candleCount,
+   bar:backtest.bar,candleCount:backtest.candleCount,lastCandleTimestamp:backtest.lastCandleTimestamp,
    historyPages:history.pagesFetched,splitTimestamp:backtest.splitTimestamp,
    assumptions:backtest.assumptions,
    inSample:backtest.inSample.metrics,
