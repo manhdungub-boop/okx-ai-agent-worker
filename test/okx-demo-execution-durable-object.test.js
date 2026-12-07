@@ -42,7 +42,7 @@ test("RPC adapter schedules a durable alarm after a submission claim",async()=>{
   async deleteAlarm(){alarms.push("deleted");}
  }};
  const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger);
- const instance=new Rpc(ctx,{OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
+ const instance=new Rpc(ctx,{OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
  const result=await instance.claimSubmission({intentId:"i"});
  assert.deepEqual(result,{claimed:true});
  assert.equal(alarms.length,1);
@@ -63,7 +63,7 @@ test("alarm freezes due intents when Demo credentials are unavailable and applie
  }
  const ctx={storage:{async setAlarm(value){alarms.push(value);},async deleteAlarm(){}}};
  const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger);
- const instance=new Rpc(ctx,{OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
+ const instance=new Rpc(ctx,{OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-alarm"});
  await instance.alarm();
  assert.equal(calls.some(x=>x[0]==="freeze"&&x[1].reason==="MONITOR_FAILED"),true);
  assert.equal(calls.some(x=>x[0]==="defer"&&x[1].retryAfterMs===30000),true);
@@ -76,7 +76,7 @@ test("approval RPC fails closed when Google OIDC is not configured",async()=>{
  class Base {constructor(){}}
  class Ledger {constructor(){} approveIntent(input){calls.push(input);return {approved:true};} rejectIntent(input){calls.push(input);return {rejected:true};}}
  const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger);
- const instance=new Rpc({storage:{}},{OKX_DEMO_EXECUTION_SCOPE_ID:"scope-no-access"});
+ const instance=new Rpc({storage:{}},{OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-no-access"});
  await assert.rejects(()=>instance.approveIntent({intentId:"i",idToken:"forged",reviewer:"attacker"}),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/);
  assert.equal(calls.length,0);
 });
@@ -102,7 +102,7 @@ test("RPC adapter fixes the scope from trusted Worker environment and delegates 
   getReconciliations(x){return [{observationId:x}];}
   getFreeze(){return {frozen:false};}
  }
- const ctx={storage:"sqlite"},env={OKX_DEMO_EXECUTION_SCOPE_ID:"scope-b",GOOGLE_OAUTH_CLIENT_ID:"okx-preview-client-id.apps.googleusercontent.com",GOOGLE_REVIEWER_SUBJECTS:"verified-subject"};
+ const ctx={storage:"sqlite"},env={OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-b",GOOGLE_OAUTH_CLIENT_ID:"okx-preview-client-id.apps.googleusercontent.com",GOOGLE_REVIEWER_SUBJECTS:"verified-subject"};
  const googleFactory=({clientId,allowedSubjects})=>{
   assert.equal(clientId,"okx-preview-client-id.apps.googleusercontent.com");
   assert.deepEqual(allowedSubjects,["verified-subject"]);
@@ -175,7 +175,7 @@ test("Durable Object alarm freezes and retries a due intent using the real SQLit
   orderBodyJson:JSON.stringify(orderBody)
  };
  const env={
-  OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-do-sqlite",
+  OKX_DEMO_MODE:"demo",OKX_DEMO_EXECUTION_ENABLED:"true",OKX_DEMO_EXECUTION_SCOPE_ID:"scope-do-sqlite",
   GOOGLE_OAUTH_CLIENT_ID:"preview-reviewer.apps.googleusercontent.com",
   GOOGLE_REVIEWER_SUBJECTS:"reviewer-subject"
  };
@@ -267,4 +267,22 @@ test("Durable Object persists OAuth transactions, rate limits starts, and verifi
  await instance.revokeReviewerSession({sessionHash,now:now+2000});
  assert.equal(await instance.resolveReviewerSession({sessionHash,now:now+3000}),null);
  db.close();
+});
+
+test("Durable Object chooses OAuth or execution scope to match the runtime feature gate",()=>{
+ const names=[];
+ class Base {constructor(){}}
+ class Ledger {constructor(ctx,config){names.push(config.scopeId);}}
+ const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger,()=>null);
+ new Rpc({},{
+  OKX_DEMO_EXECUTION_ENABLED:"false",
+  OKX_DEMO_EXECUTION_SCOPE_ID:"execution-scope",
+  OKX_DEMO_OAUTH_SCOPE_ID:"oauth-scope"
+ });
+ new Rpc({},{
+  OKX_DEMO_EXECUTION_ENABLED:"true",
+  OKX_DEMO_EXECUTION_SCOPE_ID:"execution-scope",
+  OKX_DEMO_OAUTH_SCOPE_ID:"oauth-scope"
+ });
+ assert.deepEqual(names,["oauth-scope","execution-scope"]);
 });
