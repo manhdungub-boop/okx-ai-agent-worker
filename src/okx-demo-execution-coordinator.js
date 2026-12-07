@@ -1,5 +1,6 @@
 import { createOkxDemoExecutionProposal } from "./okx-demo-execution-proposal-service.js";
 import { DEFAULT_FUTURES_POLICY } from "./futures-risk-engine.js";
+import { createOkxDemoStrategyScanner } from "./okx-demo-strategy-scanner.js";
 
 function fail(code) { throw new Error(code); }
 const ALLOWED = new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
@@ -17,7 +18,7 @@ function makeId(cryptoProvider,prefix="") {
  */
 export function createOkxDemoExecutionCoordinator({
   mode,accountScopeId,getRiskState,publicClient,getLeverageInfo,ledger,approvalGate,
-  executionClient,reconciler,policy=DEFAULT_FUTURES_POLICY,cryptoProvider=globalThis.crypto,
+  executionClient,reconciler,strategyScanner,policy=DEFAULT_FUTURES_POLICY,cryptoProvider=globalThis.crypto,
   clock=()=>Date.now(),approvalTtlMs=60000,maxSnapshotAgeMs=5000
 }={}) {
   if(mode!=="demo") fail("DEMO_MODE_REQUIRED");
@@ -29,6 +30,7 @@ export function createOkxDemoExecutionCoordinator({
       !approvalGate||typeof approvalGate.approve!=="function"||typeof approvalGate.reject!=="function"||
       !executionClient||typeof executionClient.submitApprovedIntent!=="function"||
       !reconciler||typeof reconciler.reconcileIntent!=="function"||
+      !strategyScanner||typeof strategyScanner.scanInstrument!=="function"||
       typeof clock!=="function"||!Number.isSafeInteger(approvalTtlMs)||approvalTtlMs<1000||
       !Number.isSafeInteger(maxSnapshotAgeMs)||maxSnapshotAgeMs<1||
       !cryptoProvider?.randomUUID) fail("INVALID_DEMO_EXECUTION_COORDINATOR");
@@ -52,6 +54,15 @@ export function createOkxDemoExecutionCoordinator({
         marketSnapshot.marketDataTimestamp>now||
         now-marketSnapshot.marketDataTimestamp>policy.maxMarketDataAgeMs) {
       fail("FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED");
+    }
+    const strategyResult=await strategyScanner.scanInstrument(proposal.instrumentId);
+    const strategySignal=strategyResult?.signal;
+    if(proposal.direction!=="long"||!strategySignal||
+        strategySignal.strategy!=="EMA_CROSS_LONG_V1"||
+        strategySignal.signal!=="BULLISH_SETUP"||
+        strategySignal.readOnly!==true||strategySignal.ordersSubmitted!==false||
+        strategySignal.candle?.closed!==true) {
+      fail("STRATEGY_SIGNAL_GATE_NOT_PASSED");
     }
     if(!positionTiers||positionTiers.mode!=="demo"||positionTiers.readOnly!==true||
         positionTiers.source!=="OKX_PUBLIC_REST"||positionTiers.authenticated!==false||
