@@ -1,5 +1,6 @@
 import { simulatePaperPortfolio } from "./paper-ledger.js";
 import { analyzeOkxOrderBook } from "./okx-orderbook.js";
+import { analyzeOkxSpotSignal } from "./okx-signal.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -130,6 +131,32 @@ export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
       persistentPositions: false,
       note: "Paper-only estimates. No orders are submitted and no positions are persisted."
     });
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/signal") {
+    const instrument = url.searchParams.get("instId") ?? "BTC-USDT";
+    const bar = url.searchParams.get("bar") ?? "5m";
+    const limit = Number(url.searchParams.get("limit") ?? 100);
+    if (!INSTRUMENT_PATTERN.test(instrument)) return json({ ok: false, error: "INVALID_SPOT_INSTRUMENT" }, 400);
+    if (!Number.isInteger(limit) || limit < 30 || limit > 300) return json({ ok: false, error: "INVALID_CANDLE_LIMIT" }, 400);
+    let upstream;
+    try {
+      upstream = await fetchImpl(
+        `${MARKET_ORIGIN}/api/v5/market/candles?instId=${encodeURIComponent(instrument)}&bar=${encodeURIComponent(bar)}&limit=${limit}`,
+        { method: "GET", headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) }
+      );
+    } catch {
+      return json({ ok: false, error: "CANDLE_DATA_UNAVAILABLE" }, 502);
+    }
+    if (!upstream.ok) return json({ ok: false, error: "CANDLE_UPSTREAM_ERROR" }, 502);
+    let payload;
+    try { payload = await upstream.json(); }
+    catch { return json({ ok: false, error: "INVALID_CANDLE_RESPONSE" }, 502); }
+    try {
+      return json({ ok: true, ...analyzeOkxSpotSignal(payload, instrument, bar) });
+    } catch (error) {
+      return json({ ok: false, error: error.message || "SIGNAL_ANALYSIS_FAILED" }, 502);
+    }
   }
 
   if (request.method === "GET" && url.pathname === "/api/market/orderbook") {
