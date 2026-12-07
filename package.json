@@ -1,0 +1,14 @@
+{
+  "name": "okx-ai-agent-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only OKX market data and paper-trading preview Worker",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
