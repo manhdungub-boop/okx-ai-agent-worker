@@ -420,7 +420,7 @@ export class OkxDemoExecutionLedger {
       if (row.fingerprint !== fingerprint || !text(row.exchange_order_id)) fail("CANCELLATION_INTENT_MISMATCH");
       const proposal = JSON.parse(row.proposal_json);
       const observedAt = parentOrder.observedAt;
-      const updatedAt = Number(parentOrder.uTime);
+      const updatedAt = typeof parentOrder.uTime === "string" && /^\\d{13}$/.test(parentOrder.uTime) ? Number(parentOrder.uTime) : NaN;
       if (!integer(observedAt) || observedAt > now || now - observedAt > maxSnapshotAgeMs ||
           !Number.isSafeInteger(updatedAt) || updatedAt <= 0 || updatedAt > observedAt) {
         fail("CANCELLATION_ORDER_SNAPSHOT_STALE");
