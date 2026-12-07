@@ -127,7 +127,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     if (rows.length < 30 || rows.length > limit) fail("OKX_CANDLE_COUNT_INVALID");
     for (const row of rows) {
       if (!Array.isArray(row) || row.length < 9 || typeof row[0] !== "string" ||
-          !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
+          !/^\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
         fail("OKX_CANDLE_ROW_INVALID");
       }
       const [open,high,low,close,volume]=row.slice(1,6).map(Number);
