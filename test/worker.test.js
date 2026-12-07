@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleRequest } from "../src/index.js";
 import { simulatePaperPortfolio } from "../src/paper-ledger.js";
-import { analyzeCrossExchangeQuotes } from "../src/arbitrage.js";
 
 const request = (path, method = "GET") =>
   new Request(`https://worker.example${path}`, { method });
@@ -260,79 +259,49 @@ test("paper simulation rejects oversized request bodies", async () => {
 });
 
 
-test("arbitrage analysis endpoint returns cost-aware paper results without order writes", async () => {
-  const nowMs = 1_800_000_000_000;
-  const response = await handleRequest(new Request("https://worker.example/api/arbitrage/analyze", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      instrument: "BTC-USDT",
-      nowMs,
-      quotes: [
-        { exchange: "binance", instrument: "BTC-USDT", bid: 99.8, ask: 100, timestamp: nowMs - 1000, feeRate: 0.001 },
-        { exchange: "okx", instrument: "BTC-USDT", bid: 102.8, ask: 103, timestamp: nowMs - 1000, feeRate: 0.001 }
-      ]
-    })
-  }));
-  const body = await response.json();
-  assert.equal(response.status, 200);
-  assert.equal(body.mode, "paper");
-  assert.equal(body.readOnly, true);
-  assert.equal(body.ordersSubmitted, false);
-  assert.equal(body.orderWritesEnabled, false);
-  assert.equal(body.bestOpportunity.buyExchange, "binance");
-  assert.equal(body.bestOpportunity.sellExchange, "okx");
-});
 
-test("arbitrage analysis endpoint rejects malformed and oversized bodies", async () => {
-  const malformed = await handleRequest(new Request("https://worker.example/api/arbitrage/analyze", {
-    method: "POST",
-    body: "{"
-  }));
-  const oversized = await handleRequest(new Request("https://worker.example/api/arbitrage/analyze", {
-    method: "POST",
-    headers: { "content-length": "20000" },
-    body: JSON.stringify({ instrument: "BTC-USDT", quotes: [] })
-  }));
-  assert.equal(malformed.status, 400);
-  assert.equal(oversized.status, 413);
-});
-
-
-test("public arbitrage scan endpoint fetches two venues and analyzes after costs", async () => {
-  const fakeFetch = async url => {
-    const host = new URL(url).hostname;
-    const payload = host === "api.binance.com"
-      ? { bidPrice: "99.8", askPrice: "100" }
-      : { code: "0", data: [{ bidPx: "102.8", askPx: "103", ts: String(Date.now()) }] };
-    return new Response(JSON.stringify(payload), { status: 200 });
+test("OKX order book endpoint returns spread and depth metrics from public GET only", async () => {
+  const now = Date.now();
+  let requestedUrl = "";
+  const fakeFetch = async (url, init) => {
+    requestedUrl = String(url);
+    assert.equal(init.method, "GET");
+    return new Response(JSON.stringify({
+      code: "0",
+      data: [{
+        ts: String(now),
+        bids: [["100", "2"], ["99.5", "3"]],
+        asks: [["101", "1"], ["101.5", "4"]]
+      }]
+    }), { status: 200 });
   };
-  const response = await handleRequest(new Request("https://worker.example/api/arbitrage/scan", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      instrument: "BTC-USDT",
-      exchanges: ["binance", "okx"],
-      feeRates: { binance: 0.001, okx: 0.001 }
-    })
-  }), {}, fakeFetch);
+  const response = await handleRequest(request("/api/market/orderbook?instId=BTC-USDT&sz=2"), {}, fakeFetch);
   const body = await response.json();
   assert.equal(response.status, 200);
+  assert.match(requestedUrl, /^https:\/\/www\.okx\.com\/api\/v5\/market\/books\?/);
+  assert.equal(body.source, "OKX_PUBLIC_ORDERBOOK");
   assert.equal(body.readOnly, true);
-  assert.equal(body.ordersSubmitted, false);
-  assert.equal(body.orderWritesEnabled, false);
-  assert.equal(body.scan.successfulQuotes, 2);
-  assert.equal(body.analysis.bestOpportunity.buyExchange, "binance");
-  assert.equal(body.analysis.bestOpportunity.sellExchange, "okx");
+  assert.equal(body.bestBid, 100);
+  assert.equal(body.bestAsk, 101);
+  assert.equal(body.spread, 1);
+  assert.equal(body.bidDepthQty, 5);
+  assert.equal(body.askDepthQty, 5);
+  assert.equal(body.depthImbalance, 0);
 });
 
-test("public arbitrage scan endpoint requires explicit fee assumptions", async () => {
-  const response = await handleRequest(new Request("https://worker.example/api/arbitrage/scan", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ instrument: "BTC-USDT", exchanges: ["binance", "okx"], feeRates: { binance: 0.001 } })
-  }));
-  const body = await response.json();
-  assert.equal(response.status, 400);
-  assert.match(body.error, /VALID_FEE_RATE_REQUIRED/);
+test("OKX order book endpoint validates symbol and depth before network access", async () => {
+  let called = false;
+  const noNetwork = async () => { called = true; throw new Error("must not call"); };
+  const badSymbol = await handleRequest(request("/api/market/orderbook?instId=BTC-USDT-SWAP"), {}, noNetwork);
+  const badDepth = await handleRequest(request("/api/market/orderbook?instId=BTC-USDT&sz=100"), {}, noNetwork);
+  assert.equal(badSymbol.status, 400);
+  assert.equal(badDepth.status, 400);
+  assert.equal(called, false);
+});
+
+test("cross-exchange routes are no longer available in OKX-only scope", async () => {
+  const scan = await handleRequest(request("/api/arbitrage/scan", "GET"));
+  const analyze = await handleRequest(request("/api/arbitrage/analyze", "GET"));
+  assert.equal(scan.status, 404);
+  assert.equal(analyze.status, 404);
 });
