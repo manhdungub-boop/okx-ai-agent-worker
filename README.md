@@ -31,4 +31,4 @@ GitHub Actions runs these checks only for relevant changes pushed to `preview/**
 
 ## Current status
 
-Source scaffold and focused tests are committed to `preview/worker-bootstrap`. This is not deployed and has not yet been validated by a completed GitHub Actions run.
+Source scaffold and focused tests are committed to `preview/worker-bootstrap`. GitHub Actions run #2 passed syntax validation and all 7 unit tests on the worker-code commit. This is not deployed.
