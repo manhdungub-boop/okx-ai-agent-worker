@@ -3,6 +3,7 @@ import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-clie
 import { syncOkxDemoReadOnlySnapshots } from "./okx-demo-snapshot-sync.js";
 import { createOkxDemoExecutionRuntime } from "./okx-demo-execution-runtime.js";
 import { handleOkxDemoStrategyScanRequest } from "./okx-demo-strategy-scan.js";
+import { runOkxDemoExecutionMonitorCron } from "./okx-demo-execution-monitor-cron.js";
 export { OkxDemoSnapshotLedger } from "./okx-demo-durable-object-ledger.js";
 
 const MIN_INTERVAL_MS = 60_000;
@@ -79,6 +80,23 @@ export async function runOkxDemoSnapshotCron(env, clock = () => Date.now()) {
   }
 }
 
+/**
+ * Scheduled reconciliation is read-only and runs only after both isolated
+ * Preview execution switches are explicitly enabled. It never submits orders.
+ */
+export async function runOkxDemoScheduledTasks(env, {
+  snapshotCron = runOkxDemoSnapshotCron,
+  executionMonitorCron = runOkxDemoExecutionMonitorCron
+} = {}) {
+  const snapshot = await snapshotCron(env);
+  const monitorEnabled = env?.OKX_DEMO_EXECUTION_ENABLED === "true" &&
+    env?.OKX_DEMO_ORDER_WRITES_ENABLED === "true";
+  const executionMonitor = monitorEnabled
+    ? await executionMonitorCron(env)
+    : Object.freeze({ status: "DISABLED", mode: "demo", readOnly: true, exchangeOrderWrites: false });
+  return Object.freeze({ snapshot, executionMonitor });
+}
+
 const PREVIEW_LANDING_PAGE = `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>OKX AI Agent - Preview</title></head>
@@ -125,8 +143,11 @@ export default {
     }
   },
   async scheduled(_event, env, ctx) {
-    const task = runOkxDemoSnapshotCron(env).then(result => {
-      if (result.status === "ATTENTION_REQUIRED" || result.status === "PARTIAL_OR_FAILED") {
+    const task = runOkxDemoScheduledTasks(env).then(result => {
+      const snapshotStatus = result.snapshot?.status;
+      const monitorStatus = result.executionMonitor?.status;
+      if (snapshotStatus === "ATTENTION_REQUIRED" || snapshotStatus === "PARTIAL_OR_FAILED" ||
+          monitorStatus === "ATTENTION_REQUIRED") {
         console.error("OKX_DEMO_CRON_ATTENTION_REQUIRED");
       }
       return result;
