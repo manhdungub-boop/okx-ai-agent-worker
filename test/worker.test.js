@@ -305,3 +305,35 @@ test("cross-exchange routes are no longer available in OKX-only scope", async ()
   assert.equal(scan.status, 404);
   assert.equal(analyze.status, 404);
 });
+
+
+test("OKX signal endpoint fetches public candles using GET and never submits orders", async () => {
+  const now = Date.now();
+  const rows = [];
+  for (let i = 0; i < 40; i++) {
+    const close = 100 + i * 0.1;
+    rows.push([String(now - 300000 - (39 - i) * 300000), String(close - 0.05), String(close + 0.2), String(close - 0.2), String(close), "10", "10", "1000", "1"]);
+  }
+  let calledUrl = "";
+  const fakeFetch = async (url, init) => {
+    calledUrl = String(url);
+    assert.equal(init.method, "GET");
+    return new Response(JSON.stringify({ code: "0", data: rows.reverse() }), { status: 200 });
+  };
+  const response = await handleRequest(request("/api/signal?instId=BTC-USDT&bar=5m&limit=40"), {}, fakeFetch);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.match(calledUrl, /^https:\/\/www\.okx\.com\/api\/v5\/market\/candles\?/);
+  assert.equal(body.source, "OKX_PUBLIC_CLOSED_CANDLES");
+  assert.equal(body.readOnly, true);
+  assert.equal(body.ordersSubmitted, false);
+  assert.equal(body.candlesUsed, 40);
+});
+
+test("OKX signal endpoint validates candle count before calling exchange", async () => {
+  let called = false;
+  const noNetwork = async () => { called = true; throw new Error("must not call"); };
+  const response = await handleRequest(request("/api/signal?instId=BTC-USDT&limit=10"), {}, noNetwork);
+  assert.equal(response.status, 400);
+  assert.equal(called, false);
+});
