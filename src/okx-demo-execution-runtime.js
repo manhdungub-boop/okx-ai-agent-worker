@@ -79,7 +79,7 @@ export async function createOkxDemoExecutionRuntime({
  for(const key of ["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE","OKX_DEMO_EXECUTION_SCOPE_ID"]){
   if(!text(env[key]))fail("PREVIEW_EXECUTION_CONFIGURATION_REQUIRED");
  }
-createOkxDemoWebCryptoSigner({
+ const readSigner=createOkxDemoWebCryptoSigner({
   mode:"demo",readOnly:true,apiKey:env.OKX_DEMO_API_KEY,
   secretKey:env.OKX_DEMO_SECRET_KEY,passphrase:env.OKX_DEMO_PASSPHRASE,
   cryptoProvider,clock
