@@ -7,6 +7,9 @@ const now=1800000000000;
 const instrument={instrumentId:"BTC-USDT-SWAP",instType:"SWAP",ctType:"linear",ctVal:"0.0001",
  ctValCcy:"BTC",settleCcy:"USDT",lotSz:"1",minSz:"1",tickSz:"0.1"};
 const market={instrumentId:"BTC-USDT-SWAP",markPrice:60000,marketDataTimestamp:now,source:"OKX_PUBLIC_REST",authenticated:false};
+const positionTiers={mode:"demo",readOnly:true,source:"OKX_PUBLIC_REST",authenticated:false,
+ instrumentId:"BTC-USDT-SWAP",tdMode:"isolated",data:[{uly:"BTC-USDT",tier:"1",minSz:"0",
+ maxSz:"100000",mmr:"0.005",imr:"0.01",maxLever:"100"}]};
 const riskState={mode:"demo",source:"OKX_DEMO_RECONCILIATION",readOnly:true,equityUsdt:50,
  openPositions:[],positionRisk:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,
  strategyDrawdownUsdt:0,accountSnapshotTimestamp:now,positionMode:"net_mode"};
@@ -20,7 +23,8 @@ function fixture({marketSnapshot=market}={}){
  const ledger={async createIntent(input){calls.ledger.push(input);return {intentId:input.intentId,fingerprint:"a".repeat(64),state:"AWAITING_APPROVAL",expiresAt:input.expiresAt};}};
  const coordinator=createOkxDemoExecutionCoordinator({
   mode:"demo",accountScopeId:"demo-scope",getRiskState:async()=>riskState,
-  publicClient:{async getInstrument(){return instrument;},async getMarketSnapshot(){return marketSnapshot;}},
+  publicClient:{async getInstrument(){return instrument;},async getMarketSnapshot(){return marketSnapshot;},async getPositionTiers(){return positionTiers;}},
+  getLeverageInfo:async()=>({mode:"demo",readOnly:true,source:"OKX_DEMO_PRIVATE_REST",data:[{instId:"BTC-USDT-SWAP",mgnMode:"isolated",posSide:"net",lever:"2"}]}),
   ledger,
   approvalGate:{async approve(input){calls.approval.push(input);return {approved:true};},async reject(input){calls.approval.push(input);return {rejected:true};}},
   executionClient:{async submitApprovedIntent(input){calls.execution.push(input);return {submitted:true};}},
@@ -42,6 +46,8 @@ test("coordinator builds a fresh risk-approved intent with server-generated IDs"
  assert.equal(saved.proposal.algoClientOrderId.length,32);
  assert.notEqual(saved.proposal.clientOrderId,saved.proposal.algoClientOrderId);
  assert.equal(saved.proposal.contractValue,"0.0001");
+ assert.equal(saved.proposal.liquidationEstimate.source,"OKX_ISOLATED_USDT_TIER_FORMULA");
+ assert.notEqual(saved.proposal.liquidationPrice,proposal.liquidationPrice);
  assert.equal(saved.riskDecision.approved,true);
 });
 test("coordinator refuses stale public market data before writing an intent",async()=>{
