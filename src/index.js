@@ -10,6 +10,7 @@ const JSON_HEADERS = {
 
 const MARKET_ORIGIN = "https://www.okx.com";
 const INSTRUMENT_PATTERN = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}$/;
+const SIGNAL_BARS = new Set(["1m", "3m", "5m", "15m", "30m", "1H", "2H", "4H", "1D"]);
 const PAPER_FEE_RATE = 0.001;
 const PAPER_SLIPPAGE_RATE = 0.0005;
 
@@ -138,6 +139,7 @@ export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
     const bar = url.searchParams.get("bar") ?? "5m";
     const limit = Number(url.searchParams.get("limit") ?? 100);
     if (!INSTRUMENT_PATTERN.test(instrument)) return json({ ok: false, error: "INVALID_SPOT_INSTRUMENT" }, 400);
+    if (!SIGNAL_BARS.has(bar)) return json({ ok: false, error: "INVALID_CANDLE_BAR" }, 400);
     if (!Number.isInteger(limit) || limit < 30 || limit > 300) return json({ ok: false, error: "INVALID_CANDLE_LIMIT" }, 400);
     let upstream;
     try {
