@@ -82,8 +82,9 @@ test("Workers account client imports validated Demo fills and funding history th
  const {calls,client}=createClient(async url=>{
   const parsed=new URL(url);
   if(parsed.pathname==="/api/v5/trade/fills-history")return response([{
-   instType:"SWAP",instId:"BTC-USDT-SWAP",billId:"9001",tradeId:"trade-1",
-   fillTime:"1800000000000",fillPnl:"-1.25",fee:"-0.05",feeCcy:"USDT",posSide:"net",subType:"1"
+   instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
+   billId:"9001",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"-1.25",
+   fee:"-0.05",feeCcy:"USDT",posSide:"net",subType:"1"
   }]);
   if(parsed.pathname==="/api/v5/account/bills-archive")return response([{
    instType:"SWAP",instId:"ETH-USDT-SWAP",billId:"8001",type:"8",ccy:"USDT",
@@ -91,22 +92,48 @@ test("Workers account client imports validated Demo fills and funding history th
   }]);
   throw new Error("UNEXPECTED_HISTORY_ENDPOINT");
  });
- const fills=await client.getFillsHistory({instId:"BTC-USDT-SWAP",after:"9002",limit:100});
+ const fills=await client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"123456789",after:"9002",limit:100});
  const funding=await client.getFundingBillsHistory({instId:"ETH-USDT-SWAP",after:"8002",limit:50});
  assert.equal(fills.source,"OKX_DEMO_PRIVATE_REST");
  assert.equal(fills.readOnly,true);
  assert.equal(fills.data[0].billId,"9001");
+ assert.equal(fills.data[0].ordId,"123456789");
+ assert.equal(fills.data[0].clOrdId,"demoOrder0001");
  assert.equal(funding.data[0].subType,"173");
  assert.deepEqual(calls,[
-  "/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&limit=100&after=9002",
+  "/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&limit=100&ordId=123456789&after=9002",
   "/api/v5/account/bills-archive?instType=SWAP&instId=ETH-USDT-SWAP&ccy=USDT&mgnMode=isolated&ctType=linear&type=8&limit=50&after=8002"
  ]);
 });
 
+
+test("Demo fills history scopes records to an exact exchange order ID",async()=>{
+ const {calls,client}=createClient(async url=>{
+  const parsed=new URL(url);
+  assert.equal(parsed.searchParams.get("ordId"),"123456789");
+  return response([{
+   instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
+   billId:"9001",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"0",
+   fee:"-0.01",feeCcy:"USDT",posSide:"net",subType:"1"
+  }]);
+ });
+ const result=await client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"123456789"});
+ assert.equal(result.data.length,1);
+ assert.equal(calls.length,1);
+ await assert.rejects(()=>client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"bad"}),/INVALID_HISTORY_ORDER_ID/);
+ const mismatch=createClient(async()=>response([{
+  instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"987654321",clOrdId:"otherOrder",
+  billId:"9002",tradeId:"trade-2",fillTime:"1800000000000",fillPnl:"0",
+  fee:"-0.01",feeCcy:"USDT",posSide:"net",subType:"1"
+ }]));
+ await assert.rejects(()=>mismatch.client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"123456789"}),/OKX_DEMO_FILL_HISTORY_INVALID/);
+});
+
 test("Workers account client rejects malformed fills and funding history records",async()=>{
  const badFill=createClient(async()=>response([{
-  instType:"SWAP",instId:"BTC-USDT-SWAP",billId:"bad",tradeId:"trade-1",
-  fillTime:"1800000000000",fillPnl:"-1",fee:"-0.1",feeCcy:"USDT",posSide:"net",subType:"1"
+  instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
+  billId:"bad",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"-1",
+  fee:"-0.1",feeCcy:"USDT",posSide:"net",subType:"1"
  }]));
  await assert.rejects(()=>badFill.client.getFillsHistory({instId:"BTC-USDT-SWAP"}),/OKX_DEMO_FILL_HISTORY_INVALID/);
  const badFunding=createClient(async()=>response([{
