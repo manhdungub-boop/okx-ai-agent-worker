@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {runOkxDemoStrategyScan} from "../src/okx-demo-strategy-scan.js";
+import {runOkxDemoStrategyScan,handleOkxDemoStrategyScanRequest} from "../src/okx-demo-strategy-scan.js";
 
 const now=1800000000000;
 const ids=["BTC-USDT-SWAP","ETH-USDT-SWAP"];
@@ -39,3 +39,30 @@ test("public strategy scan works while Demo execution remains disabled and sends
  assert.ok(calls.every(x=>!x.init.headers?.["OK-ACCESS-KEY"]));
 });
 
+
+test("read-only strategy scan HTTP handler exposes only GET and returns no-store JSON",async()=>{
+ const calls=[];
+ const request=new Request("https://preview.example.test/api/demo/strategy/scan");
+ const response=await handleOkxDemoStrategyScanRequest(request,mockFetch(calls),()=>now);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("cache-control"),"no-store, max-age=0");
+ const body=await response.json();
+ assert.equal(body.ordersSubmitted,false);
+ assert.equal(body.executionEnabled,false);
+ assert.equal(body.results.length,2);
+ assert.equal(await handleOkxDemoStrategyScanRequest(
+  new Request("https://preview.example.test/api/demo/strategy/scan",{method:"POST"}),mockFetch([]),()=>now
+ ),null);
+ assert.equal(await handleOkxDemoStrategyScanRequest(
+  new Request("https://preview.example.test/api/demo/other"),mockFetch([]),()=>now
+ ),null);
+});
+
+test("read-only strategy scan HTTP handler hides upstream errors",async()=>{
+ const response=await handleOkxDemoStrategyScanRequest(
+  new Request("https://preview.example.test/api/demo/strategy/scan"),
+  async()=>{throw new Error("upstream detail must not escape");},()=>now
+ );
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:"STRATEGY_SCAN_UNAVAILABLE"});
+});
