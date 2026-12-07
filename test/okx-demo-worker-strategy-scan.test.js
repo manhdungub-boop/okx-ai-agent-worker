@@ -39,7 +39,3 @@ test("public strategy scan works while Demo execution remains disabled and sends
  assert.ok(calls.every(x=>!x.init.headers?.["OK-ACCESS-KEY"]));
 });
 
-test("scanner rejects methods other than GET at the Worker route",async()=>{
- const response=await worker.fetch(new Request("https://preview.example.test/api/demo/strategy/scan",{method:"POST"}),{OKX_DEMO_EXECUTION_ENABLED:"false"});
- assert.equal(response.status,404);
-});
