@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleRequest } from "../src/index.js";
 import { simulatePaperPortfolio } from "../src/paper-ledger.js";
+import { analyzeCrossExchangeQuotes } from "../src/arbitrage.js";
 
 const request = (path, method = "GET") =>
   new Request(`https://worker.example${path}`, { method });
@@ -256,4 +257,43 @@ test("paper simulation rejects oversized request bodies", async () => {
     body: JSON.stringify({ initialCash: 1000, trades: [{ side: "BUY", qty: 1, price: 10 }] })
   }));
   assert.equal(response.status, 413);
+});
+
+
+test("arbitrage analysis endpoint returns cost-aware paper results without order writes", async () => {
+  const nowMs = 1_800_000_000_000;
+  const response = await handleRequest(new Request("https://worker.example/api/arbitrage/analyze", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      instrument: "BTC-USDT",
+      nowMs,
+      quotes: [
+        { exchange: "binance", instrument: "BTC-USDT", bid: 99.8, ask: 100, timestamp: nowMs - 1000, feeRate: 0.001 },
+        { exchange: "okx", instrument: "BTC-USDT", bid: 102.8, ask: 103, timestamp: nowMs - 1000, feeRate: 0.001 }
+      ]
+    })
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.mode, "paper");
+  assert.equal(body.readOnly, true);
+  assert.equal(body.ordersSubmitted, false);
+  assert.equal(body.orderWritesEnabled, false);
+  assert.equal(body.bestOpportunity.buyExchange, "binance");
+  assert.equal(body.bestOpportunity.sellExchange, "okx");
+});
+
+test("arbitrage analysis endpoint rejects malformed and oversized bodies", async () => {
+  const malformed = await handleRequest(new Request("https://worker.example/api/arbitrage/analyze", {
+    method: "POST",
+    body: "{"
+  }));
+  const oversized = await handleRequest(new Request("https://worker.example/api/arbitrage/analyze", {
+    method: "POST",
+    headers: { "content-length": "20000" },
+    body: JSON.stringify({ instrument: "BTC-USDT", quotes: [] })
+  }));
+  assert.equal(malformed.status, 400);
+  assert.equal(oversized.status, 413);
 });
