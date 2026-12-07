@@ -106,11 +106,12 @@ export async function fetchPublicSpotQuote(exchange, instrument, feeRate, fetchI
   };
 }
 
-export async function scanPublicSpotQuotes({ instrument, exchanges, feeRates }, fetchImpl = fetch, now = () => Date.now()) {
+export async function scanPublicSpotQuotes({ instrument, exchanges, feeRates, transferCostPerUnit }, fetchImpl = fetch, now = () => Date.now()) {
   if (typeof instrument !== "string" || !SYMBOL.test(instrument)) throw new Error("INVALID_SPOT_INSTRUMENT");
   if (!Array.isArray(exchanges) || exchanges.length < 2 || exchanges.length > 7) throw new Error("EXCHANGES_MUST_CONTAIN_2_TO_7_ITEMS");
   if (new Set(exchanges).size !== exchanges.length || exchanges.some(x => !VENUES.has(x))) throw new Error("INVALID_OR_DUPLICATE_EXCHANGE");
   if (!feeRates || typeof feeRates !== "object" || Array.isArray(feeRates)) throw new Error("FEE_RATES_REQUIRED");
+  if (!Number.isFinite(transferCostPerUnit) || transferCostPerUnit < 0 || transferCostPerUnit > 1_000_000) throw new Error("VALID_TRANSFER_COST_REQUIRED");
   if (exchanges.some(exchange => !Number.isFinite(feeRates[exchange]) || feeRates[exchange] < 0 || feeRates[exchange] > 0.02)) throw new Error("VALID_FEE_RATE_REQUIRED_FOR_EACH_EXCHANGE");
   const results = await Promise.all(exchanges.map(async exchange => {
     try {
