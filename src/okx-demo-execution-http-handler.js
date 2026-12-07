@@ -9,7 +9,7 @@ const ID=/^[A-Za-z0-9_-]{1,128}$/;
 const FINGERPRINT=/^[a-f0-9]{64}$/;
 const PROPOSAL_KEYS=new Set([
   "instrumentId","direction","contracts","entryPrice","stopLossPrice",
-  "takeProfitPrice","liquidationPrice","leverage","marginMode","orderType"
+  "takeProfitPrice","leverage","marginMode","orderType"
 ]);
 function json(status,payload){
   return new Response(JSON.stringify(payload),{status,headers:JSON_HEADERS});
