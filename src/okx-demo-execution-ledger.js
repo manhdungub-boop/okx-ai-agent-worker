@@ -410,7 +410,7 @@ export class OkxDemoExecutionLedger {
   claimCancellation({ intentId, fingerprint, parentOrder, algoOrder, now = this.clock(), maxSnapshotAgeMs = 5000 } = {}) {
     if (!text(intentId) || !/^[a-f0-9]{64}$/.test(fingerprint || "") || !integer(now) ||
         !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 ||
-        !parentOrder || !algoOrder) fail("INVALID_CANCELLATION_CLAIM");
+        !parentOrder) fail("INVALID_CANCELLATION_CLAIM");
     return this.#tx(sql => {
       if (this.#frozen(sql)?.frozen === 1) fail("ACCOUNT_SCOPE_FROZEN");
       const row = this.#intent(sql, intentId);
@@ -426,7 +426,7 @@ export class OkxDemoExecutionLedger {
       }
       if (parentOrder.instId !== row.instrument_id || parentOrder.clOrdId !== row.client_order_id ||
           parentOrder.ordId !== row.exchange_order_id ||
-          !["live", "partially_filled"].includes(parentOrder.state) ||
+          parentOrder.state !== "live" ||
           parentOrder.side !== (proposal.direction === "long" ? "buy" : "sell") ||
           parentOrder.tdMode !== "isolated" || parentOrder.ordType !== "limit" ||
           parentOrder.attachAlgoClOrdId !== proposal.algoClientOrderId ||
@@ -434,19 +434,13 @@ export class OkxDemoExecutionLedger {
           !nonNegativeDecimalString(parentOrder.accFillSz) ||
           compareDecimalStrings(parentOrder.sz, proposal.sz) !== 0 ||
           compareDecimalStrings(parentOrder.px, proposal.px) !== 0 ||
-          compareDecimalStrings(parentOrder.accFillSz, parentOrder.sz) > 0) {
+          compareDecimalStrings(parentOrder.accFillSz, parentOrder.sz) > 0 ||
+          compareDecimalStrings(parentOrder.accFillSz, "0") !== 0) {
         fail("CANCELLATION_PARENT_ORDER_MISMATCH");
       }
-      if (algoOrder.instId !== row.instrument_id ||
-          algoOrder.algoClOrdId !== proposal.algoClientOrderId ||
-          !["live", "effective"].includes(algoOrder.state) ||
-          algoOrder.tpTriggerPx !== proposal.tpTriggerPx ||
-          algoOrder.slTriggerPx !== proposal.slTriggerPx ||
-          algoOrder.tpTriggerPxType !== "mark" || algoOrder.slTriggerPxType !== "mark" ||
-          algoOrder.tpOrdPx !== "-1" || algoOrder.slOrdPx !== "-1" ||
-          !positiveDecimalString(algoOrder.sz)) {
-        fail("CANCELLATION_PROTECTION_ORDER_MISMATCH");
-      }
+      // OKX creates attached TP/SL algo orders only after the parent order is fully filled.
+      // This automated cancel path is restricted to a still-live, completely unfilled parent.
+      if (algoOrder !== null && algoOrder !== undefined) fail("UNEXPECTED_ACTIVE_ATTACHED_ALGO_FOR_UNFILLED_PARENT");
       const existing = rows(sql.exec(
         "SELECT operation_id,status FROM okx_demo_execution_cancel_operations WHERE scope_id=? AND intent_id=? AND operation_type='PARENT_CANCEL'",
         this.scopeId, intentId
@@ -457,7 +451,7 @@ export class OkxDemoExecutionLedger {
       sql.exec(
         "INSERT INTO okx_demo_execution_cancel_operations(operation_id,scope_id,intent_id,operation_type,status,fingerprint,exchange_order_id,claimed_at,updated_at,details_json) VALUES(?,?,?,'PARENT_CANCEL','CLAIMED',?,?,?,?,?)",
         operationId, this.scopeId, intentId, fingerprint, row.exchange_order_id, now, now,
-        JSON.stringify({ parentState: parentOrder.state, filledSize: parentOrder.accFillSz, algoState: algoOrder.state })
+        JSON.stringify({ parentState: parentOrder.state, filledSize: parentOrder.accFillSz, attachedAlgoActive: false })
       );
       this.#event(sql, { intentId, type:"CANCEL_CLAIMED", now, actor:"execution-cancel-client",
         fingerprint, details:{ operationId, exchangeOrderId:row.exchange_order_id, parentState:parentOrder.state } });
