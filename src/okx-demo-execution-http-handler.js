@@ -85,7 +85,7 @@ export function createOkxDemoExecutionHttpHandler({
         return json(result?.created===true?201:422,result);
       }
 
-      const intentMatch=url.pathname.match(/^\/api\/demo\/execution\/intents\/([A-Za-z0-9_-]{1,128})(?:\/(approve|reject|submit|reconcile))?$/);
+      const intentMatch=url.pathname.match(/^\/api\/demo\/execution\/intents\/([A-Za-z0-9_-]{1,128})(?:\/(approve|reject|submit|reconcile|cancel))?$/);
       if(!intentMatch) return json(404,{error:"NOT_FOUND"});
       const intentId=intentMatch[1],action=intentMatch[2]||null;
 
