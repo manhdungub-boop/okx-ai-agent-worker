@@ -23,7 +23,8 @@ export function createOkxDemoExecutionCoordinator({
   if(mode!=="demo") fail("DEMO_MODE_REQUIRED");
   if(typeof accountScopeId!=="string"||!accountScopeId.trim()||
       typeof getRiskState!=="function"||!publicClient||
-      !["getInstrument","getMarketSnapshot","getPositionTiers"].every(k=>typeof publicClient[k]==="function")||\n      typeof getLeverageInfo!=="function"||
+      !["getInstrument","getMarketSnapshot","getPositionTiers"].every(k=>typeof publicClient[k]==="function")||
+      typeof getLeverageInfo!=="function"||
       !ledger||typeof ledger.createIntent!=="function"||
       !approvalGate||typeof approvalGate.approve!=="function"||typeof approvalGate.reject!=="function"||
       !executionClient||typeof executionClient.submitApprovedIntent!=="function"||
@@ -66,7 +67,7 @@ export function createOkxDemoExecutionCoordinator({
     const leverageRows=leverageResult.data.filter(row=>row&&row.instId===proposal.instrumentId&&
       row.mgnMode==="isolated"&&row.posSide===expectedPosSide);
     if(leverageRows.length!==1||typeof leverageRows[0].lever!=="string"||
-        !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(leverageRows[0].lever)||
+        !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(leverageRows[0].lever)||
         Number(leverageRows[0].lever)!==proposal.leverage) {
       fail("APPROVED_LEVERAGE_MISMATCH");
     }
