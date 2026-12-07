@@ -77,6 +77,7 @@ export function createOkxDemoExecutionCoordinator({
     if(!backtestResult||backtestResult.mode!=="demo"||backtestResult.source!=="OKX_PUBLIC_CLOSED_CANDLE_BACKTEST"||
         backtestResult.readOnly!==true||backtestResult.ordersSubmitted!==false||
         backtestResult.strategy!=="EMA_CROSS_LONG_V1"||backtestResult.instrumentId!==proposal.instrumentId||
+        backtestResult.lastCandleTimestamp!==candleTimestamp||
         backtestResult.eligibleForDemoProposal!==true||!backtestResult.gate||backtestResult.gate.passed!==true||
         !oos||oos.tradeCount<30||oos.expectancyPct<=0||oos.profitFactor<1.2||oos.maxDrawdownPct>5) {
       fail("STRATEGY_BACKTEST_GATE_NOT_PASSED");
