@@ -38,8 +38,8 @@ export function estimateOkxIsolatedUsdtSwapLiquidation({
     fail("TRUSTED_POSITION_TIERS_REQUIRED");
   }
   const rows = tiers.data.map(row => {
-    if (!row || row.instType !== "SWAP" || row.tdMode !== "isolated" ||
-        row.uly !== instrumentId.replace(/-SWAP$/, "") ||
+    if (!row || row.uly !== instrumentId.replace(/-SWAP$/, "") ||
+        (row.instFamily !== undefined && row.instFamily !== instrumentId.replace(/-SWAP$/, "")) ||
         !/^\d+$/.test(String(row.tier)) ||
         typeof row.minSz !== "string" || !DECIMAL.test(row.minSz) && row.minSz !== "0" ||
         typeof row.maxSz !== "string" || !DECIMAL.test(row.maxSz) ||
@@ -53,9 +53,9 @@ export function estimateOkxIsolatedUsdtSwapLiquidation({
         !Number.isFinite(mmr) || mmr <= 0 || mmr >= 1) fail("POSITION_TIER_ROW_INVALID");
     return { tier:Number(row.tier),min,max,mmr,maxLever:Number(row.maxLever) };
   }).sort((a,b)=>a.min-b.min);
-  const matching = rows.filter(row => size >= row.min && size <= row.max);
-  if (matching.length !== 1) fail("POSITION_TIER_NOT_UNAMBIGUOUS");
-  const tier = matching[0];
+  const eligible = rows.filter(row => size >= row.min).sort((a,b)=>b.min-a.min);
+  if (!eligible.length || size > eligible[0].max) fail("POSITION_TIER_NOT_UNAMBIGUOUS");
+  const tier = eligible[0];
   if (leverage > tier.maxLever) fail("POSITION_TIER_LEVERAGE_EXCEEDED");
 
   const faceQuantity = size * face;
