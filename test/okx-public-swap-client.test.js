@@ -81,3 +81,86 @@ test("rejects missing ticker, mark, or funding data", async () => {
   }});
   await assert.rejects(() => client.getMarketSnapshot(instId), /OKX_MARKET_DATA_MISSING/);
 });
+
+
+test("reads validated closed-candle payloads for the allowlisted SWAP instruments",async()=>{
+ const rows=Array.from({length:40},(_,i)=>{
+  const close=50000+i,ts=String(1800000000000-(39-i)*300000);
+  return [ts,String(close-2),String(close+5),String(close-5),String(close),"10","1","1","1"];
+ });
+ const client=createOkxPublicSwapClient({fetchImpl:async url=>{
+  assert.match(url,/\/api\/v5\/market\/candles\?/);
+  assert.match(url,/instId=BTC-USDT-SWAP/);
+  assert.match(url,/bar=5m/);
+  return response(rows);
+ }});
+ const result=await client.getCandles(instId,"5m",100);
+ assert.equal(result.code,"0");
+ assert.equal(result.source,"OKX_PUBLIC_REST");
+ assert.equal(result.authenticated,false);
+ assert.equal(result.instrumentId,instId);
+ assert.equal(result.data.length,40);
+});
+
+test("rejects malformed SWAP candle timestamps and invalid candle limits",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response(
+  Array.from({length:30},()=>["bad","50000","50010","49990","50000","1","1","1","1"])
+ )});
+ await assert.rejects(()=>client.getCandles(instId,"5m",100),/OKX_CANDLE_ROW_INVALID/);
+ await assert.rejects(()=>client.getCandles(instId,"5m",20),/INVALID_CANDLE_QUERY/);
+});
+
+
+test("reads only isolated public position tiers for allowlisted USDT SWAP families",async()=>{
+ const calls=[];
+ const rows=[{uly:"BTC-USDT",tier:"1",minSz:"0",maxSz:"100",mmr:"0.005",imr:"0.01",maxLever:"100"}];
+ const client=createOkxPublicSwapClient({fetchImpl:async(url,options)=>{
+  calls.push({url:String(url),options});
+  return response(rows);
+ }});
+ const result=await client.getPositionTiers(instId);
+ assert.equal(result.source,"OKX_PUBLIC_REST");
+ assert.equal(result.readOnly,true);
+ assert.equal(result.authenticated,false);
+ assert.equal(result.tdMode,"isolated");
+ assert.equal(result.data[0].mmr,"0.005");
+ assert.match(calls[0].url,/\/api\/v5\/public\/position-tiers\?/);
+ assert.match(calls[0].url,/tdMode=isolated/);
+ assert.match(calls[0].url,/uly=BTC-USDT/);
+ assert.equal(calls[0].options.method,"GET");
+ assert.equal("OK-ACCESS-KEY" in calls[0].options.headers,false);
+});
+
+test("rejects incomplete or malformed public position tier metadata",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response([
+  {uly:"BTC-USDT",tier:"1",minSz:"0",maxSz:"100",mmr:"invalid",imr:"0.01",maxLever:"100"}
+ ])});
+ await assert.rejects(()=>client.getPositionTiers(instId),/OKX_POSITION_TIERS_INVALID/);
+});
+
+
+test("reads validated older 5m history candles using an opaque timestamp cursor",async()=>{
+ const rows=Array.from({length:30},(_,i)=>{
+  const close=50000+i,ts=String(1800000000000-(100+i)*300000);
+  return [ts,String(close-2),String(close+5),String(close-5),String(close),"10","1","1","1"];
+ });
+ const calls=[];
+ const client=createOkxPublicSwapClient({fetchImpl:async(url,options)=>{
+  calls.push({url:String(url),options});
+  return response(rows);
+ }});
+ const result=await client.getHistoryCandles(instId,"5m",30,"1799990000000");
+ assert.equal(result.source,"OKX_PUBLIC_REST");
+ assert.equal(result.instrumentId,instId);
+ assert.equal(result.data.length,30);
+ assert.match(calls[0].url,/\/api\/v5\/market\/history-candles\?/);
+ assert.match(calls[0].url,/after=1799990000000/);
+ assert.equal(calls[0].options.method,"GET");
+});
+
+test("rejects invalid history candle pagination parameters",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response([])});
+ await assert.rejects(()=>client.getHistoryCandles(instId,"1m",30),/INVALID_HISTORY_CANDLE_QUERY/);
+ await assert.rejects(()=>client.getHistoryCandles(instId,"5m",301),/INVALID_HISTORY_CANDLE_QUERY/);
+ await assert.rejects(()=>client.getHistoryCandles(instId,"5m",30,"bad"),/INVALID_HISTORY_CANDLE_QUERY/);
+});

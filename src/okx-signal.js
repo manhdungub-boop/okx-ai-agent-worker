@@ -1,4 +1,5 @@
 const SYMBOL = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}$/;
+const SWAP_SYMBOL = /^[A-Z0-9]{2,20}-[A-Z0-9]{2,20}-SWAP$/;
 const ALLOWED_BARS = new Set(["1m", "3m", "5m", "15m", "30m", "1H", "2H", "4H", "1D"]);
 
 function number(value) {
@@ -28,8 +29,7 @@ function rsi(values, period = 14) {
   return 100 - 100 / (1 + rs);
 }
 
-export function analyzeOkxSpotSignal(payload, instrument, bar = "5m", nowMs = Date.now()) {
-  if (typeof instrument !== "string" || !SYMBOL.test(instrument)) throw new Error("INVALID_SPOT_INSTRUMENT");
+function analyzeOkxMarketSignal(payload, instrument, bar = "5m", nowMs = Date.now()) {
   if (!ALLOWED_BARS.has(bar)) throw new Error("INVALID_CANDLE_BAR");
   if (!Number.isFinite(nowMs) || nowMs <= 0) throw new Error("INVALID_NOW_TIMESTAMP");
   if (payload?.code !== "0" || !Array.isArray(payload?.data)) throw new Error("OKX_CANDLE_RESPONSE_ERROR");
@@ -111,4 +111,16 @@ export function analyzeOkxSpotSignal(payload, instrument, bar = "5m", nowMs = Da
     candlesUsed: unique.length,
     disclaimer: "Indicator alert only, not a prediction or instruction to trade. Does not account for fees, liquidity, execution or individual risk tolerance."
   };
+}
+
+/** Spot wrapper preserves the original spot-only symbol contract. */
+export function analyzeOkxSpotSignal(payload, instrument, bar = "5m", nowMs = Date.now()) {
+  if (typeof instrument !== "string" || !SYMBOL.test(instrument)) throw new Error("INVALID_SPOT_INSTRUMENT");
+  return analyzeOkxMarketSignal(payload,instrument,bar,nowMs);
+}
+
+/** Futures/SWAP wrapper for the same closed-candle indicator calculation. */
+export function analyzeOkxSwapSignal(payload, instrument, bar = "5m", nowMs = Date.now()) {
+  if (typeof instrument !== "string" || !SWAP_SYMBOL.test(instrument)) throw new Error("INVALID_SWAP_INSTRUMENT");
+  return analyzeOkxMarketSignal(payload,instrument,bar,nowMs);
 }

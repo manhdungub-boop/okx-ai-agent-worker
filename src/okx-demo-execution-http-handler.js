@@ -9,7 +9,7 @@ const ID=/^[A-Za-z0-9_-]{1,128}$/;
 const FINGERPRINT=/^[a-f0-9]{64}$/;
 const PROPOSAL_KEYS=new Set([
   "instrumentId","direction","contracts","entryPrice","stopLossPrice",
-  "takeProfitPrice","liquidationPrice","leverage","marginMode","orderType"
+  "takeProfitPrice","leverage","marginMode","orderType"
 ]);
 function json(status,payload){
   return new Response(JSON.stringify(payload),{status,headers:JSON_HEADERS});
@@ -49,7 +49,7 @@ function safeIntent(intent){
  * It intentionally exposes no Live, cancel, amend, transfer, or withdrawal route.
  */
 export function createOkxDemoExecutionHttpHandler({
-  enabled=false,coordinator,ledger,authenticateRequest
+  enabled=false,coordinator,ledger,authenticateRequest,cancellationClient
 }={}){
   if(typeof enabled!=="boolean"||!coordinator||
     !["propose","approve","reject","submitApproved","reconcile"].every(k=>typeof coordinator[k]==="function")||
@@ -85,7 +85,7 @@ export function createOkxDemoExecutionHttpHandler({
         return json(result?.created===true?201:422,result);
       }
 
-      const intentMatch=url.pathname.match(/^\/api\/demo\/execution\/intents\/([A-Za-z0-9_-]{1,128})(?:\/(approve|reject|submit|reconcile))?$/);
+      const intentMatch=url.pathname.match(/^\/api\/demo\/execution\/intents\/([A-Za-z0-9_-]{1,128})(?:\/(approve|reject|submit|reconcile|cancel))?$/);
       if(!intentMatch) return json(404,{error:"NOT_FOUND"});
       const intentId=intentMatch[1],action=intentMatch[2]||null;
 
@@ -122,6 +122,16 @@ export function createOkxDemoExecutionHttpHandler({
         const result=await coordinator.reconcile(intentId);
         return json(200,result);
       }
+      if(action==="cancel"){
+        if(!cancellationClient||typeof cancellationClient.cancelUnfilledIntent!=="function") {
+          return json(404,{error:"NOT_FOUND"});
+        }
+        if(!exactKeys(body,new Set(["fingerprint"]))||!FINGERPRINT.test(body.fingerprint||"")) {
+          return json(400,{error:"CANCELLATION_FINGERPRINT_INVALID"});
+        }
+        const result=await cancellationClient.cancelUnfilledIntent({intentId,fingerprint:body.fingerprint});
+        return json(result?.cancelled===true?200:202,result);
+      }
       return json(404,{error:"NOT_FOUND"});
     }catch(error){
       const code=typeof error?.message==="string"&&/^[A-Z0-9_]{1,96}$/.test(error.message)
@@ -129,7 +139,7 @@ export function createOkxDemoExecutionHttpHandler({
       const clientError=new Set([
         "JSON_CONTENT_TYPE_REQUIRED","REQUEST_BODY_TOO_LARGE","REQUEST_JSON_INVALID",
         "REQUEST_JSON_OBJECT_REQUIRED","INVALID_PROPOSAL","PROPOSAL_FIELDS_INVALID",
-        "HUMAN_CONFIRMATION_INVALID","SUBMISSION_FINGERPRINT_INVALID",
+        "HUMAN_CONFIRMATION_INVALID","SUBMISSION_FINGERPRINT_INVALID","CANCELLATION_FINGERPRINT_INVALID",
         "RECONCILIATION_BODY_MUST_BE_EMPTY"
       ]).has(code);
       return json(clientError?400:409,{error:code});

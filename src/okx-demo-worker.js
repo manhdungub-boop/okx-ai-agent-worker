@@ -2,6 +2,7 @@ import { createOkxDemoWebCryptoSigner } from "./okx-demo-webcrypto-signer.js";
 import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
 import { syncOkxDemoReadOnlySnapshots } from "./okx-demo-snapshot-sync.js";
 import { createOkxDemoExecutionRuntime } from "./okx-demo-execution-runtime.js";
+import { handleOkxDemoStrategyScanRequest } from "./okx-demo-strategy-scan.js";
 export { OkxDemoSnapshotLedger } from "./okx-demo-durable-object-ledger.js";
 
 const MIN_INTERVAL_MS = 60_000;
@@ -80,6 +81,8 @@ export async function runOkxDemoSnapshotCron(env, clock = () => Date.now()) {
 
 export default {
   async fetch(request, env) {
+    const strategyScanResponse=await handleOkxDemoStrategyScanRequest(request);
+    if(strategyScanResponse) return strategyScanResponse;
     if (env?.OKX_DEMO_EXECUTION_ENABLED !== "true") {
       return new Response("Not Found", { status: 404, headers: { "cache-control": "no-store" } });
     }

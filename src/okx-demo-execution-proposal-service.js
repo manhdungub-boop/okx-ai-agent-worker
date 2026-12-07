@@ -1,5 +1,6 @@
 import { evaluateFuturesProposal, DEFAULT_FUTURES_POLICY } from "./futures-risk-engine.js";
 import { prepareOkxDemoSwapLimitOrder } from "./okx-demo-swap-order-payload.js";
+import { estimateOkxIsolatedUsdtSwapLiquidation } from "./okx-isolated-liquidation-estimator.js";
 
 function fail(code) { throw new Error(code); }
 const positive = value => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -15,7 +16,7 @@ const decimalNumber = value => {
  * This service does not approve, sign, submit, or perform exchange network I/O.
  */
 export async function createOkxDemoExecutionProposal({
-  mode, intentId, accountScopeId, proposal, instrument, riskState, ledger,
+  mode, intentId, accountScopeId, proposal, instrument, positionTiers, riskState, ledger,
   policy = DEFAULT_FUTURES_POLICY, now = Date.now(), expiresAt,
   maxSnapshotAgeMs = 5000
 } = {}) {
@@ -24,6 +25,7 @@ export async function createOkxDemoExecutionProposal({
   if (typeof intentId !== "string" || !intentId.trim() ||
       typeof accountScopeId !== "string" || !accountScopeId.trim() ||
       !proposal || typeof proposal !== "object" || !instrument || typeof instrument !== "object" ||
+      !positionTiers || positionTiers.mode !== "demo" || positionTiers.readOnly !== true ||
       !riskState || riskState.mode !== "demo" || riskState.readOnly !== true ||
       riskState.source !== "OKX_DEMO_RECONCILIATION" ||
       !Number.isSafeInteger(now) || !Number.isSafeInteger(expiresAt) || expiresAt <= now ||
@@ -38,7 +40,13 @@ export async function createOkxDemoExecutionProposal({
   const markPrice = decimalNumber(proposal.markPrice);
   const stopLossPrice = decimalNumber(proposal.stopLossPrice);
   const takeProfitPrice = decimalNumber(proposal.takeProfitPrice);
-  const liquidationPrice = decimalNumber(proposal.liquidationPrice);
+  const liquidationEstimate = estimateOkxIsolatedUsdtSwapLiquidation({
+    instrumentId:proposal.instrumentId,side:proposal.direction,contracts:proposal.contracts,
+    contractValue:instrument.ctVal,entryPrice:proposal.entryPrice,leverage:proposal.leverage,
+    marginMode:proposal.marginMode ?? "isolated",positionMode:riskState.positionMode,
+    tiers:positionTiers
+  });
+  const liquidationPrice = liquidationEstimate.estimatedLiquidationPrice;
   const riskProposal = {
     instrumentId: proposal.instrumentId,
     side: proposal.direction,
@@ -77,7 +85,8 @@ export async function createOkxDemoExecutionProposal({
     triggerPxType:"mark",
     entryPrice:proposal.entryPrice, markPrice:proposal.markPrice,
     stopLossPrice:proposal.stopLossPrice, takeProfitPrice:proposal.takeProfitPrice,
-    liquidationPrice:proposal.liquidationPrice,
+    liquidationPrice:String(liquidationPrice),
+    liquidationEstimate,
     orderBodyJson:bodyJson,
     marketDataTimestamp:proposal.marketDataTimestamp,
     accountSnapshotTimestamp:riskState.accountSnapshotTimestamp,

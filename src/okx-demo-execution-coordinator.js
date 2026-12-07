@@ -16,14 +16,15 @@ function makeId(cryptoProvider,prefix="") {
  * read-only reconciler. A trusted Worker handler must authenticate callers.
  */
 export function createOkxDemoExecutionCoordinator({
-  mode,accountScopeId,getRiskState,publicClient,ledger,approvalGate,
+  mode,accountScopeId,getRiskState,publicClient,getLeverageInfo,ledger,approvalGate,
   executionClient,reconciler,policy=DEFAULT_FUTURES_POLICY,cryptoProvider=globalThis.crypto,
   clock=()=>Date.now(),approvalTtlMs=60000,maxSnapshotAgeMs=5000
 }={}) {
   if(mode!=="demo") fail("DEMO_MODE_REQUIRED");
   if(typeof accountScopeId!=="string"||!accountScopeId.trim()||
       typeof getRiskState!=="function"||!publicClient||
-      !["getInstrument","getMarketSnapshot"].every(k=>typeof publicClient[k]==="function")||
+      !["getInstrument","getMarketSnapshot","getPositionTiers"].every(k=>typeof publicClient[k]==="function")||
+      typeof getLeverageInfo!=="function"||
       !ledger||typeof ledger.createIntent!=="function"||
       !approvalGate||typeof approvalGate.approve!=="function"||typeof approvalGate.reject!=="function"||
       !executionClient||typeof executionClient.submitApprovedIntent!=="function"||
@@ -35,10 +36,12 @@ export function createOkxDemoExecutionCoordinator({
   async function propose(input={}) {
     const proposal=input.proposal;
     if(!proposal||typeof proposal!=="object"||!ALLOWED.has(proposal.instrumentId)) fail("INVALID_PROPOSAL");
-    const [instrument,marketSnapshot,riskState]=await Promise.all([
+    const [instrument,marketSnapshot,riskState,positionTiers,leverageResult]=await Promise.all([
       publicClient.getInstrument(proposal.instrumentId),
       publicClient.getMarketSnapshot(proposal.instrumentId),
-      getRiskState()
+      getRiskState(),
+      publicClient.getPositionTiers(proposal.instrumentId),
+      getLeverageInfo(proposal.instrumentId)
     ]);
     const now=clock();
     if(!Number.isSafeInteger(now)||now<=0) fail("INVALID_COORDINATOR_CLOCK");
@@ -49,6 +52,24 @@ export function createOkxDemoExecutionCoordinator({
         marketSnapshot.marketDataTimestamp>now||
         now-marketSnapshot.marketDataTimestamp>policy.maxMarketDataAgeMs) {
       fail("FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED");
+    }
+    if(!positionTiers||positionTiers.mode!=="demo"||positionTiers.readOnly!==true||
+        positionTiers.source!=="OKX_PUBLIC_REST"||positionTiers.authenticated!==false||
+        positionTiers.instrumentId!==proposal.instrumentId||positionTiers.tdMode!=="isolated"||
+        !Array.isArray(positionTiers.data)||!positionTiers.data.length) fail("TRUSTED_POSITION_TIERS_REQUIRED");
+    if(!leverageResult||leverageResult.mode!=="demo"||leverageResult.readOnly!==true||
+        leverageResult.source!=="OKX_DEMO_PRIVATE_REST"||!Array.isArray(leverageResult.data)) {
+      fail("TRUSTED_ISOLATED_LEVERAGE_REQUIRED");
+    }
+    const expectedPosSide=riskState.positionMode==="net_mode"?"net":
+      riskState.positionMode==="long_short_mode"?proposal.direction:null;
+    if(!expectedPosSide) fail("UNSUPPORTED_POSITION_MODE");
+    const leverageRows=leverageResult.data.filter(row=>row&&row.instId===proposal.instrumentId&&
+      row.mgnMode==="isolated"&&row.posSide===expectedPosSide);
+    if(leverageRows.length!==1||typeof leverageRows[0].lever!=="string"||
+        !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(leverageRows[0].lever)||
+        Number(leverageRows[0].lever)!==proposal.leverage) {
+      fail("APPROVED_LEVERAGE_MISMATCH");
     }
     const intentId=makeId(cryptoProvider,"demo-");
     const clientOrderId=makeId(cryptoProvider);
@@ -63,7 +84,7 @@ export function createOkxDemoExecutionCoordinator({
     };
     return createOkxDemoExecutionProposal({
       mode:"demo",intentId,accountScopeId,proposal:approvedInput,
-      instrument,riskState,ledger,policy,now,
+      instrument,positionTiers,riskState,ledger,policy,now,
       expiresAt:now+approvalTtlMs,maxSnapshotAgeMs
     });
   }

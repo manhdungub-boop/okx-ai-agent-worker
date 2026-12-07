@@ -613,3 +613,98 @@ test("restart freeze-owner backfill excludes never-submitted pending and rejecte
   assert.deepEqual(owners,["submitted"]);
  } finally {db.close();}
 });
+
+
+function cancellationSnapshots(p, filledSize = "0") {
+ const parentOrder={
+  observedAt:now,instId:p.instrumentId,clOrdId:p.clientOrderId,ordId:"exchange-1",
+  state:filledSize==="0"?"live":"partially_filled",side:"buy",tdMode:"isolated",ordType:"limit",
+  sz:p.sz,px:p.px,accFillSz:filledSize,uTime:String(now),attachAlgoClOrdId:p.algoClientOrderId
+ };
+ const algoOrder=filledSize==="0"?null:{
+  instId:p.instrumentId,algoClOrdId:p.algoClientOrderId,state:"live",
+  tpTriggerPx:p.tpTriggerPx,slTriggerPx:p.slTriggerPx,
+  tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1",sz:p.sz
+ };
+ return {parentOrder,algoOrder};
+}
+async function submittedForCancellation(ledger,authority,values={}) {
+ const {result,p}=await prepared(ledger,values);
+ ledger.approveIntent({intentId:result.intentId,fingerprint:result.fingerprint,
+  confirmationPhrase:"APPROVE "+result.intentId,reviewer:"reviewer",authority,now});
+ ledger.claimSubmission({intentId:result.intentId,fingerprint:result.fingerprint,
+  reconciledState:{observedAt:now,openPositions:[]},policy,now});
+ ledger.recordSubmissionOutcome({intentId:result.intentId,outcome:"ACKNOWLEDGED",
+  exchangeOrderId:"exchange-1",now});
+ return {result,p};
+}
+
+test("durably claims a parent cancellation once after exact unfilled parent verification",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result,p}=await submittedForCancellation(ledger,authority);
+  const snapshots=cancellationSnapshots(p);
+  const claim=ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now});
+  assert.equal(claim.claimed,true);
+  assert.equal(claim.status,"CLAIMED");
+  assert.equal(claim.exchangeOrderId,"exchange-1");
+  assert.match(claim.operationId,/^[0-9a-f-]{36}$/i);
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now}),/CANCELLATION_ALREADY_CLAIMED/);
+  assert.deepEqual(ledger.getEvents(result.intentId).map(e=>e.event_type).slice(-1),["CANCEL_CLAIMED"]);
+ }finally{db.close();}
+});
+
+test("automatic cancellation refuses a partially filled parent without activated protection",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result,p}=await submittedForCancellation(ledger,authority);
+  const snapshots=cancellationSnapshots(p,"0.5");
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now}),/CANCELLATION_PARENT_ORDER_MISMATCH/);
+  assert.equal(ledger.getEvents(result.intentId).some(e=>e.event_type==="CANCEL_CLAIMED"),false);
+ }finally{db.close();}
+});
+
+test("cancellation claim rejects stale, mismatched, terminal, and unprotected order snapshots",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result,p}=await submittedForCancellation(ledger,authority);
+  const good=cancellationSnapshots(p);
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+   parentOrder:{...good.parentOrder,observedAt:now-6000},algoOrder:good.algoOrder,now}),/CANCELLATION_ORDER_SNAPSHOT_STALE/);
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+   parentOrder:{...good.parentOrder,ordId:"other-order"},algoOrder:good.algoOrder,now}),/CANCELLATION_PARENT_ORDER_MISMATCH/);
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+   parentOrder:{...good.parentOrder,state:"canceled"},algoOrder:good.algoOrder,now}),/CANCELLATION_PARENT_ORDER_MISMATCH/);
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
+   parentOrder:good.parentOrder,algoOrder:{...good.algoOrder,slTriggerPx:"18000"},now}),/UNEXPECTED_ACTIVE_ATTACHED_ALGO_FOR_UNFILLED_PARENT/);
+  assert.equal(ledger.getEvents(result.intentId).some(e=>e.event_type==="CANCEL_CLAIMED"),false);
+ }finally{db.close();}
+});
+
+test("unknown cancellation outcome freezes the account scope and requires independent terminal verification",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result,p}=await submittedForCancellation(ledger,authority);
+  const snapshots=cancellationSnapshots(p);
+  const claim=ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now});
+  const unknown=ledger.recordCancellationOutcome({intentId:result.intentId,operationId:claim.operationId,outcome:"UNKNOWN",now:now+1000});
+  assert.equal(unknown.scopeFrozen,true);
+  assert.equal(ledger.getFreeze().frozen,true);
+  assert.throws(()=>ledger.recordCancellationOutcome({intentId:result.intentId,operationId:claim.operationId,outcome:"ACKNOWLEDGED",now:now+1100}),/CANCELLATION_NOT_CLAIMED/);
+  const evidence={
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+2000,
+   exchangeOrderUpdatedAt:now+2000,accountSnapshotAt:now+2000,filledSize:"0",
+   parentTerminal:true,positionReconciled:true,protectionVerified:false,positionNotionalUsdt:0
+  };
+  assert.throws(()=>ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+2000}),/CANCELLATION_RECONCILIATION_REQUIRED/);
+  const reconciled=ledger.recordReconciliation({intentId:result.intentId,now:now+2000,observation:{
+   ...evidence,cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,reconciledFilledNotionalUsdt:0
+  }});
+  assert.equal(reconciled.state,"CANCELED");
+  const verified=ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+2001});
+  assert.equal(verified.status,"VERIFIED_TERMINAL");
+  assert.equal(verified.terminalState,"CANCELED");
+  assert.throws(()=>ledger.recordCancellationVerification({intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+3000}),/CANCELLATION_OUTCOME_REQUIRED/);
+  assert.equal(ledger.getFreeze().frozen,false);
+ }finally{db.close();}
+});

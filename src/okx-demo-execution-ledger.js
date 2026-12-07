@@ -20,6 +20,7 @@ const RESERVED = Object.freeze([
 const TERMINAL = new Set(["REJECTED", "FILLED", "CANCELED"]);
 const text = value => typeof value === "string" && value.trim().length > 0;
 const positive = value => typeof value === "number" && Number.isFinite(value) && value > 0;
+const positiveOrZeroMoney = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const nonNegativeDecimalString = value => typeof value === "string" && /^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value);
 const positiveDecimalString = value => nonNegativeDecimalString(value) && /[1-9]/.test(value);
 function compareDecimalStrings(a,b) {
@@ -102,6 +103,7 @@ export class OkxDemoExecutionLedger {
       "CREATE TABLE IF NOT EXISTS okx_demo_execution_events (event_seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, intent_id TEXT NOT NULL, scope_id TEXT NOT NULL, event_type TEXT NOT NULL, occurred_at INTEGER NOT NULL, actor TEXT, fingerprint TEXT NOT NULL, details_json TEXT NOT NULL, FOREIGN KEY(intent_id) REFERENCES okx_demo_execution_intents(intent_id))",
       "CREATE INDEX IF NOT EXISTS idx_okx_demo_execution_events_intent ON okx_demo_execution_events(intent_id,event_seq)",
       "CREATE TABLE IF NOT EXISTS okx_demo_execution_reconciliations (observation_id TEXT PRIMARY KEY, intent_id TEXT NOT NULL, scope_id TEXT NOT NULL, observed_at INTEGER NOT NULL, state TEXT NOT NULL, fingerprint TEXT NOT NULL, observation_json TEXT NOT NULL, FOREIGN KEY(intent_id) REFERENCES okx_demo_execution_intents(intent_id))",
+      "CREATE TABLE IF NOT EXISTS okx_demo_execution_cancel_operations (operation_id TEXT PRIMARY KEY, scope_id TEXT NOT NULL, intent_id TEXT NOT NULL, operation_type TEXT NOT NULL CHECK(operation_type IN ('PARENT_CANCEL')), status TEXT NOT NULL CHECK(status IN ('CLAIMED','ACKNOWLEDGED','UNKNOWN','VERIFIED_TERMINAL')), fingerprint TEXT NOT NULL, exchange_order_id TEXT NOT NULL, claimed_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, exchange_code TEXT, details_json TEXT NOT NULL DEFAULT '{}', UNIQUE(scope_id,intent_id,operation_type), FOREIGN KEY(intent_id) REFERENCES okx_demo_execution_intents(intent_id))",
       "CREATE INDEX IF NOT EXISTS idx_okx_demo_execution_reconciliations_intent ON okx_demo_execution_reconciliations(intent_id,observed_at,observation_id)",
       "CREATE TRIGGER IF NOT EXISTS okx_demo_execution_reconciliations_no_update BEFORE UPDATE ON okx_demo_execution_reconciliations BEGIN SELECT RAISE(ABORT,'execution reconciliations are append-only'); END",
       "CREATE TRIGGER IF NOT EXISTS okx_demo_execution_reconciliations_no_delete BEFORE DELETE ON okx_demo_execution_reconciliations BEGIN SELECT RAISE(ABORT,'execution reconciliations are append-only'); END",
@@ -403,6 +405,135 @@ export class OkxDemoExecutionLedger {
           this.scopeId,intentId,"SUBMISSION_OUTCOME_UNKNOWN",now);
       }
       return Object.freeze({intentId,state:outcome,scopeFrozen:this.#frozen(sql)?.frozen===1});
+    });
+  }
+
+  claimCancellation({ intentId, fingerprint, parentOrder, algoOrder, now = this.clock(), maxSnapshotAgeMs = 5000 } = {}) {
+    if (!text(intentId) || !/^[a-f0-9]{64}$/.test(fingerprint || "") || !integer(now) ||
+        !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 ||
+        !parentOrder) fail("INVALID_CANCELLATION_CLAIM");
+    return this.#tx(sql => {
+      if (this.#frozen(sql)?.frozen === 1) fail("ACCOUNT_SCOPE_FROZEN");
+      const row = this.#intent(sql, intentId);
+      if (!row) fail("INTENT_NOT_FOUND");
+      if (!["ACKNOWLEDGED", "PARTIALLY_FILLED"].includes(row.state)) fail("INTENT_NOT_CANCELLABLE");
+      if (row.fingerprint !== fingerprint || !text(row.exchange_order_id)) fail("CANCELLATION_INTENT_MISMATCH");
+      const proposal = JSON.parse(row.proposal_json);
+      const observedAt = parentOrder.observedAt;
+      const updatedAt = typeof parentOrder.uTime === "string" && /^\d{13}$/.test(parentOrder.uTime) ? Number(parentOrder.uTime) : NaN;
+      if (!integer(observedAt) || observedAt > now || now - observedAt > maxSnapshotAgeMs ||
+          !Number.isSafeInteger(updatedAt) || updatedAt <= 0 || updatedAt > observedAt) {
+        fail("CANCELLATION_ORDER_SNAPSHOT_STALE");
+      }
+      if (parentOrder.instId !== row.instrument_id || parentOrder.clOrdId !== row.client_order_id ||
+          parentOrder.ordId !== row.exchange_order_id ||
+          parentOrder.state !== "live" ||
+          parentOrder.side !== (proposal.direction === "long" ? "buy" : "sell") ||
+          parentOrder.tdMode !== "isolated" || parentOrder.ordType !== "limit" ||
+          parentOrder.attachAlgoClOrdId !== proposal.algoClientOrderId ||
+          !positiveDecimalString(parentOrder.sz) || !positiveDecimalString(parentOrder.px) ||
+          !nonNegativeDecimalString(parentOrder.accFillSz) ||
+          compareDecimalStrings(parentOrder.sz, proposal.sz) !== 0 ||
+          compareDecimalStrings(parentOrder.px, proposal.px) !== 0 ||
+          compareDecimalStrings(parentOrder.accFillSz, parentOrder.sz) > 0 ||
+          compareDecimalStrings(parentOrder.accFillSz, "0") !== 0) {
+        fail("CANCELLATION_PARENT_ORDER_MISMATCH");
+      }
+      // OKX creates attached TP/SL algo orders only after the parent order is fully filled.
+      // This automated cancel path is restricted to a still-live, completely unfilled parent.
+      if (algoOrder !== null && algoOrder !== undefined) fail("UNEXPECTED_ACTIVE_ATTACHED_ALGO_FOR_UNFILLED_PARENT");
+      const existing = rows(sql.exec(
+        "SELECT operation_id,status FROM okx_demo_execution_cancel_operations WHERE scope_id=? AND intent_id=? AND operation_type='PARENT_CANCEL'",
+        this.scopeId, intentId
+      ))[0];
+      if (existing) fail("CANCELLATION_ALREADY_CLAIMED");
+      const operationId = this.cryptoProvider?.randomUUID?.();
+      if (!text(operationId)) fail("SECURE_RANDOM_UNAVAILABLE");
+      sql.exec(
+        "INSERT INTO okx_demo_execution_cancel_operations(operation_id,scope_id,intent_id,operation_type,status,fingerprint,exchange_order_id,claimed_at,updated_at,details_json) VALUES(?,?,?,'PARENT_CANCEL','CLAIMED',?,?,?,?,?)",
+        operationId, this.scopeId, intentId, fingerprint, row.exchange_order_id, now, now,
+        JSON.stringify({ parentState: parentOrder.state, filledSize: parentOrder.accFillSz, attachedAlgoActive: false })
+      );
+      this.#event(sql, { intentId, type:"CANCEL_CLAIMED", now, actor:"execution-cancel-client",
+        fingerprint, details:{ operationId, exchangeOrderId:row.exchange_order_id, parentState:parentOrder.state } });
+      return Object.freeze({ claimed:true, operationId, intentId, exchangeOrderId:row.exchange_order_id, status:"CLAIMED" });
+    });
+  }
+
+  recordCancellationOutcome({ intentId, operationId, outcome, exchangeCode = null, now = this.clock() } = {}) {
+    if (!text(intentId) || !text(operationId) || !["ACKNOWLEDGED", "UNKNOWN"].includes(outcome) ||
+        !integer(now) || (exchangeCode !== null && !text(exchangeCode))) fail("INVALID_CANCELLATION_OUTCOME");
+    return this.#tx(sql => {
+      const operation = rows(sql.exec(
+        "SELECT * FROM okx_demo_execution_cancel_operations WHERE scope_id=? AND intent_id=? AND operation_id=? AND operation_type='PARENT_CANCEL'",
+        this.scopeId, intentId, operationId
+      ))[0];
+      if (!operation || operation.status !== "CLAIMED") fail("CANCELLATION_NOT_CLAIMED");
+      const row = this.#intent(sql, intentId);
+      if (!row || row.fingerprint !== operation.fingerprint || row.exchange_order_id !== operation.exchange_order_id) {
+        fail("CANCELLATION_INTENT_MISMATCH");
+      }
+      sql.exec(
+        "UPDATE okx_demo_execution_cancel_operations SET status=?,updated_at=?,exchange_code=?,details_json=? WHERE operation_id=? AND status='CLAIMED'",
+        outcome, now, exchangeCode, JSON.stringify({ exchangeCode }), operationId
+      );
+      this.#event(sql, { intentId, type:outcome === "ACKNOWLEDGED" ? "CANCEL_ACKNOWLEDGED" : "CANCEL_UNKNOWN",
+        now, actor:"execution-cancel-client", fingerprint:row.fingerprint,
+        details:{ operationId, exchangeCode } });
+      if (outcome === "UNKNOWN") {
+        sql.exec("INSERT INTO okx_demo_execution_freeze(scope_id,frozen,reason,updated_at) VALUES(?,1,?,?) ON CONFLICT(scope_id) DO UPDATE SET frozen=1,reason=CASE WHEN okx_demo_execution_freeze.frozen=1 AND okx_demo_execution_freeze.reason IS NOT NULL THEN okx_demo_execution_freeze.reason ELSE excluded.reason END,updated_at=excluded.updated_at",
+          this.scopeId, "CANCELLATION_OUTCOME_UNKNOWN", now);
+        sql.exec("INSERT OR IGNORE INTO okx_demo_execution_freeze_owners(scope_id,intent_id,reason,created_at) VALUES(?,?,?,?)",
+          this.scopeId, intentId, "CANCELLATION_OUTCOME_UNKNOWN", now);
+      }
+      return Object.freeze({ intentId, operationId, status:outcome, scopeFrozen:this.#frozen(sql)?.frozen===1 });
+    });
+  }
+
+  recordCancellationVerification({ intentId, operationId, observation, now = this.clock() } = {}) {
+    if (!text(intentId) || !text(operationId) || !observation || observation.verified !== true ||
+        !["CANCELED", "FILLED", "REJECTED"].includes(observation.state) ||
+        observation.parentTerminal !== true || observation.positionReconciled !== true ||
+        typeof observation.protectionVerified !== "boolean" ||
+        !Number.isSafeInteger(observation.observedAt) || !Number.isSafeInteger(observation.exchangeOrderUpdatedAt) ||
+        !Number.isSafeInteger(observation.accountSnapshotAt) || !integer(now) ||
+        observation.observedAt > now || observation.exchangeOrderUpdatedAt > observation.observedAt ||
+        observation.accountSnapshotAt > now || !nonNegativeDecimalString(observation.filledSize) ||
+        !positiveOrZeroMoney(observation.positionNotionalUsdt)) {
+      fail("INVALID_CANCELLATION_VERIFICATION");
+    }
+    if ((observation.state === "FILLED" || observation.positionNotionalUsdt > 0) &&
+        observation.protectionVerified !== true) fail("CANCELLATION_POSITION_NOT_PROTECTED");
+    return this.#tx(sql => {
+      const operation = rows(sql.exec(
+        "SELECT * FROM okx_demo_execution_cancel_operations WHERE scope_id=? AND intent_id=? AND operation_id=? AND operation_type='PARENT_CANCEL'",
+        this.scopeId, intentId, operationId
+      ))[0];
+      if (!operation || !["ACKNOWLEDGED", "UNKNOWN"].includes(operation.status)) fail("CANCELLATION_OUTCOME_REQUIRED");
+      const row = this.#intent(sql, intentId);
+      if (!row || row.fingerprint !== operation.fingerprint || row.exchange_order_id !== operation.exchange_order_id ||
+          observation.clOrdId !== row.client_order_id) fail("CANCELLATION_INTENT_MISMATCH");
+      const latest = rows(sql.exec(
+        "SELECT observation_json FROM okx_demo_execution_reconciliations WHERE scope_id=? AND intent_id=? ORDER BY observed_at DESC,observation_id DESC LIMIT 1",
+        this.scopeId, intentId
+      ))[0];
+      if (!latest) fail("CANCELLATION_RECONCILIATION_REQUIRED");
+      const persisted = JSON.parse(latest.observation_json);
+      if (persisted.state !== observation.state || persisted.clOrdId !== row.client_order_id ||
+          persisted.observedAt !== observation.observedAt || persisted.parentTerminal !== true ||
+          persisted.positionReconciled !== true ||
+          persisted.protectionVerified !== observation.protectionVerified ||
+          persisted.positionNotionalUsdt !== observation.positionNotionalUsdt) {
+        fail("CANCELLATION_RECONCILIATION_MISMATCH");
+      }
+      sql.exec("UPDATE okx_demo_execution_cancel_operations SET status='VERIFIED_TERMINAL',updated_at=?,details_json=? WHERE operation_id=? AND status IN ('ACKNOWLEDGED','UNKNOWN')",
+        now, JSON.stringify({ terminalState:observation.state, observedAt:observation.observedAt,
+          positionReconciled:observation.positionReconciled, protectionVerified:observation.protectionVerified }),
+        operationId);
+      this.#event(sql, { intentId, type:"CANCEL_TERMINAL_VERIFIED", now, actor:"read-only-reconciler",
+        fingerprint:row.fingerprint, details:{ operationId, terminalState:observation.state,
+          observedAt:observation.observedAt } });
+      return Object.freeze({ intentId, operationId, status:"VERIFIED_TERMINAL", terminalState:observation.state });
     });
   }
 

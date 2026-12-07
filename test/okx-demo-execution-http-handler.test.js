@@ -4,8 +4,8 @@ import { createOkxDemoExecutionHttpHandler } from "../src/okx-demo-execution-htt
 
 const fingerprint="a".repeat(64);
 const proposal={instrumentId:"BTC-USDT-SWAP",direction:"long",contracts:"1",entryPrice:"50000",
- stopLossPrice:"49000",takeProfitPrice:"52000",liquidationPrice:"45000",leverage:2,marginMode:"isolated",orderType:"limit"};
-function fixture({enabled=true,principal={subject:"owner-subject"},authenticateRequest,submitResult={submitted:true,status:"ACKNOWLEDGED"}}={}){
+ stopLossPrice:"49000",takeProfitPrice:"52000",leverage:2,marginMode:"isolated",orderType:"limit"};
+function fixture({enabled=true,principal={subject:"owner-subject"},authenticateRequest,submitResult={submitted:true,status:"ACKNOWLEDGED"},cancellationClient=false,cancellationResult={cancelled:true,status:"TERMINAL_STATE_VERIFIED"}}={}){
  const calls=[];
  const coordinator={
   async propose(input){calls.push(["propose",input]);return {created:true,status:"AWAITING_HUMAN_APPROVAL",fingerprint,orderBody:{instId:"BTC-USDT-SWAP"}};},
@@ -22,7 +22,8 @@ function fixture({enabled=true,principal={subject:"owner-subject"},authenticateR
  };
  const handler=createOkxDemoExecutionHttpHandler({
   enabled,coordinator,ledger,
-  authenticateRequest:authenticateRequest|| (async()=>principal)
+  authenticateRequest:authenticateRequest|| (async()=>principal),
+  cancellationClient:cancellationClient?{async cancelUnfilledIntent(input){calls.push(["cancel",input]);return cancellationResult;}}:undefined
  });
  return {handler,calls};
 }
@@ -58,7 +59,7 @@ test("proposes only allowlisted input fields and never accepts client market dat
  assert.equal(response.status,201);
  assert.equal((await payload(response)).fingerprint,fingerprint);
  assert.deepEqual(calls[0],["propose",{proposal}]);
- const bad=await handler(req("/api/demo/execution/proposals",{method:"POST",body:{proposal:{...proposal,markPrice:"1"}}}));
+ const bad=await handler(req("/api/demo/execution/proposals",{method:"POST",body:{proposal:{...proposal,liquidationPrice:"45000"}}}));
  assert.equal(bad.status,400);
  assert.equal(calls.length,1);
 });
@@ -113,6 +114,18 @@ test("does not report HTTP 202 when the coordinator did not submit the order",as
  assert.equal(response.status,409);
  assert.deepEqual(await payload(response),{submitted:false,status:"SUBMISSION_CLAIM_REJECTED"});
  assert.equal(calls.filter(x=>x[0]==="submit").length,1);
+});
+
+test("cancel route requires the approved fingerprint and calls only the Demo cancellation client",async()=>{
+ const {handler,calls}=fixture({cancellationClient:true});
+ const bad=await handler(req("/api/demo/execution/intents/intent-1/cancel",{method:"POST",body:{}}));
+ assert.equal(bad.status,400);
+ const good=await handler(req("/api/demo/execution/intents/intent-1/cancel",{method:"POST",body:{fingerprint}}));
+ assert.equal(good.status,200);
+ assert.deepEqual(calls.find(x=>x[0]==="cancel"),["cancel",{intentId:"intent-1",fingerprint}]);
+ const pending=fixture({cancellationClient:true,cancellationResult:{cancelled:false,status:"CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ"}});
+ const accepted=await pending.handler(req("/api/demo/execution/intents/intent-1/cancel",{method:"POST",body:{fingerprint}}));
+ assert.equal(accepted.status,202);
 });
 
 test("manual reconciliation is read-only and no cancel or amend routes exist",async()=>{
