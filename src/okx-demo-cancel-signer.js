@@ -22,7 +22,7 @@ function validateCancelBody(rawBody, proposal) {
       typeof body.clOrdId !== "string" || !ID.test(body.clOrdId) ||
       body.clOrdId !== proposal?.clientOrderId ||
       (body.ordId !== undefined &&
-        (typeof body.ordId !== "string" || !/^\\d{1,32}$/.test(body.ordId) ||
+        (typeof body.ordId !== "string" || !/^\d{1,32}$/.test(body.ordId) ||
          body.ordId !== proposal?.exchangeOrderId))) {
     fail("OKX_DEMO_CANCEL_BODY_NOT_ALLOWED");
   }
