@@ -18,7 +18,7 @@ function makeId(cryptoProvider,prefix="") {
  */
 export function createOkxDemoExecutionCoordinator({
   mode,accountScopeId,getRiskState,publicClient,getLeverageInfo,ledger,approvalGate,
-  executionClient,reconciler,strategyScanner,policy=DEFAULT_FUTURES_POLICY,cryptoProvider=globalThis.crypto,
+  executionClient,reconciler,strategyScanner,strategyBacktestProvider,policy=DEFAULT_FUTURES_POLICY,cryptoProvider=globalThis.crypto,
   clock=()=>Date.now(),approvalTtlMs=60000,maxSnapshotAgeMs=5000
 }={}) {
   if(mode!=="demo") fail("DEMO_MODE_REQUIRED");
@@ -31,6 +31,7 @@ export function createOkxDemoExecutionCoordinator({
       !executionClient||typeof executionClient.submitApprovedIntent!=="function"||
       !reconciler||typeof reconciler.reconcileIntent!=="function"||
       !strategyScanner||typeof strategyScanner.scanInstrument!=="function"||
+      !strategyBacktestProvider||typeof strategyBacktestProvider.runInstrument!=="function"||
       typeof clock!=="function"||!Number.isSafeInteger(approvalTtlMs)||approvalTtlMs<1000||
       !Number.isSafeInteger(maxSnapshotAgeMs)||maxSnapshotAgeMs<1||
       !cryptoProvider?.randomUUID) fail("INVALID_DEMO_EXECUTION_COORDINATOR");
@@ -55,14 +56,30 @@ export function createOkxDemoExecutionCoordinator({
         now-marketSnapshot.marketDataTimestamp>policy.maxMarketDataAgeMs) {
       fail("FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED");
     }
-    const strategyResult=await strategyScanner.scanInstrument(proposal.instrumentId);
-    const strategySignal=strategyResult?.signal;
-    if(proposal.direction!=="long"||!strategySignal||
-        strategySignal.strategy!=="EMA_CROSS_LONG_V1"||
-        strategySignal.signal!=="BULLISH_SETUP"||
+    const [strategyResult,backtestResult]=await Promise.all([
+      strategyScanner.scanInstrument(proposal.instrumentId),
+      strategyBacktestProvider.runInstrument(proposal.instrumentId)
+    ]);
+    const strategySignal=strategyResult && strategyResult.signal;
+    const candleTimestamp=strategySignal && strategySignal.candle && strategySignal.candle.timestamp;
+    const candleAgeAfterClose=Number.isSafeInteger(candleTimestamp)?now-(candleTimestamp+300000):Infinity;
+    if(proposal.direction!=="long"||!strategyResult||strategyResult.instrumentId!==proposal.instrumentId||
+        !strategySignal||strategySignal.instrument!==proposal.instrumentId||
+        strategySignal.strategy!=="EMA_CROSS_LONG_V1"||strategySignal.signal!=="BULLISH_SETUP"||
         strategySignal.readOnly!==true||strategySignal.ordersSubmitted!==false||
-        strategySignal.candle?.closed!==true) {
+        !strategySignal.candle||strategySignal.candle.closed!==true||
+        !Number.isSafeInteger(candleTimestamp)||candleTimestamp>now||candleAgeAfterClose<0||candleAgeAfterClose>300000||
+        !strategyResult.market||!Number.isSafeInteger(strategyResult.market.marketDataTimestamp)||
+        strategyResult.market.marketDataTimestamp>now||now-strategyResult.market.marketDataTimestamp>policy.maxMarketDataAgeMs) {
       fail("STRATEGY_SIGNAL_GATE_NOT_PASSED");
+    }
+    const oos=backtestResult && backtestResult.outOfSample;
+    if(!backtestResult||backtestResult.mode!=="demo"||backtestResult.source!=="OKX_PUBLIC_CLOSED_CANDLE_BACKTEST"||
+        backtestResult.readOnly!==true||backtestResult.ordersSubmitted!==false||
+        backtestResult.strategy!=="EMA_CROSS_LONG_V1"||backtestResult.instrumentId!==proposal.instrumentId||
+        backtestResult.eligibleForDemoProposal!==true||!backtestResult.gate||backtestResult.gate.passed!==true||
+        !oos||oos.tradeCount<30||oos.expectancyPct<=0||oos.profitFactor<1.2||oos.maxDrawdownPct>5) {
+      fail("STRATEGY_BACKTEST_GATE_NOT_PASSED");
     }
     if(!positionTiers||positionTiers.mode!=="demo"||positionTiers.readOnly!==true||
         positionTiers.source!=="OKX_PUBLIC_REST"||positionTiers.authenticated!==false||
