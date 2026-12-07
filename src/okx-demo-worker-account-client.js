@@ -108,6 +108,9 @@ export function createOkxDemoWorkerAccountClient({
     const data=await get("/api/v5/trade/fills-history?"+params);
     for(const row of data) {
       if(!row||row.instType!=="SWAP"||row.instId!==instId||
+        typeof row.ordId!=="string"||!/^\d{1,24}$/.test(row.ordId)||
+        typeof row.clOrdId!=="string"||
+        (ordId!==undefined&&row.ordId!==ordId)||
         typeof row.billId!=="string"||!/^\d{1,24}$/.test(row.billId)||
         typeof row.tradeId!=="string"||!row.tradeId||
         typeof row.fillTime!=="string"||!/^\d{13}$/.test(row.fillTime)||
