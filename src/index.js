@@ -1,6 +1,5 @@
 import { simulatePaperPortfolio } from "./paper-ledger.js";
-import { analyzeCrossExchangeQuotes } from "./arbitrage.js";
-import { scanPublicSpotQuotes } from "./exchange-market-data.js";
+import { analyzeOkxOrderBook } from "./okx-orderbook.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -78,62 +77,6 @@ function round(value) {
 export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
   const url = new URL(request.url);
 
-  if (request.method === "POST" && url.pathname === "/api/arbitrage/scan") {
-    const declaredLength = Number(request.headers.get("content-length") ?? 0);
-    if (declaredLength > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
-    let input;
-    try {
-      const raw = await request.text();
-      if (raw.length > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
-      input = JSON.parse(raw);
-    } catch {
-      return json({ ok: false, error: "INVALID_JSON_BODY" }, 400);
-    }
-    try {
-      const scan = await scanPublicSpotQuotes(input, fetchImpl);
-      const quotes = scan.results.filter(item => item.ok).map(item => item.quote);
-      let analysis = null;
-      if (quotes.length >= 2) {
-        analysis = analyzeCrossExchangeQuotes({
-          instrument: scan.instrument,
-          quotes,
-          nowMs: Date.now(),
-          transferCostPerUnit: scan.transferCostPerUnit
-        });
-      }
-      return json({
-        ok: true,
-        mode: "paper",
-        readOnly: true,
-        ordersSubmitted: false,
-        orderWritesEnabled: false,
-        liveTradingEnabled: false,
-        scan,
-        analysis
-      });
-    } catch (error) {
-      return json({ ok: false, error: error.message || "ARBITRAGE_SCAN_FAILED" }, 400);
-    }
-  }
-
-  if (request.method === "POST" && url.pathname === "/api/arbitrage/analyze") {
-    const declaredLength = Number(request.headers.get("content-length") ?? 0);
-    if (declaredLength > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
-    let input;
-    try {
-      const raw = await request.text();
-      if (raw.length > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
-      input = JSON.parse(raw);
-    } catch {
-      return json({ ok: false, error: "INVALID_JSON_BODY" }, 400);
-    }
-    try {
-      return json({ ok: true, ...analyzeCrossExchangeQuotes(input) });
-    } catch (error) {
-      return json({ ok: false, error: error.message || "ARBITRAGE_ANALYSIS_FAILED" }, 400);
-    }
-  }
-
   if (request.method === "POST" && url.pathname === "/api/paper/simulate") {
     const declaredLength = Number(request.headers.get("content-length") ?? 0);
     if (declaredLength > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
@@ -187,6 +130,39 @@ export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
       persistentPositions: false,
       note: "Paper-only estimates. No orders are submitted and no positions are persisted."
     });
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/market/orderbook") {
+    const instrument = url.searchParams.get("instId") ?? "BTC-USDT";
+    const depth = Number(url.searchParams.get("sz") ?? 20);
+    if (!INSTRUMENT_PATTERN.test(instrument)) {
+      return json({ ok: false, error: "INVALID_SPOT_INSTRUMENT" }, 400);
+    }
+    if (!Number.isInteger(depth) || depth < 1 || depth > 50) {
+      return json({ ok: false, error: "INVALID_ORDERBOOK_DEPTH" }, 400);
+    }
+    let upstream;
+    try {
+      upstream = await fetchImpl(
+        `${MARKET_ORIGIN}/api/v5/market/books?instId=${encodeURIComponent(instrument)}&sz=${depth}`,
+        { method: "GET", headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) }
+      );
+    } catch {
+      return json({ ok: false, error: "ORDERBOOK_UNAVAILABLE" }, 502);
+    }
+    if (!upstream.ok) return json({ ok: false, error: "ORDERBOOK_UPSTREAM_ERROR" }, 502);
+    let payload;
+    try { payload = await upstream.json(); }
+    catch { return json({ ok: false, error: "INVALID_ORDERBOOK_RESPONSE" }, 502); }
+    try {
+      return json({
+        ok: true,
+        mode: "paper",
+        ...analyzeOkxOrderBook(payload, instrument)
+      });
+    } catch (error) {
+      return json({ ok: false, error: error.message || "ORDERBOOK_ANALYSIS_FAILED" }, 502);
+    }
   }
 
   if (url.pathname === "/api/market/ticker" || url.pathname === "/api/paper/estimate") {
