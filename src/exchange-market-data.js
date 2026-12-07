@@ -111,6 +111,7 @@ export async function scanPublicSpotQuotes({ instrument, exchanges, feeRates }, 
   if (!Array.isArray(exchanges) || exchanges.length < 2 || exchanges.length > 7) throw new Error("EXCHANGES_MUST_CONTAIN_2_TO_7_ITEMS");
   if (new Set(exchanges).size !== exchanges.length || exchanges.some(x => !VENUES.has(x))) throw new Error("INVALID_OR_DUPLICATE_EXCHANGE");
   if (!feeRates || typeof feeRates !== "object" || Array.isArray(feeRates)) throw new Error("FEE_RATES_REQUIRED");
+  if (exchanges.some(exchange => !Number.isFinite(feeRates[exchange]) || feeRates[exchange] < 0 || feeRates[exchange] > 0.02)) throw new Error("VALID_FEE_RATE_REQUIRED_FOR_EACH_EXCHANGE");
   const results = await Promise.all(exchanges.map(async exchange => {
     try {
       const feeRate = feeRates[exchange];
