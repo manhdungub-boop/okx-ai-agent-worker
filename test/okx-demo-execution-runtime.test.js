@@ -34,6 +34,9 @@ test("Preview runtime serves reviewer auth while order writes remain disabled",a
  assert.deepEqual(await session.json(),{authenticated:false});
  const execution=await handle(new Request("https://preview.invalid/api/demo/execution/health"));
  assert.equal(execution.status,404);
+ const backtest=await handle(new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"));
+ assert.equal(backtest.status,401);
+ assert.deepEqual(await backtest.json(),{error:"REVIEWER_AUTHENTICATION_REQUIRED"});
 });
 
 test("Preview runtime refuses incomplete Demo credentials before network access when both flags are enabled",async()=>{
