@@ -24,6 +24,7 @@ test("runs chronological in-sample and out-of-sample backtest without any execut
  assert.equal(result.ordersSubmitted,false);
  assert.equal(result.strategy,"EMA_CROSS_LONG_V1");
  assert.equal(result.candleCount,1200);
+ assert.equal(result.lastCandleTimestamp,Number(payload().data.at(-1)[0]));
  assert.equal(result.outOfSample.metrics.tradeCount,result.outOfSample.trades.length);
  assert.ok(result.inSample.trades.every(t=>t.entryTimestamp<t.exitTimestamp));
  assert.ok(result.outOfSample.trades.every(t=>t.entryTimestamp<t.exitTimestamp));
