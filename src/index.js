@@ -97,7 +97,8 @@ export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
         analysis = analyzeCrossExchangeQuotes({
           instrument: scan.instrument,
           quotes,
-          nowMs: Date.now()
+          nowMs: Date.now(),
+          transferCostPerUnit: scan.transferCostPerUnit
         });
       }
       return json({
