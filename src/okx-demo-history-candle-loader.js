@@ -23,7 +23,7 @@ export async function loadOkxDemoHistoryCandles({
   if(!trusted(page,instrumentId)||page.data.length>pageSize)fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
   let added=0;
   for(const row of page.data){
-   if(!Array.isArray(row)||row.length<9||typeof row[0]!=="string"||!/^\\d{13}$/.test(row[0]))fail("HISTORY_CANDLE_ROW_INVALID");
+   if(!Array.isArray(row)||row.length<9||typeof row[0]!=="string"||!/^\d{13}$/.test(row[0]))fail("HISTORY_CANDLE_ROW_INVALID");
    if(String(row[8])!=="1")continue;
    if(!merged.has(row[0])){merged.set(row[0],Object.freeze([...row]));added++;}
   }
