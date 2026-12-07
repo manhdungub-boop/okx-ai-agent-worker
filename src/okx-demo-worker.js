@@ -2,8 +2,7 @@ import { createOkxDemoWebCryptoSigner } from "./okx-demo-webcrypto-signer.js";
 import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
 import { syncOkxDemoReadOnlySnapshots } from "./okx-demo-snapshot-sync.js";
 import { createOkxDemoExecutionRuntime } from "./okx-demo-execution-runtime.js";
-import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
-import { createOkxDemoStrategyScanner } from "./okx-demo-strategy-scanner.js";
+import { runOkxDemoStrategyScan } from "./okx-demo-strategy-scan.js";
 export { OkxDemoSnapshotLedger } from "./okx-demo-durable-object-ledger.js";
 
 const MIN_INTERVAL_MS = 60_000;
@@ -78,12 +77,6 @@ export async function runOkxDemoSnapshotCron(env, clock = () => Date.now()) {
   } finally {
     await ledger.releaseSnapshotRun({ token });
   }
-}
-
-export async function runOkxDemoStrategyScan(fetchImpl=globalThis.fetch,clock=()=>Date.now()) {
-  const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
-  const scanner=createOkxDemoStrategyScanner({mode:"demo",publicClient,clock,bar:"5m",candleLimit:100});
-  return scanner.scanAll();
 }
 
 export default {
