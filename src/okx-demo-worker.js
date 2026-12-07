@@ -79,15 +79,37 @@ export async function runOkxDemoSnapshotCron(env, clock = () => Date.now()) {
   }
 }
 
+const PREVIEW_LANDING_PAGE = `<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>OKX AI Agent - Preview</title></head>
+<body><main><h1>OKX AI Agent - Preview</h1><p>Môi trường kiểm thử riêng. Chưa bật giao dịch.</p>
+<a href="/auth/google/start">Đăng nhập bằng Google</a></main></body></html>`;
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const strategyScanResponse=await handleOkxDemoStrategyScanRequest(request);
     if(strategyScanResponse) return strategyScanResponse;
-    if (env?.OKX_DEMO_EXECUTION_ENABLED !== "true") {
-      return new Response("Not Found", { status: 404, headers: { "cache-control": "no-store" } });
+    const url=new URL(request.url);
+    if(url.pathname==="/"&&request.method==="GET") {
+      return new Response(PREVIEW_LANDING_PAGE,{status:200,headers:{
+        "content-type":"text/html; charset=utf-8","cache-control":"no-store, max-age=0",
+        "content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "referrer-policy":"no-referrer","x-content-type-options":"nosniff"
+      }});
+    }
+    const oauthRoute=
+      request.method==="GET"&&["/auth/session","/auth/google/start","/auth/google/sub-diagnostic/start",
+        "/auth/google/sub-diagnostic/connectivity","/auth/google/sub-diagnostic/jwks","/auth/google/callback"].includes(url.pathname)||
+      request.method==="POST"&&url.pathname==="/auth/logout";
+    if(env?.OKX_DEMO_EXECUTION_ENABLED!=="true"&&!oauthRoute) {
+      return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
     }
     try {
-      const handle = await createOkxDemoExecutionRuntime({ env });
+      let accessIdentity=null;
+      if(ctx?.access&&typeof ctx.access.getIdentity==="function") {
+        try { accessIdentity=await ctx.access.getIdentity(); } catch { accessIdentity=null; }
+      }
+      const handle = await createOkxDemoExecutionRuntime({ env,accessIdentity });
       return await handle(request);
     } catch {
       // Never expose configuration details, OAuth tokens, signed requests, or exchange payloads.
