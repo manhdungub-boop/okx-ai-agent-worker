@@ -20,6 +20,7 @@ async function readJson(response) {
 }
 
 /**
+ * Preview-only guarded cancellation path; never enable before the release gates pass.
  * One-shot Demo cancellation for an unfilled parent order only.
  * Partial fills and unexpected attached-algo observations fail closed for
  * manual review; no TP/SL cancellation endpoint is exposed here.
