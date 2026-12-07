@@ -33,9 +33,10 @@ test("uses the backtest strategy and does not call an established uptrend a fres
  assert.equal(result.strategy,"EMA_CROSS_LONG_V1");
  assert.equal(result.results.length,2);
  assert.deepEqual(result.results.map(x=>x.instrumentId),["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
- assert.ok(result.results.every(x=>x.signal.signal==="WAIT"));
+ assert.ok(result.results.every(x=>x.signal.signal==="OVERBOUGHT_RISK"));
  assert.ok(result.results.every(x=>x.signal.strategy==="EMA_CROSS_LONG_V1"));
  assert.ok(result.results.every(x=>x.signal.indicators.rsi14===100));
+ assert.ok(result.results.every(x=>x.signal.signal!=="BULLISH_SETUP"));
  assert.equal(calls.filter(x=>x[0]==="candles").length,2);
  assert.equal(calls.filter(x=>x[0]==="market").length,2);
 });
