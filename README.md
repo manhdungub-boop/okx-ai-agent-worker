@@ -7,6 +7,7 @@ Standalone Cloudflare Worker project for the OKX AI Agent preview environment.
 - `GET /health`: health response.
 - `GET /api/status`: explicit read-only and disabled-trading flags.
 - `GET /api/paper/status`: paper-only status; no orders are submitted or persisted.
+- `GET /api/paper/estimate?instId=BTC-USDT&side=BUY&qty=0.01`: immediate round-trip estimate from public bid/ask, including assumed 0.1% fee and 0.05% slippage per side. These are illustrative assumptions, not your actual exchange fee tier.
 - `GET /api/market/ticker?instId=BTC-USDT`: public OKX market ticker only.
 - All non-GET methods are rejected. Unknown routes return 404.
 - Unit tests use Node.js built-in test runner; no third-party runtime dependencies.
@@ -31,4 +32,4 @@ GitHub Actions runs these checks only for relevant changes pushed to `preview/**
 
 ## Current status
 
-Source scaffold and focused tests are committed to `preview/worker-bootstrap`. GitHub Actions run #2 passed syntax validation and all 7 unit tests on the worker-code commit. This is not deployed.
+Paper estimate endpoint is implemented on `preview/worker-bootstrap`. The fee/slippage assumptions are illustrative, positions are not persisted, and the Worker is not deployed. The latest CI run is the source of truth for test status.

@@ -94,7 +94,7 @@ test("paper BUY estimate includes fees and adverse slippage without writing orde
   assert.equal(body.estimate.exitFillPrice, 98.9505);
   assert.equal(body.estimate.entryFee, 0.202101);
   assert.equal(body.estimate.exitFee, 0.197901);
-  assert.equal(body.estimate.netPnl, -4.6);
+  assert.equal(body.estimate.netPnl, -4.600002);
 });
 
 test("paper SELL estimate models opposite-side exit and costs", async () => {
@@ -108,7 +108,7 @@ test("paper SELL estimate models opposite-side exit and costs", async () => {
   assert.equal(body.side, "SELL");
   assert.equal(body.estimate.entryFillPrice, 98.9505);
   assert.equal(body.estimate.exitFillPrice, 101.0505);
-  assert.equal(body.estimate.netPnl, -4.6);
+  assert.equal(body.estimate.netPnl, -4.600002);
 });
 
 test("paper estimate rejects invalid side and quantity before network access", async () => {

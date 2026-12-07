@@ -149,14 +149,14 @@ export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
     const exitReference = side === "BUY" ? result.ticker.bid : result.ticker.ask;
     const entryFill = entryReference * (1 + (side === "BUY" ? PAPER_SLIPPAGE_RATE : -PAPER_SLIPPAGE_RATE));
     const exitFill = exitReference * (1 + (side === "BUY" ? -PAPER_SLIPPAGE_RATE : PAPER_SLIPPAGE_RATE));
-    const entryNotional = round(entryFill * quantity);
-    const exitNotional = round(exitFill * quantity);
-    const entryFee = round(entryNotional * PAPER_FEE_RATE);
-    const exitFee = round(exitNotional * PAPER_FEE_RATE);
-    const grossPnl = round(side === "BUY"
-      ? exitNotional - entryNotional
-      : entryNotional - exitNotional);
-    const netPnl = round(grossPnl - entryFee - exitFee);
+    const entryNotional = entryFill * quantity;
+    const exitNotional = exitFill * quantity;
+    const entryFee = entryNotional * PAPER_FEE_RATE;
+    const exitFee = exitNotional * PAPER_FEE_RATE;
+    const grossPnl = side === "BUY"
+      ? (exitFill - entryFill) * quantity
+      : (entryFill - exitFill) * quantity;
+    const netPnl = grossPnl - entryFee - exitFee;
 
     return json({
       ok: true,
