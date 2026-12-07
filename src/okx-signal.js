@@ -29,8 +29,7 @@ function rsi(values, period = 14) {
   return 100 - 100 / (1 + rs);
 }
 
-export function analyzeOkxSpotSignal(payload, instrument, bar = "5m", nowMs = Date.now()) {
-  if (typeof instrument !== "string" || !SYMBOL.test(instrument)) throw new Error("INVALID_SPOT_INSTRUMENT");
+function analyzeOkxMarketSignal(payload, instrument, bar = "5m", nowMs = Date.now()) {
   if (!ALLOWED_BARS.has(bar)) throw new Error("INVALID_CANDLE_BAR");
   if (!Number.isFinite(nowMs) || nowMs <= 0) throw new Error("INVALID_NOW_TIMESTAMP");
   if (payload?.code !== "0" || !Array.isArray(payload?.data)) throw new Error("OKX_CANDLE_RESPONSE_ERROR");
