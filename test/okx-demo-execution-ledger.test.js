@@ -621,7 +621,7 @@ function cancellationSnapshots(p, filledSize = "0") {
   state:filledSize==="0"?"live":"partially_filled",side:"buy",tdMode:"isolated",ordType:"limit",
   sz:p.sz,px:p.px,accFillSz:filledSize,uTime:String(now),attachAlgoClOrdId:p.algoClientOrderId
  };
- const algoOrder={
+ const algoOrder=filledSize==="0"?null:{
   instId:p.instrumentId,algoClOrdId:p.algoClientOrderId,state:"live",
   tpTriggerPx:p.tpTriggerPx,slTriggerPx:p.slTriggerPx,
   tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1",sz:p.sz
@@ -654,15 +654,13 @@ test("durably claims a parent cancellation once after exact live parent and TP/S
  }finally{db.close();}
 });
 
-test("cancellation claim accepts a partial fill but requires the matching active protective algo",async()=>{
+test("automatic cancellation refuses a partially filled parent without activated protection",async()=>{
  const {db,ledger,authority}=fixture();
  try{
   const {result,p}=await submittedForCancellation(ledger,authority);
   const snapshots=cancellationSnapshots(p,"0.5");
-  const claim=ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now});
-  assert.equal(claim.claimed,true);
-  const bad={...snapshots,algoOrder:{...snapshots.algoOrder,state:"canceled"}};
-  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...bad,now}),/CANCELLATION_PROTECTION_ORDER_MISMATCH|CANCELLATION_ALREADY_CLAIMED/);
+  assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now}),/CANCELLATION_PARENT_ORDER_MISMATCH/);
+  assert.equal(ledger.getEvents(result.intentId).some(e=>e.event_type==="CANCEL_CLAIMED"),false);
  }finally{db.close();}
 });
 
@@ -678,7 +676,7 @@ test("cancellation claim rejects stale, mismatched, terminal, and unprotected or
   assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
    parentOrder:{...good.parentOrder,state:"canceled"},algoOrder:good.algoOrder,now}),/CANCELLATION_PARENT_ORDER_MISMATCH/);
   assert.throws(()=>ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,
-   parentOrder:good.parentOrder,algoOrder:{...good.algoOrder,slTriggerPx:"18000"},now}),/CANCELLATION_PROTECTION_ORDER_MISMATCH/);
+   parentOrder:good.parentOrder,algoOrder:{...good.algoOrder,slTriggerPx:"18000"},now}),/UNEXPECTED_ACTIVE_ATTACHED_ALGO_FOR_UNFILLED_PARENT/);
   assert.equal(ledger.getEvents(result.intentId).some(e=>e.event_type==="CANCEL_CLAIMED"),false);
  }finally{db.close();}
 });
