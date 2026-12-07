@@ -94,8 +94,8 @@ export function createOkxDemoExecutionLedgerRpcClass(DurableObjectBase, LedgerCl
     }
     async claimSubmission(input) { const result=await this.ledger.claimSubmission(input); await this.#scheduleAlarm(); return result; }
     async claimCancellation(input) { return this.ledger.claimCancellation(input); }
-    async recordCancellationOutcome(input) { return this.ledger.recordCancellationOutcome(input); }
-    async recordCancellationVerification(input) { return this.ledger.recordCancellationVerification(input); }
+    async recordCancellationOutcome(input) { const result=await this.ledger.recordCancellationOutcome(input); await this.#scheduleAlarm(); return result; }
+    async recordCancellationVerification(input) { const result=await this.ledger.recordCancellationVerification(input); await this.#scheduleAlarm(); return result; }
     async recordSubmissionOutcome(input) { const result=await this.ledger.recordSubmissionOutcome(input); await this.#scheduleAlarm(); return result; }
     async recordReconciliation(input) { const result=await this.ledger.recordReconciliation(input); await this.#scheduleAlarm(); return result; }
     async freezeScope(input) { const result=await this.ledger.freezeScope(input); await this.#scheduleAlarm(); return result; }
