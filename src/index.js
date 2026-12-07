@@ -1,5 +1,6 @@
 import { simulatePaperPortfolio } from "./paper-ledger.js";
 import { analyzeCrossExchangeQuotes } from "./arbitrage.js";
+import { scanPublicSpotQuotes } from "./exchange-market-data.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -76,6 +77,43 @@ function round(value) {
 
 export async function handleRequest(request, _env = {}, fetchImpl = fetch) {
   const url = new URL(request.url);
+
+  if (request.method === "POST" && url.pathname === "/api/arbitrage/scan") {
+    const declaredLength = Number(request.headers.get("content-length") ?? 0);
+    if (declaredLength > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
+    let input;
+    try {
+      const raw = await request.text();
+      if (raw.length > 16384) return json({ ok: false, error: "REQUEST_BODY_TOO_LARGE" }, 413);
+      input = JSON.parse(raw);
+    } catch {
+      return json({ ok: false, error: "INVALID_JSON_BODY" }, 400);
+    }
+    try {
+      const scan = await scanPublicSpotQuotes(input, fetchImpl);
+      const quotes = scan.results.filter(item => item.ok).map(item => item.quote);
+      let analysis = null;
+      if (quotes.length >= 2) {
+        analysis = analyzeCrossExchangeQuotes({
+          instrument: scan.instrument,
+          quotes,
+          nowMs: Date.now()
+        });
+      }
+      return json({
+        ok: true,
+        mode: "paper",
+        readOnly: true,
+        ordersSubmitted: false,
+        orderWritesEnabled: false,
+        liveTradingEnabled: false,
+        scan,
+        analysis
+      });
+    } catch (error) {
+      return json({ ok: false, error: error.message || "ARBITRAGE_SCAN_FAILED" }, 400);
+    }
+  }
 
   if (request.method === "POST" && url.pathname === "/api/arbitrage/analyze") {
     const declaredLength = Number(request.headers.get("content-length") ?? 0);
