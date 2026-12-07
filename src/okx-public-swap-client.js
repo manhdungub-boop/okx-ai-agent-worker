@@ -143,5 +143,27 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles });
+  async function getPositionTiers(instId) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    const underlying = instId.replace(/-SWAP$/, "");
+    const rows = await requestJson(fetchImpl,
+      "/api/v5/public/position-tiers?instType=SWAP&tdMode=isolated&uly=" + encodeURIComponent(underlying),
+      timeoutMs);
+    if (!rows.length || rows.some(row => !row || row.uly !== underlying ||
+        !/^\\d+$/.test(String(row.tier)) ||
+        typeof row.minSz !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.minSz) ||
+        typeof row.maxSz !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.maxSz) ||
+        typeof row.mmr !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.mmr) ||
+        typeof row.imr !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.imr) ||
+        typeof row.maxLever !== "string" || !/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.maxLever))) {
+      fail("OKX_POSITION_TIERS_INVALID");
+    }
+    return Object.freeze({
+      mode:"demo",readOnly:true,source:"OKX_PUBLIC_REST",authenticated:false,
+      instrumentId:instId,tdMode:"isolated",
+      data:Object.freeze(rows.map(row=>Object.freeze({...row})))
+    });
+  }
+
+  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getPositionTiers });
 }
