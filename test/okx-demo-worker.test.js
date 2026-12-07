@@ -122,3 +122,11 @@ test("scheduled handler registers a caught task and does not leak Cron errors",a
   assert.deepEqual(logs,[["OKX_DEMO_CRON_FAILED"]]);
  }finally{console.error=previousError;}
 });
+
+test("Worker allows only the authenticated read-only account health route while Demo execution is disabled",async()=>{
+ const response=await worker.fetch(new Request("https://preview.invalid/api/demo/account/health"),{
+  OKX_DEMO_EXECUTION_ENABLED:"false"
+ });
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:"DEMO_EXECUTION_UNAVAILABLE"});
+});
