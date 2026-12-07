@@ -8,6 +8,7 @@ on:
       - "src/**"
       - "test/**"
       - "package.json"
+      - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
   pull_request:
     branches:
@@ -16,6 +17,7 @@ on:
       - "src/**"
       - "test/**"
       - "package.json"
+      - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
 
 permissions:
@@ -28,7 +30,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,3 +42,5 @@ jobs:
         run: npm run check
       - name: Unit tests
         run: npm test
+      - name: Validate Wrangler Preview configuration (dry run only)
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc
