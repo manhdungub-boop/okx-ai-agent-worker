@@ -16,7 +16,7 @@ const riskState={mode:"demo",source:"OKX_DEMO_RECONCILIATION",readOnly:true,equi
 const proposal={instrumentId:"BTC-USDT-SWAP",direction:"long",contracts:"1",entryPrice:"60000",
  markPrice:"1",stopLossPrice:"59000",takeProfitPrice:"63000",liquidationPrice:"57000",
  leverage:2,marketDataTimestamp:now-60000,marginMode:"isolated",orderType:"limit"};
-function fixture({marketSnapshot=market,strategySignal="BULLISH_SETUP"}={}){
+function fixture({marketSnapshot=market,strategySignal="BULLISH_SETUP",backtestPassed=true,candleTimestamp=now-300000}={}){
  let counter=0;
  const cryptoProvider={randomUUID(){counter++;return "00000000-0000-4000-8000-"+String(counter).padStart(12,"0");}};
  const calls={ledger:[],approval:[],execution:[],reconcile:[]};
@@ -29,7 +29,8 @@ function fixture({marketSnapshot=market,strategySignal="BULLISH_SETUP"}={}){
   approvalGate:{async approve(input){calls.approval.push(input);return {approved:true};},async reject(input){calls.approval.push(input);return {rejected:true};}},
   executionClient:{async submitApprovedIntent(input){calls.execution.push(input);return {submitted:true};}},
   reconciler:{async reconcileIntent(id){calls.reconcile.push(id);return {status:"RECONCILED"};}},
-  strategyScanner:{async scanInstrument(instrumentId){return {instrumentId,signal:{strategy:"EMA_CROSS_LONG_V1",signal:strategySignal,readOnly:true,ordersSubmitted:false,candle:{closed:true}}};}},
+  strategyScanner:{async scanInstrument(instrumentId){return {instrumentId,signal:{instrument:instrumentId,strategy:"EMA_CROSS_LONG_V1",signal:strategySignal,readOnly:true,ordersSubmitted:false,candle:{timestamp:candleTimestamp,closed:true}},market:{marketDataTimestamp:now}};}},
+  strategyBacktestProvider:{async runInstrument(instrumentId){return {mode:"demo",source:"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST",readOnly:true,ordersSubmitted:false,strategy:"EMA_CROSS_LONG_V1",instrumentId,eligibleForDemoProposal:backtestPassed,gate:{passed:backtestPassed},outOfSample:{tradeCount:backtestPassed?30:29,expectancyPct:backtestPassed?0.1:-0.1,profitFactor:backtestPassed?1.3:0.9,maxDrawdownPct:backtestPassed?4:6}};}},
   cryptoProvider,clock:()=>now,policy:DEFAULT_FUTURES_POLICY
  });
  return {coordinator,calls};
@@ -59,6 +60,15 @@ test("coordinator refuses stale public market data before writing an intent",asy
 test("coordinator refuses to create an intent unless the live scanner confirms the exact bullish strategy",async()=>{
  const {coordinator,calls}=fixture({strategySignal:"WAIT"});
  await assert.rejects(()=>coordinator.propose({proposal}),/STRATEGY_SIGNAL_GATE_NOT_PASSED/);
+ assert.equal(calls.ledger.length,0);
+});test("coordinator refuses a bullish signal when its closed candle is stale",async()=>{
+ const {coordinator,calls}=fixture({candleTimestamp:now-1200000});
+ await assert.rejects(()=>coordinator.propose({proposal}),/STRATEGY_SIGNAL_GATE_NOT_PASSED/);
+ assert.equal(calls.ledger.length,0);
+});
+test("coordinator refuses proposals when the out-of-sample backtest gate fails",async()=>{
+ const {coordinator,calls}=fixture({backtestPassed:false});
+ await assert.rejects(()=>coordinator.propose({proposal}),/STRATEGY_BACKTEST_GATE_NOT_PASSED/);
  assert.equal(calls.ledger.length,0);
 });
 test("coordinator delegates approval, rejection, execution and reconciliation to gated modules",async()=>{
