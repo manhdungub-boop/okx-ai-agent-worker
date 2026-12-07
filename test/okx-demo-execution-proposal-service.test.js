@@ -10,6 +10,9 @@ const proposal={
  markPrice:"50000.0",stopLossPrice:"49000.0",takeProfitPrice:"52000.0",liquidationPrice:"47000.0",
  leverage:2,marketDataTimestamp:now,clientOrderId:"demoOrder0001",attachAlgoClientOrderId:"demoProtect0001"
 };
+const positionTiers={mode:"demo",readOnly:true,source:"OKX_PUBLIC_REST",authenticated:false,
+ instrumentId:"BTC-USDT-SWAP",tdMode:"isolated",data:[{uly:"BTC-USDT",tier:"1",minSz:"0",
+ maxSz:"100000",mmr:"0.005",imr:"0.01",maxLever:"100"}]};
 const riskState={
  mode:"demo",source:"OKX_DEMO_RECONCILIATION",readOnly:true,equityUsdt:50,openPositions:[],
  dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,
@@ -22,7 +25,7 @@ function fakeLedger(){
 test("connects futures risk, exact SWAP payload and durable immutable intent without submitting",async()=>{
  const ledger=fakeLedger();
  const result=await createOkxDemoExecutionProposal({
-  mode:"demo",intentId:"intent-demo-1",accountScopeId:"scope-demo-1",proposal,instrument,riskState,
+  mode:"demo",intentId:"intent-demo-1",accountScopeId:"scope-demo-1",proposal,instrument,positionTiers,riskState,
   ledger,policy:DEFAULT_FUTURES_POLICY,now,expiresAt:now+60000
  });
  assert.equal(result.created,true);
@@ -34,6 +37,8 @@ test("connects futures risk, exact SWAP payload and durable immutable intent wit
  assert.equal(saved.proposal.clientOrderId,"demoOrder0001");
  assert.equal(saved.proposal.algoClientOrderId,"demoProtect0001");
  assert.equal(saved.riskDecision.approved,true);
+ assert.notEqual(saved.proposal.liquidationPrice,proposal.liquidationPrice);
+ assert.equal(saved.proposal.liquidationEstimate.source,"OKX_ISOLATED_USDT_TIER_FORMULA");
  assert.equal(saved.riskDecision.snapshot.observedAt,now);
  assert.equal(saved.riskDecision.policy.maxSnapshotAgeMs,5000);
 });
@@ -41,7 +46,7 @@ test("does not create a durable intent when Risk Engine denies the proposal",asy
  const ledger=fakeLedger();
  const result=await createOkxDemoExecutionProposal({
   mode:"demo",intentId:"intent-denied",accountScopeId:"scope-demo-1",
-  proposal:{...proposal,leverage:9},instrument,riskState,ledger,now,expiresAt:now+60000
+  proposal:{...proposal,leverage:9},instrument,positionTiers,riskState,ledger,now,expiresAt:now+60000
  });
  assert.equal(result.created,false);
  assert.equal(result.status,"RISK_REJECTED");
@@ -50,7 +55,7 @@ test("does not create a durable intent when Risk Engine denies the proposal",asy
 test("rejects stale or untrusted account snapshot before creating an intent",async()=>{
  const ledger=fakeLedger();
  await assert.rejects(()=>createOkxDemoExecutionProposal({
-  mode:"demo",intentId:"intent-stale",accountScopeId:"scope-demo-1",proposal,instrument,
+  mode:"demo",intentId:"intent-stale",accountScopeId:"scope-demo-1",proposal,instrument,positionTiers,
   riskState:{...riskState,accountSnapshotTimestamp:now-6000},ledger,now,expiresAt:now+60000
  }),/TRUSTED_DEMO_RISK_STATE_REQUIRED/);
  assert.equal(ledger.calls.length,0);
