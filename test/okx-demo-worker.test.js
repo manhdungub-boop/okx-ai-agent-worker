@@ -162,3 +162,13 @@ test("Worker allows only the authenticated read-only account health route while 
  assert.equal(response.status,503);
  assert.deepEqual(await response.json(),{error:"DEMO_EXECUTION_UNAVAILABLE"});
 });
+
+test("Worker routes reviewer strategy backtest through Preview auth while execution is disabled",async()=>{
+ const response=await worker.fetch(new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),{
+  OKX_DEMO_EXECUTION_ENABLED:"false"
+ });
+ // 404 would mean the Worker gate blocked the route; 503 is the runtime's
+ // generic fail-closed response because this test intentionally omits OAuth config.
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:"DEMO_EXECUTION_UNAVAILABLE"});
+});

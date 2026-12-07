@@ -8,6 +8,7 @@ import { createOkxDemoCancelSigner } from "./okx-demo-cancel-signer.js";
 import { createOkxDemoCancellationClient } from "./okx-demo-cancellation-client.js";
 import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
 import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
+import { handleOkxDemoStrategyBacktestRequest } from "./okx-demo-strategy-backtest-handler.js";
 import { createOkxDemoRiskStateProvider } from "./okx-demo-risk-state-provider.js";
 import { createStrategyRiskMetricsProvider } from "./strategy-risk-metrics-provider.js";
 import { createOkxDemoExecutionCoordinator } from "./okx-demo-execution-coordinator.js";
@@ -115,7 +116,9 @@ export async function createOkxDemoExecutionRuntime({
    if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
    if(request.method==="GET"&&url.pathname==="/api/demo/account/health")return accountHealth(request);
    const oauthResponse=await oauthHandler(request);
-   return oauthResponse||new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
+   if(oauthResponse)return oauthResponse;
+   const backtestResponse=await handleOkxDemoStrategyBacktestRequest(request,{authenticateRequest,fetchImpl,clock});
+   return backtestResponse||new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   };
  }
  for(const key of ["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE","OKX_DEMO_EXECUTION_SCOPE_ID"]){
@@ -209,6 +212,8 @@ export async function createOkxDemoExecutionRuntime({
   if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
   if(request.method==="GET"&&url.pathname==="/api/demo/account/health")return accountHealth(request,accountClient);
   const oauthResponse=await oauthHandler(request);
-  return oauthResponse||executionHandler(request);
+  if(oauthResponse)return oauthResponse;
+  const backtestResponse=await handleOkxDemoStrategyBacktestRequest(request,{authenticateRequest:authenticate,fetchImpl,clock});
+  return backtestResponse||executionHandler(request);
  };
 }
