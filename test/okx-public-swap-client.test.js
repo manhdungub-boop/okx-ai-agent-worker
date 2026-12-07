@@ -137,3 +137,30 @@ test("rejects incomplete or malformed public position tier metadata",async()=>{
  ])});
  await assert.rejects(()=>client.getPositionTiers(instId),/OKX_POSITION_TIERS_INVALID/);
 });
+
+
+test("reads validated older 5m history candles using an opaque timestamp cursor",async()=>{
+ const rows=Array.from({length:30},(_,i)=>{
+  const close=50000+i,ts=String(1800000000000-(100+i)*300000);
+  return [ts,String(close-2),String(close+5),String(close-5),String(close),"10","1","1","1"];
+ });
+ const calls=[];
+ const client=createOkxPublicSwapClient({fetchImpl:async(url,options)=>{
+  calls.push({url:String(url),options});
+  return response(rows);
+ }});
+ const result=await client.getHistoryCandles(instId,"5m",30,"1799990000000");
+ assert.equal(result.source,"OKX_PUBLIC_REST");
+ assert.equal(result.instrumentId,instId);
+ assert.equal(result.data.length,30);
+ assert.match(calls[0].url,/\/api\/v5\/market\/history-candles\?/);
+ assert.match(calls[0].url,/after=1799990000000/);
+ assert.equal(calls[0].options.method,"GET");
+});
+
+test("rejects invalid history candle pagination parameters",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response([])});
+ await assert.rejects(()=>client.getHistoryCandles(instId,"1m",30),/INVALID_HISTORY_CANDLE_QUERY/);
+ await assert.rejects(()=>client.getHistoryCandles(instId,"5m",301),/INVALID_HISTORY_CANDLE_QUERY/);
+ await assert.rejects(()=>client.getHistoryCandles(instId,"5m",30,"bad"),/INVALID_HISTORY_CANDLE_QUERY/);
+});
