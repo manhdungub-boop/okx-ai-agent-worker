@@ -19,7 +19,7 @@ function parseCandles(payload,instrumentId){
  for(let i=1;i<candles.length;i++)if(candles[i].ts-candles[i-1].ts!==BAR_MS)fail("HISTORICAL_CANDLE_GAP");
  return candles;
 }
-function indicators(candles){
+export function calculateOkxDemoStrategyIndicators(candles){
  const n=candles.length,ema9=new Array(n),ema21=new Array(n),rsi14=new Array(n).fill(null),atr14=new Array(n).fill(null);
  const a9=2/10,a21=2/22;
  ema9[0]=ema21[0]=candles[0].close;
@@ -102,7 +102,7 @@ export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>
  if(!Number.isSafeInteger(now)||now<=0||candles.at(-1).ts>now||now-(candles.at(-1).ts+BAR_MS)>BAR_MS*3)
   fail("HISTORICAL_CANDLE_DATA_STALE");
  const split=Math.floor(candles.length*trainFraction);
- const ind=indicators(candles);
+ const ind=calculateOkxDemoStrategyIndicators(candles);
  const config={roundTripFeeRate,roundTripSlippageRate,stopAtr,targetAtr,maxHoldingBars};
  const inSample=runSegment(candles,ind,30,split,config);
  const outOfSample=runSegment(candles,ind,split,candles.length,config);
