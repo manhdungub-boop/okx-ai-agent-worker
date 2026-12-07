@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { webcrypto } from "node:crypto";
 import {
   createOkxDemoExecutionLedgerRpcClass,
   getOkxDemoExecutionLedgerStub,
@@ -217,4 +218,53 @@ test("Durable Object alarm freezes and retries a due intent using the real SQLit
  }finally{
   db.close();
  }
+});
+
+
+test("Durable Object persists OAuth transactions, rate limits starts, and verifies reviewer sessions",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const storage={
+  sql:{exec(query,...bindings){
+   const statement=db.prepare(query);
+   if(/^\\s*(SELECT|PRAGMA|WITH)\\b/i.test(query))return {toArray:()=>statement.all(...bindings)};
+   statement.run(...bindings);return {toArray:()=>[]};
+  }},
+  transactionSync(callback){db.exec("BEGIN IMMEDIATE");try{const value=callback();db.exec("COMMIT");return value;}catch(error){db.exec("ROLLBACK");throw error;}},
+  async setAlarm(){},async deleteAlarm(){}
+ };
+ const calls=[],now=1800000000000,sessionSecret="s".repeat(43);
+ class Base {constructor(){}}
+ class Ledger {
+  constructor(){}
+  approveIntent(input){calls.push(input);return {approved:true,reviewer:input.reviewer};}
+  rejectIntent(input){calls.push(input);return {rejected:true,reviewer:input.reviewer};}
+ }
+ const Rpc=createOkxDemoExecutionLedgerRpcClass(Base,Ledger,()=>null,()=>now);
+ const env={OKX_DEMO_OAUTH_SCOPE_ID:"oauth-scope",GOOGLE_REVIEWER_SUBJECTS:"reviewer-subject"};
+ const instance=new Rpc({storage},env);
+ const stateHash="a".repeat(64),cookieHash="b".repeat(64);
+ await instance.createOAuthTransaction({stateHash,cookieHash,nonce:"nonce-value-123456",
+  codeVerifier:"v".repeat(43),redirectUri:"https://preview.example.test/auth/google/callback",
+  now,expiresAt:now+300000});
+ assert.equal(await instance.consumeOAuthTransaction({stateHash,cookieHash:"c".repeat(64),now}),null);
+ const consumed=await instance.consumeOAuthTransaction({stateHash,cookieHash,now});
+ assert.equal(consumed.nonce,"nonce-value-123456");
+ assert.equal(await instance.consumeOAuthTransaction({stateHash,cookieHash,now}),null);
+ const bucket="d".repeat(64);
+ for(let i=0;i<5;i++)assert.equal((await instance.admitOAuthStart({now:now+i,bucket})).allowed,true);
+ assert.equal((await instance.admitOAuthStart({now:now+6,bucket})).allowed,false);
+ const digest=await webcrypto.subtle.digest("SHA-256",new TextEncoder().encode("okx-google-reviewer-session:v1:"+sessionSecret));
+ const sessionHash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join("");
+ await instance.createReviewerSession({sessionHash,subject:"reviewer-subject",createdAt:now,now,
+  absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000});
+ assert.equal((await instance.resolveReviewerSession({sessionHash,now:now+1000})).subject,"reviewer-subject");
+ const touched=await instance.touchReviewerSession({sessionHash});
+ assert.ok(touched.idleExpiresAt>=now+1800000);
+ const approved=await instance.approveIntent({intentId:"intent-session",fingerprint:"a".repeat(64),
+  confirmationPhrase:"APPROVE intent-session",sessionSecret});
+ assert.deepEqual(approved,{approved:true,reviewer:"reviewer-subject"});
+ assert.equal(calls.length,1);
+ await instance.revokeReviewerSession({sessionHash,now:now+2000});
+ assert.equal(await instance.resolveReviewerSession({sessionHash,now:now+3000}),null);
+ db.close();
 });
