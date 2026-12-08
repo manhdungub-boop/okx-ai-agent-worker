@@ -38,6 +38,16 @@ test("Live risk evaluator fails closed on Demo or untrusted account state", () =
     { approved: false, reasons: ["UNTRUSTED_LIVE_RISK_STATE"] });
 });
 
+test("Live risk evaluator fails closed when the reconciled position snapshot is missing or malformed", () => {
+  const { openPositions, ...missing } = state;
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, missing, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["INVALID_LIVE_POSITION_STATE"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, openPositions: null }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["INVALID_LIVE_POSITION_STATE"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, openPositions: {} }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["INVALID_LIVE_POSITION_STATE"] });
+});
+
 test("Live risk evaluator requires loss metrics and fresh market data", () => {
   const { dailyRealizedLossUsdt, ...missing } = state;
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, missing, EXAMPLE_LIVE_FUTURES_POLICY, now),
