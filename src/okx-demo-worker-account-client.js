@@ -189,6 +189,43 @@ export function createOkxDemoWorkerAccountClient({
     }
     return tagged(data);
   }
+  async function getOrderById(instId, ordId) {
+    if (!ALLOWED_INSTRUMENTS.has(instId) || typeof ordId !== "string" || !/^\d{1,24}$/.test(ordId)) {
+      fail("INVALID_ORDER_ID_LOOKUP");
+    }
+    const params = new URLSearchParams({ instId, ordId });
+    const data = await get("/api/v5/trade/order?" + params);
+    if (data.length > 1 || data.some(row => !row || row.instId !== instId || row.ordId !== ordId ||
+        typeof row.clOrdId !== "string" || typeof row.state !== "string" ||
+        typeof row.accFillSz !== "string" || typeof row.sz !== "string" ||
+        typeof row.side !== "string" || typeof row.source !== "string")) {
+      fail("OKX_DEMO_CHILD_ORDER_LOOKUP_INVALID");
+    }
+    return tagged(data);
+  }
+  async function getAlgoOrdersHistory({ instId, ordType = "conditional", state, after, before, limit = 100 } = {}) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    if (!["conditional", "oco"].includes(ordType)) fail("INVALID_ALGO_HISTORY_TYPE");
+    if (!["effective", "canceled", "order_failed", "partially_failed"].includes(state)) fail("INVALID_ALGO_HISTORY_STATE");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail("INVALID_HISTORY_LIMIT");
+    for (const [key, value] of [["after", after], ["before", before]]) {
+      if (value !== undefined && (typeof value !== "string" || !/^\d{13}$/.test(value))) fail("INVALID_ALGO_HISTORY_TIMESTAMP");
+    }
+    if (after !== undefined && before !== undefined && Number(after) >= Number(before)) fail("INVALID_ALGO_HISTORY_RANGE");
+    const params = new URLSearchParams({ instType: "SWAP", instId, ordType, state, limit: String(limit) });
+    if (after !== undefined) params.set("after", after);
+    if (before !== undefined) params.set("before", before);
+    const data = await get("/api/v5/trade/orders-algo-history?" + params);
+    if (data.some(row => !row || row.instId !== instId || row.ordType !== ordType ||
+        typeof row.algoId !== "string" || !/^\d{1,24}$/.test(row.algoId) ||
+        typeof row.algoClOrdId !== "string" || !CLIENT_ID.test(row.algoClOrdId) ||
+        typeof row.state !== "string" || !["effective", "canceled", "order_failed", "partially_failed"].includes(row.state) ||
+        !/^\d{13}$/.test(String(row.cTime)) || !/^\d{13}$/.test(String(row.uTime)) ||
+        (row.ordIdList !== undefined && (!Array.isArray(row.ordIdList) || row.ordIdList.some(id => typeof id !== "string" || !/^\d{1,24}$/.test(id)))))) {
+      fail("OKX_DEMO_ALGO_HISTORY_INVALID");
+    }
+    return tagged(data);
+  }
 
   return Object.freeze({
     mode: "demo",
@@ -216,6 +253,8 @@ export function createOkxDemoWorkerAccountClient({
     getAccountConfig,
     getLeverageInfo,
     getOrderByClientId,
-    getAlgoOrderByClientId
+    getOrderById,
+    getAlgoOrderByClientId,
+    getAlgoOrdersHistory
   });
 }
