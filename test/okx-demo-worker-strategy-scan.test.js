@@ -83,38 +83,37 @@ test("read-only strategy scan handler hides upstream details and caches transien
  assert.equal(calls,callCount);
 });
 
-test("OKX public fetch retries a 429 once after the server Retry-After delay",async()=>{
- const successfulCalls=[];
- const successfulFetch=mockFetch(successfulCalls);
+test("OKX public fetch stops after one 429 and respects Retry-After cooldown",async()=>{
+ const originalFetch=globalThis.fetch;
  let calls=0;
- const fetchWithOneRateLimit=async(...args)=>{
+ globalThis.fetch=async()=>{
   calls++;
-  if(calls===1) return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
-   status:429,headers:{"content-type":"application/json","retry-after":"0"}
+  return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
+   status:429,headers:{"content-type":"application/json","retry-after":"12"}
   });
-  return successfulFetch(...args);
  };
- const result=await runOkxDemoStrategyScan(fetchWithOneRateLimit,()=>now);
- assert.equal(result.readOnly,true);
- assert.equal(result.ordersSubmitted,false);
- assert.equal(result.executionEnabled,false);
- assert.ok(calls>successfulCalls.length);
- assert.ok(successfulCalls.length>0);
+ try {
+  await assert.rejects(()=>runOkxDemoStrategyScan(undefined,()=>now),
+   /OKX_PUBLIC_(?:HTTP_STATUS_429_.*_RETRY_AFTER_12|RATE_LIMIT_COOLDOWN_12_)/);
+  assert.equal(calls,1,"queued market requests must fail closed during cooldown");
+ } finally {
+  globalThis.fetch=originalFetch;
+ }
 });
 
-test("OKX HTTP 429 is reported safely and cooled down for five seconds",async()=>{
+test("OKX HTTP 429 is reported safely and honors server Retry-After cooldown",async()=>{
  let calls=0;
  const request=new Request("https://preview.example.test/api/demo/strategy/scan");
  const response=await handleOkxDemoStrategyScanRequest(
   request,async()=>{calls++;return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
-   status:429,headers:{"content-type":"application/json","retry-after":"0"}
+   status:429,headers:{"content-type":"application/json","retry-after":"12"}
   });},()=>now+9000
  );
  assert.equal(response.status,503);
  const body=await response.json();
  assert.equal(body.error,"STRATEGY_SCAN_UNAVAILABLE");
  assert.match(body.reason,/^OKX_PUBLIC_HTTP_STATUS_429_[A-Z0-9_]+$/);
- assert.equal(response.headers.get("retry-after"),"5");
+ assert.equal(response.headers.get("retry-after"),"12");
  const callCount=calls;
  const cached=await handleOkxDemoStrategyScanRequest(
   request,async()=>{calls++;throw new Error("429 cooldown must not call upstream");},()=>now+10000
