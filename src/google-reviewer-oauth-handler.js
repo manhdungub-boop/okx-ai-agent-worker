@@ -145,6 +145,7 @@ function createGoogleReviewerOAuthHandler({
   cookieNames = {},
   routePrefix = "/auth/google",
   originEnvName = "OKX_DEMO_PREVIEW_ORIGIN",
+  logoutPath = "/auth/logout",
   diagnosticsEnabled = true
 } = {}) {
   const TX_COOKIE = cookieNames.transaction || DEFAULT_TX_COOKIE;
@@ -152,7 +153,8 @@ function createGoogleReviewerOAuthHandler({
   const SESSION_COOKIE = cookieNames.session || DEFAULT_SESSION_COOKIE;
   const CSRF_COOKIE = cookieNames.csrf || DEFAULT_CSRF_COOKIE;
   if (typeof routePrefix !== "string" || !/^\/auth\/google(?:\/[a-z0-9-]+)?$/.test(routePrefix) ||
-      typeof originEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(originEnvName)) fail18("GOOGLE_REVIEWER_OAUTH_CONFIGURATION_INVALID");
+      typeof originEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(originEnvName) ||
+      typeof logoutPath !== "string" || !/^\/auth\/[a-z0-9/-]+$/.test(logoutPath)) fail18("GOOGLE_REVIEWER_OAUTH_CONFIGURATION_INVALID");
   const origin = configuredOrigin(env?.[originEnvName]);
   const clientId = env?.GOOGLE_OAUTH_CLIENT_ID;
   const clientSecret = env?.GOOGLE_OAUTH_CLIENT_SECRET;
@@ -480,7 +482,7 @@ function createGoogleReviewerOAuthHandler({
     if (diagnosticsEnabled && url.pathname === "/auth/google/sub-diagnostic/connectivity" && request.method === "GET") return connectivity(request);
     if (diagnosticsEnabled && url.pathname === "/auth/google/sub-diagnostic/jwks" && request.method === "GET") return jwksConnectivity(request);
     if (url.pathname === routePrefix + "/callback" && request.method === "GET") return callback(request);
-    if (url.pathname === routePrefix + "/logout" && request.method === "POST") return logout(request);
+    if (url.pathname === logoutPath && request.method === "POST") return logout(request);
     return null;
   }, "handleGoogleReviewerOAuth");
 }
