@@ -80,13 +80,15 @@ export async function createOkxDemoExecutionRuntime({
    return new Response(JSON.stringify({error:"REVIEWER_AUTHENTICATION_REQUIRED"}),{status:401,headers});
   }
   const credentials=["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE"];
-  if(credentials.some(key=>!text(env[key]))){
-   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE"}),{status:503,headers});
+  const missingCredentials=credentials.filter(key=>!text(env[key]));
+  if(missingCredentials.length){
+   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE",diagnostic:"PREVIEW_CREDENTIALS_MISSING",missingCount:missingCredentials.length}),{status:503,headers});
   }
   const now=clock();
   if(!Number.isSafeInteger(now)||now<=0){
-   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE"}),{status:503,headers});
+   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE",diagnostic:"PREVIEW_CLOCK_INVALID"}),{status:503,headers});
   }
+  let stage="CLIENT_INIT";
   try{
    const client=existingClient||createOkxDemoWorkerAccountClient({
     mode:"demo",readOnly:true,
@@ -95,9 +97,15 @@ export async function createOkxDemoExecutionRuntime({
      passphrase:env.OKX_DEMO_PASSPHRASE,cryptoProvider,clock}),
     fetchImpl,timeoutMs:5000
    });
-   const [config,balance,positions,risk]=await Promise.all([
-    client.getAccountConfig(),client.getBalance(),client.getPositions(),client.getAccountPositionRisk()
-   ]);
+   stage="ACCOUNT_CONFIG";
+   const config=await client.getAccountConfig();
+   stage="BALANCE";
+   const balance=await client.getBalance();
+   stage="POSITIONS";
+   const positions=await client.getPositions();
+   stage="POSITION_RISK";
+   const risk=await client.getAccountPositionRisk();
+   stage="RESPONSE_VALIDATION";
    const validTagged=value=>value?.source==="OKX_DEMO_PRIVATE_REST"&&value.mode==="demo"&&value.readOnly===true&&Array.isArray(value.data);
    if(!validTagged(config)||!validTagged(balance)||!validTagged(positions)||!validTagged(risk)||
       config.data.length!==1||!Array.isArray(balance.data[0]?.details)||
@@ -109,8 +117,14 @@ export async function createOkxDemoExecutionRuntime({
     positionsCount:positions.data.length,
     riskPositionCount:risk.data[0].posData.length
    }),{status:200,headers});
-  }catch{
-   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE"}),{status:503,headers});
+  }catch(error){
+   const knownCodes=new Set(["OKX_DEMO_HTTP_ERROR","OKX_DEMO_CONTENT_TYPE_INVALID","OKX_DEMO_RESPONSE_TOO_LARGE",
+    "OKX_DEMO_JSON_INVALID","OKX_DEMO_API_ERROR","OKX_DEMO_RESPONSE_INVALID","OKX_DEMO_ACCOUNT_CONFIG_INVALID",
+    "OKX_DEMO_BALANCE_INVALID","OKX_DEMO_POSITIONS_INVALID","OKX_DEMO_ACCOUNT_POSITION_RISK_INVALID",
+    "DEMO_ACCOUNT_READ_INVALID","OKX_DEMO_REQUEST_TIMEOUT","WEB_CRYPTO_UNAVAILABLE","INVALID_CLOCK"]);
+   const rawCode=typeof error?.message==="string"?error.message:"";
+   const diagnostic=knownCodes.has(rawCode)?rawCode:"OKX_DEMO_TRANSPORT_OR_SIGNING_ERROR";
+   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE",stage,diagnostic}),{status:503,headers});
   }
  };
  if(!executionEnabled||!orderWritesEnabled){
