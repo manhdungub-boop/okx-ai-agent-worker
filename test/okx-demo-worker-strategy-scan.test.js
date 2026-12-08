@@ -106,32 +106,12 @@ test("OKX public fetch stops after one 429 and respects Retry-After cooldown",as
 test("hyphenated OKX public endpoint preserves Retry-After cooldown after earlier requests succeed",async()=>{
  const request=new Request("https://preview.example.test/api/demo/strategy/scan");
  let calls=0;
- const response=await handleOkxDemoStrategyScanRequest(request,async(url)=>{
-  calls++;
-  const u=new URL(url);
-  if(u.pathname.endsWith("/public/instruments"))return responseJson([{instType:"SWAP",instId:u.searchParams.get("instId"),settleCcy:"USDT",ctType:"linear",state:"live",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1",tickSz:"0.1"}]);
-  if(u.pathname.endsWith("/market/ticker"))return responseJson([{instId:u.searchParams.get("instId"),last:"50000",bidPx:"49999",askPx:"50001",ts:String(now-1000)}]);
-  if(u.pathname.endsWith("/public/mark-price"))return new Response(JSON.stringify({code:"50011",data:[]}),{status:429,headers:{"content-type":"application/json","retry-after":"12"}});
-  throw new Error("UNEXPECTED_ENDPOINT");
- },()=>now+15000);
- assert.equal(response.status,503);
- const body=await response.json();
- assert.match(body.reason,/^OKX_PUBLIC_HTTP_STATUS_429_PUBLIC_MARK_PRICE_RETRY_AFTER_12$/);
- assert.equal(response.headers.get("retry-after"),"12");
- const count=calls;
- const cached=await handleOkxDemoStrategyScanRequest(request,async()=>{calls++;throw new Error("cooldown must suppress retry");},()=>now+16000);
- assert.equal(cached.status,503);
- assert.equal(calls,count);
-});
-
-test("hyphenated OKX public endpoint preserves Retry-After cooldown after earlier requests succeed",async()=>{
- const request=new Request("https://preview.example.test/api/demo/strategy/scan");
- let calls=0;
  const result=await handleOkxDemoStrategyScanRequest(request,async(url)=>{
   calls++;
   const u=new URL(url),id=u.searchParams.get("instId");
   if(u.pathname.endsWith("/public/instruments"))return response([instrument(id)]);
   if(u.pathname.endsWith("/market/ticker"))return response([{instId:id,last:"50000",bidPx:"49999",askPx:"50001",ts:String(now-1000)}]);
+  if(u.pathname.endsWith("/market/candles"))return response(Array.from({length:50},(_,i)=>{const close=50000+i*10;return [String(now-300000*(50-i)),String(close-5),String(close+10),String(close-10),String(close),"100","1","1","1"];}));
   if(u.pathname.endsWith("/public/mark-price"))return new Response(JSON.stringify({code:"50011",data:[]}),{status:429,headers:{"content-type":"application/json","retry-after":"12"}});
   throw new Error("UNEXPECTED_ENDPOINT");
  },()=>now+15000);
@@ -149,9 +129,14 @@ test("OKX HTTP 429 is reported safely and honors server Retry-After cooldown",as
  let calls=0;
  const request=new Request("https://preview.example.test/api/demo/strategy/scan");
  const response=await handleOkxDemoStrategyScanRequest(
-  request,async()=>{calls++;return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
-   status:429,headers:{"content-type":"application/json","retry-after":"12"}
-  });},()=>now+9000
+  request,async(url)=>{calls++;const u=new URL(url),id=u.searchParams.get("instId");
+   if(u.pathname.endsWith("/public/instruments"))return response([instrument(id)]);
+   if(u.pathname.endsWith("/market/ticker"))return response([{instId:id,last:"50000",bidPx:"49999",askPx:"50001",ts:String(now-1000)}]);
+   if(u.pathname.endsWith("/market/candles"))return response(Array.from({length:50},(_,i)=>{const close=50000+i*10;return [String(now-300000*(50-i)),String(close-5),String(close+10),String(close-10),String(close),"100","1","1","1"];}));
+   if(u.pathname.endsWith("/public/mark-price"))return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{status:429,headers:{"content-type":"application/json","retry-after":"12"}});
+   if(u.pathname.endsWith("/public/funding-rate"))return response([{instId:id,fundingRate:"0.0001",nextFundingTime:String(now+3600000)}]);
+   throw new Error("UNEXPECTED_ENDPOINT");
+  },()=>now+9000
  );
  assert.equal(response.status,503);
  const body=await response.json();
