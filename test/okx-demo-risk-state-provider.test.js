@@ -33,6 +33,7 @@ test("fails closed when account leverage differs from configured position levera
  const p=createOkxDemoRiskStateProvider({mode:"demo",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>now});
  await assert.rejects(()=>p(),/LEVERAGE_CONFIGURATION_MISMATCH/);
 });
+// Empty accounts are a valid zero-exposure state; no instrument-specific lookups are needed.
 test("empty account positions do not trigger per-instrument market or leverage requests",async()=>{
  const c=clients({accountClient:{getAccountPositionRisk:async()=>({...accountPositionRisk,data:[{...accountPositionRisk.data[0],posData:[]}] }),getPositions:async()=>({...detailedPositions,data:[]})}});
  const p=createOkxDemoRiskStateProvider({mode:"demo",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>now});
