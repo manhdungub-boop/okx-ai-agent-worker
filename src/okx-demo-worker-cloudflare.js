@@ -16,23 +16,25 @@ export const OkxLiveReviewerLedger = createOkxLiveReviewerLedgerRpcClass(Durable
 async function handleLiveOAuth(request, env) {
   try {
     const ledger = getOkxLiveReviewerLedgerStub(env);
-    const subjects = typeof env?.GOOGLE_REVIEWER_SUBJECTS === "string"
-      ? env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
+    const subjects = typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
+      ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
       : [];
     if (!subjects.length || new Set(subjects).size !== subjects.length ||
-        typeof env?.GOOGLE_OAUTH_CLIENT_ID !== "string" || typeof env?.GOOGLE_OAUTH_CLIENT_SECRET !== "string") {
+        typeof env?.GOOGLE_LIVE_OAUTH_CLIENT_ID !== "string" || typeof env?.GOOGLE_LIVE_OAUTH_CLIENT_SECRET !== "string") {
       return new Response(JSON.stringify({ error: "LIVE_OAUTH_UNAVAILABLE" }), {
         status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
       });
     }
     const authenticateGoogle = createGoogleReviewerAuthenticator({
-      clientId: env.GOOGLE_OAUTH_CLIENT_ID, allowedSubjects: subjects,
+      clientId: env.GOOGLE_LIVE_OAUTH_CLIENT_ID, allowedSubjects: subjects,
       fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now()
     });
     const handler = createGoogleReviewerOAuthHandler({
       env, executionLedger: ledger, authenticateGoogle, fetchImpl: globalThis.fetch,
       cryptoProvider: globalThis.crypto, clock: () => Date.now(),
-      routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN", logoutPath: "/auth/google/live/logout",
+      routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+      clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID", clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET",
+      logoutPath: "/auth/google/live/logout",
       diagnosticsEnabled: false,
       cookieNames: {
         transaction: "__Host-okx_live_oauth_tx",
