@@ -20,6 +20,12 @@ on:
       - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
   workflow_dispatch:
+    inputs:
+      run_runtime_smoke:
+        description: "Run external Preview smoke tests (may be affected by upstream OKX rate limits)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,7 +53,7 @@ jobs:
         run: npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc
 
   runtime-smoke:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.run_runtime_smoke == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
