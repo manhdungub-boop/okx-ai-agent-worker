@@ -12,57 +12,50 @@ function rows(start,count){
  return result;
 }
 
-test("loads 600 bounded 5m candles using recent and history endpoints",async()=>{
+test("loads bounded contiguous 5m history through the recent candles endpoint cursor",async()=>{
  const calls=[];
  const publicClient={
-  async getCandles(instId,bar,limit){
-   calls.push({endpoint:"recent",instId,bar,limit});
-   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,data:rows(500,100)};
-  },
-  async getHistoryCandles(instId,bar,limit,after){
-   calls.push({endpoint:"history",instId,bar,limit,after});
-   const cursorIndex=600-(now-Number(after))/300000;
-   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,data:rows(cursorIndex-100,100)};
+  async getCandles(instId,bar,limit,after){
+   calls.push({instId,bar,limit,after});
+   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,
+    data:after===undefined?rows(300,300):rows(0,300)};
   }
  };
  const result=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId:"BTC-USDT-SWAP",
-  clock:()=>now,pageSize:100,maxPages:6,minCandles:500});
+  clock:()=>now,pageSize:300,maxPages:2,minCandles:500});
  assert.equal(result.data.length,600);
- assert.equal(result.pagesFetched,6);
+ assert.equal(result.pagesFetched,2);
  assert.equal(result.data[0][0],String(now-600*300000));
  assert.equal(result.data.at(-1)[0],String(now-300000));
- assert.equal(calls.length,6);
- assert.equal(calls[0].endpoint,"recent");
- assert.equal(calls[0].limit,100);
- assert.equal(calls[1].endpoint,"history");
- assert.equal(calls[1].limit,100);
- assert.equal(calls[1].after,String(now-100*300000));
+ assert.equal(calls.length,2);
+ assert.equal(calls[0].after,undefined);
+ assert.equal(calls[1].after,String(now-300*300000));
 });
 
-test("fails closed when a history cursor page contains newer records",async()=>{
- let calls=0;
- const publicClient={
-  async getCandles(instId,bar){calls++;return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,data:rows(500,100)};},
-  async getHistoryCandles(instId,bar){calls++;return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,data:rows(500,100)};}
- };
+test("fails closed when a cursor page contains records newer than the cursor",async()=>{
+ let call=0;
+ const publicClient={async getCandles(instId,bar,limit,after){
+  call++;
+  return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,
+   data:after===undefined?rows(300,300):rows(300,300)};
+ }};
  await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",publicClient,
-  instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:100,maxPages:6,minCandles:500}),
+  instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:300,maxPages:2,minCandles:500}),
   /HISTORY_CANDLE_CURSOR_NOT_OLDER/);
- assert.equal(calls,2);
+ assert.equal(call,2);
 });
 
-test("fails closed when the latest history page is untrusted",async()=>{
- const publicClient={
-  async getCandles(instId,bar){return {code:"0",source:"UNTRUSTED",authenticated:false,instrumentId:instId,bar,data:[]};},
-  async getHistoryCandles(){}
- };
+test("fails closed when history is untrusted or too short",async()=>{
+ const publicClient={async getCandles(instId,bar){return {
+  code:"0",source:"CALLER",authenticated:false,instrumentId:instId,bar,data:[]
+ };}};
  await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",publicClient,
-  instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:100,maxPages:6,minCandles:500}),
+  instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:300,maxPages:2,minCandles:500}),
   /UNTRUSTED_LATEST_CANDLE_PAGE/);
 });
 
 test("enforces hard pagination bounds and allowlisted instruments",async()=>{
  await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",instrumentId:"DOGE-USDT-SWAP",
-  publicClient:{getCandles(){},getHistoryCandles(){}},pageSize:100,maxPages:6,minCandles:500}),
+  publicClient:{getCandles(){}},pageSize:300,maxPages:2,minCandles:500}),
   /INVALID_HISTORY_CANDLE_LOADER/);
 });
