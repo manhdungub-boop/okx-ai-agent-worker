@@ -15,6 +15,8 @@
       "OKX_DEMO_EXECUTION_SCOPE_ID": "okx-demo-preview-v1",
       "OKX_DEMO_OAUTH_SCOPE_ID": "okx-demo-preview-oauth-v1",
       "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
+    "GOOGLE_LIVE_REVIEWER_SUBJECTS": "113179886917161122091",
+      "GOOGLE_LIVE_REVIEWER_SUBJECTS": "113179886917161122091",
       "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
       "OKX_DEMO_PREVIEW_ORIGIN": "https://preview-okx-agent-kit-compat-20261209-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
