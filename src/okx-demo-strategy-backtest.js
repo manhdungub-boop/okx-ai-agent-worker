@@ -112,6 +112,7 @@ export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>
  return Object.freeze({mode:"demo",source:"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST",
   readOnly:true,ordersSubmitted:false,eligibleForDemoProposal:passed,
   strategy:"EMA_CROSS_LONG_V1",bar:"5m",instrumentId,candleCount:candles.length,
+  lastCandleTimestamp:candles.at(-1).ts,
   trainFraction,splitTimestamp:candles[split].ts,
   assumptions:Object.freeze({entry:"NEXT_CANDLE_OPEN",stopAtr,targetAtr,maxHoldingBars,
    roundTripFeeRate,roundTripSlippageRate,sameCandleBarrierOrder:"STOP_FIRST"}),

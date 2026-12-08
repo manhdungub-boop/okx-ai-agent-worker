@@ -9,6 +9,8 @@ import { createOkxDemoCancellationClient } from "./okx-demo-cancellation-client.
 import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
 import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
 import { createOkxDemoStrategyScanner } from "./okx-demo-strategy-scanner.js";
+import { loadOkxDemoHistoryCandles } from "./okx-demo-history-candle-loader.js";
+import { runOkxDemoStrategyBacktest } from "./okx-demo-strategy-backtest.js";
 import { handleOkxDemoStrategyBacktestRequest } from "./okx-demo-strategy-backtest-handler.js";
 import { createOkxDemoRiskStateProvider } from "./okx-demo-risk-state-provider.js";
 import { createStrategyRiskMetricsProvider } from "./strategy-risk-metrics-provider.js";
@@ -135,6 +137,10 @@ export async function createOkxDemoExecutionRuntime({
  });
  const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
  const strategyScanner=createOkxDemoStrategyScanner({mode:"demo",publicClient,clock,bar:"5m",candleLimit:100});
+ const strategyBacktestProvider={async runInstrument(instrumentId){
+  const history=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:2,minCandles:500});
+  return runOkxDemoStrategyBacktest({mode:"demo",instrumentId,payload:history,clock});
+ }};
  const policy=DEFAULT_FUTURES_POLICY;
  const getRiskWindow=async()=>{
   const baseline=await ledger.getInitialEquityBaseline();
@@ -204,7 +210,7 @@ export async function createOkxDemoExecutionRuntime({
  const coordinator=createOkxDemoExecutionCoordinator({
   mode:"demo",accountScopeId:env.OKX_DEMO_EXECUTION_SCOPE_ID,
   getRiskState:refreshRiskState,publicClient,getLeverageInfo:instId=>accountClient.getLeverageInfo(instId),ledger,approvalGate,
-  executionClient,reconciler,strategyScanner,policy,cryptoProvider,clock,approvalTtlMs:60000,maxSnapshotAgeMs:5000
+  executionClient,reconciler,strategyScanner,strategyBacktestProvider,policy,cryptoProvider,clock,approvalTtlMs:60000,maxSnapshotAgeMs:5000
  });
  const executionHandler=createOkxDemoExecutionHttpHandler({
   enabled:true,coordinator,ledger,authenticateRequest:authenticate,cancellationClient
