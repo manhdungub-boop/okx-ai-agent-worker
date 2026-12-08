@@ -123,6 +123,27 @@ test("hyphenated OKX public endpoint preserves Retry-After cooldown after earlie
  assert.equal(calls,count);
 });
 
+test("hyphenated OKX public endpoint preserves Retry-After cooldown after earlier requests succeed",async()=>{
+ const request=new Request("https://preview.example.test/api/demo/strategy/scan");
+ let calls=0;
+ const result=await handleOkxDemoStrategyScanRequest(request,async(url)=>{
+  calls++;
+  const u=new URL(url),id=u.searchParams.get("instId");
+  if(u.pathname.endsWith("/public/instruments"))return response([instrument(id)]);
+  if(u.pathname.endsWith("/market/ticker"))return response([{instId:id,last:"50000",bidPx:"49999",askPx:"50001",ts:String(now-1000)}]);
+  if(u.pathname.endsWith("/public/mark-price"))return new Response(JSON.stringify({code:"50011",data:[]}),{status:429,headers:{"content-type":"application/json","retry-after":"12"}});
+  throw new Error("UNEXPECTED_ENDPOINT");
+ },()=>now+15000);
+ assert.equal(result.status,503);
+ const body=await result.json();
+ assert.match(body.reason,/^OKX_PUBLIC_HTTP_STATUS_429_PUBLIC_MARK_PRICE_RETRY_AFTER_12$/);
+ assert.equal(result.headers.get("retry-after"),"12");
+ const count=calls;
+ const cached=await handleOkxDemoStrategyScanRequest(request,async()=>{calls++;throw new Error("cooldown must suppress retry");},()=>now+16000);
+ assert.equal(cached.status,503);
+ assert.equal(calls,count);
+});
+
 test("OKX HTTP 429 is reported safely and honors server Retry-After cooldown",async()=>{
  let calls=0;
  const request=new Request("https://preview.example.test/api/demo/strategy/scan");
