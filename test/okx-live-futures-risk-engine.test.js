@@ -15,6 +15,12 @@ const state = {
   strategyDrawdownUsdt: 0, openPositions: []
 };
 
+
+test("Live risk evaluator rejects a missing explicit policy instead of applying example defaults", () => {
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, state, undefined, now),
+    { approved: false, reasons: ["INVALID_POLICY"] });
+});
+
 test("Live risk evaluator approves only a fresh, reconciled, bounded Live proposal", () => {
   const result = evaluateLiveFuturesProposal(proposal, state, DEFAULT_LIVE_FUTURES_POLICY, now);
   assert.equal(result.approved, true);
@@ -24,26 +30,26 @@ test("Live risk evaluator approves only a fresh, reconciled, bounded Live propos
 });
 
 test("Live risk evaluator fails closed on Demo or untrusted account state", () => {
-  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, mode: "demo" }, undefined, now),
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, mode: "demo" }, DEFAULT_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["UNTRUSTED_LIVE_RISK_STATE"] });
-  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, reconciled: false }, undefined, now),
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, reconciled: false }, DEFAULT_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["UNTRUSTED_LIVE_RISK_STATE"] });
-  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, source: "OKX_DEMO_RECONCILIATION" }, undefined, now),
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, source: "OKX_DEMO_RECONCILIATION" }, DEFAULT_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["UNTRUSTED_LIVE_RISK_STATE"] });
 });
 
 test("Live risk evaluator requires loss metrics and fresh market data", () => {
   const { dailyRealizedLossUsdt, ...missing } = state;
-  assert.deepEqual(evaluateLiveFuturesProposal(proposal, missing, undefined, now),
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, missing, DEFAULT_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["LIVE_STRATEGY_RISK_METRICS_REQUIRED"] });
-  assert.deepEqual(evaluateLiveFuturesProposal({ ...proposal, marketDataTimestamp: now - 30001 }, state, undefined, now),
+  assert.deepEqual(evaluateLiveFuturesProposal({ ...proposal, marketDataTimestamp: now - 30001 }, state, DEFAULT_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["STALE_MARKET_DATA"] });
 });
 
 test("Live risk evaluator enforces leverage, per-trade loss and daily stop", () => {
-  assert.deepEqual(evaluateLiveFuturesProposal({ ...proposal, leverage: 3 }, state, undefined, now),
+  assert.deepEqual(evaluateLiveFuturesProposal({ ...proposal, leverage: 3 }, state, DEFAULT_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["LEVERAGE_LIMIT"] });
-  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: 0.5 }, undefined, now),
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: 0.5 }, DEFAULT_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["DAILY_LOSS_STOP"] });
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, state, { ...DEFAULT_LIVE_FUTURES_POLICY, maxLossPerTradeUsdt: 0.05 }, now),
     { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
@@ -52,8 +58,8 @@ test("Live risk evaluator enforces leverage, per-trade loss and daily stop", () 
 test("Live risk evaluator blocks duplicate instruments and excessive aggregate exposure", () => {
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, {
     ...state, openPositions: [{ instrumentId: "BTC-USDT-SWAP", notionalUsdt: 5, marginUsdt: 2.5 }]
-  }, undefined, now), { approved: false, reasons: ["DUPLICATE_OPEN_INSTRUMENT"] });
+  }, DEFAULT_LIVE_FUTURES_POLICY, now), { approved: false, reasons: ["DUPLICATE_OPEN_INSTRUMENT"] });
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, {
     ...state, openPositions: [{ instrumentId: "ETH-USDT-SWAP", notionalUsdt: 50, marginUsdt: 10 }]
-  }, undefined, now), { approved: false, reasons: ["AGGREGATE_EXPOSURE_LIMIT"] });
+  }, DEFAULT_LIVE_FUTURES_POLICY, now), { approved: false, reasons: ["AGGREGATE_EXPOSURE_LIMIT"] });
 });
