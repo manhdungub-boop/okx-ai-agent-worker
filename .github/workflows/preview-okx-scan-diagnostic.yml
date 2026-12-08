@@ -1,0 +1,43 @@
+name: Preview OKX Scan Diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Read sanitized Preview scan status (GET only)
+        env:
+          PREVIEW_BASE_URL: https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.PREVIEW_BASE_URL.replace(/\/$/, '');
+          const response = await fetch(new URL('/api/demo/strategy/scan', base), {
+            method: 'GET',
+            redirect: 'manual',
+            headers: { 'cache-control': 'no-cache' },
+          });
+          let body = null;
+          try { body = await response.json(); } catch {}
+          const safe = {
+            status: response.status,
+            error: typeof body?.error === 'string' ? body.error : null,
+            reason: typeof body?.reason === 'string' ? body.reason : null,
+            mode: body?.mode === 'demo' ? 'demo' : null,
+            source: typeof body?.source === 'string' ? body.source : null,
+            readOnly: body?.readOnly === true,
+            ordersSubmitted: body?.ordersSubmitted === false ? false : null,
+            executionEnabled: body?.executionEnabled === false ? false : null,
+            instruments: Array.isArray(body?.results) ? body.results.map(x => x.instrumentId).filter(x => typeof x === 'string') : [],
+          };
+          console.log('PREVIEW_OKX_SCAN_DIAGNOSTIC', JSON.stringify(safe));
+          NODE
