@@ -144,7 +144,8 @@ export async function handleOkxDemoStrategyScanRequest(request,fetchImpl=globalT
   const now=clock();
   if(cachedScanResult && now<cachedScanUntil) return jsonResponse(cachedScanResult,200);
   if(cachedScanFailure && now<cachedScanFailureUntil) {
-    const retryAfter=cachedScanFailure.includes("_429_") ? "5" : "2";
+    const retryAfter=String(cachedScanFailure.includes("_429_")||cachedScanFailure.includes("RATE_LIMIT_COOLDOWN")
+      ? retryAfterFromCode(cachedScanFailure) : 2);
     return jsonResponse({error:"STRATEGY_SCAN_UNAVAILABLE",reason:cachedScanFailure},503,{"retry-after":retryAfter});
   }
 
