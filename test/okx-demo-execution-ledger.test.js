@@ -223,8 +223,8 @@ test("unprotected partial fill freezes the whole scope until terminal position a
   assert.equal(partial.scopeFrozen,true);
   const terminal=ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
    verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0.2",
-   cumulativeFilledNotionalUsdt:4,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,reconciledFilledNotionalUsdt:4,
-   protectionVerified:false,parentTerminal:true,positionReconciled:true
+   cumulativeFilledNotionalUsdt:4,remainingOrderNotionalUsdt:0,positionNotionalUsdt:4,reconciledFilledNotionalUsdt:4,
+   protectionVerified:true,parentTerminal:true,positionReconciled:true
   }});
   assert.equal(terminal.state,S.CANCELED);
   assert.equal(terminal.scopeFrozen,false);
@@ -236,6 +236,24 @@ test("unprotected partial fill freezes the whole scope until terminal position a
 
 
 
+
+test("does not release a filled order reservation from an unattributed flat position",async()=>{
+ const {db,ledger,authority}=fixture();
+ try {
+  const {result}=await prepared(ledger);
+  ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority,now});
+  ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{observedAt:now,openPositions:[]},policy,now});
+  ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"UNKNOWN",now});
+  assert.throws(()=>ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0.2",
+   cumulativeFilledNotionalUsdt:4,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
+   reconciledFilledNotionalUsdt:4,protectionVerified:false,parentTerminal:true,positionReconciled:true
+  }}),/FILLED_POSITION_NOT_ATTRIBUTED/);
+  assert.equal(ledger.getFreeze().frozen,true);
+  assert.equal(ledger.getIntent("intent-1").reserved_notional_usdt,20);
+ } finally {db.close();}
+});
 
 test("moves reconciled filled exposure out of the pending-order reservation exactly once",async()=>{
  const {db,ledger,authority}=fixture();
@@ -301,13 +319,13 @@ test("terminal canceled partial fill remains reserved until position snapshot in
    protectionVerified:true,parentTerminal:true,positionReconciled:false
   }});
   assert.equal(canceled.reservedNotionalUsdt,5);
-  const flat=ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+  assert.throws(()=>ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
    verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0.25",
    cumulativeFilledNotionalUsdt:5,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,reconciledFilledNotionalUsdt:5,
    protectionVerified:false,parentTerminal:true,positionReconciled:true
-  }});
-  assert.equal(flat.reservedNotionalUsdt,0);
-  assert.equal(flat.scopeFrozen,false);
+  }}),/FILLED_POSITION_NOT_ATTRIBUTED/);
+  assert.equal(ledger.getIntent("intent-1").reserved_notional_usdt,5);
+  assert.equal(ledger.getFreeze().frozen,true);
  } finally {db.close();}
 });
 

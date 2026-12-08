@@ -596,6 +596,12 @@ export class OkxDemoExecutionLedger {
           cumulativeUnits + remainingUnits > approvedUnits ||
           reconciledFilledUnits > cumulativeUnits ||
           observation.positionReconciled === true && reconciledFilledUnits !== cumulativeUnits) fail("RECONCILIATION_NOTIONAL_MISMATCH");
+      // A flat position cannot independently attribute a previously filled order to a
+      // closed trade. Keep the scope frozen until a future reconciler can prove that
+      // closure with exchange-side trade/algo evidence; never release on a bare zero.
+      if (observation.positionReconciled === true && cumulativeUnits > 0 && positionUnits === 0) {
+        fail("FILLED_POSITION_NOT_ATTRIBUTED");
+      }
       const cumulativeFilled = cumulativeUnits / 100000000;
       const remainingOrder = remainingUnits / 100000000;
       const positionNotional = positionUnits / 100000000;
