@@ -7,12 +7,12 @@ function trusted(page,instId){
 
 /** Bounded, read-only pagination for contiguous 5m candles from the recent market endpoint. */
 export async function loadOkxDemoHistoryCandles({
- mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=300,maxPages=30,minCandles=500
+ mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=100,maxPages=6,minCandles=500
 }={}){
  if(mode!=="demo")fail("DEMO_MODE_REQUIRED");
  if(!ALLOWED.has(instrumentId)||!publicClient||
   typeof publicClient.getCandles!=="function"||typeof publicClient.getHistoryCandles!=="function"||
-  typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>300||
+  typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>100||
   !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>40||
   !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages)
   fail("INVALID_HISTORY_CANDLE_LOADER");
