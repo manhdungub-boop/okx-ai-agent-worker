@@ -116,7 +116,7 @@ test("authenticated read-only account health verifies Demo private REST without 
   calls.push({path,method:init.method,simulated:init.headers["x-simulated-trading"]});
   assert.equal(init.method,"GET");
   assert.equal(init.headers["x-simulated-trading"],"1");
-  assert.equal(init.redirect,"error");
+  assert.equal(init.redirect,"manual");
   return new Response(JSON.stringify({code:"0",data:responses[path]}),{
    status:200,headers:{"content-type":"application/json"}
   });
