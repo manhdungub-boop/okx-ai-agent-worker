@@ -38,12 +38,17 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     async admitOAuthStart({ now, bucket } = {}) {
       if (!Number.isSafeInteger(now) || now <= 0 || !validHash(bucket)) fail("INVALID_LIVE_OAUTH_ADMISSION");
       return this.#transaction(sql => {
-        const windowMs = 10 * 60 * 1000, limit = 5;
+        const windowMs = 10 * 60 * 1000, limit = 5, maxActiveBuckets = 1000;
+        sql.exec("DELETE FROM okx_live_oauth_admission WHERE window_started_at <= ?", now - windowMs);
         const row = sql.exec("SELECT window_started_at,request_count FROM okx_live_oauth_admission WHERE bucket = ?", bucket).toArray()[0];
         if (row && now < row.window_started_at + windowMs) {
           if (row.request_count >= limit) return { allowed: false, retryAt: row.window_started_at + windowMs };
           sql.exec("UPDATE okx_live_oauth_admission SET request_count=request_count+1 WHERE bucket = ?", bucket);
           return { allowed: true, retryAt: row.window_started_at + windowMs };
+        }
+        const active = sql.exec("SELECT COUNT(*) AS count,MIN(window_started_at) AS oldest FROM okx_live_oauth_admission WHERE window_started_at > ?", now - windowMs).toArray()[0] || {};
+        if ((active.count || 0) >= maxActiveBuckets) {
+          return { allowed: false, retryAt: Number.isSafeInteger(active.oldest) ? active.oldest + windowMs : now + windowMs };
         }
         sql.exec("INSERT INTO okx_live_oauth_admission (bucket,window_started_at,request_count) VALUES (?,?,1) ON CONFLICT(bucket) DO UPDATE SET window_started_at=excluded.window_started_at,request_count=1", bucket, now);
         return { allowed: true, retryAt: now + windowMs };
