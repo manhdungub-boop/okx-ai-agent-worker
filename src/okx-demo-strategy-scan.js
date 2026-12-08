@@ -22,8 +22,9 @@ const SAFE_FAILURE_CODES = new Set([
 function safeFailureCode(error) {
   const code = typeof error?.message === "string" ? error.message : "";
   if (SAFE_FAILURE_CODES.has(code)) return code;
-  if (/^OKX_PUBLIC_FETCH_FAILED_[A-Z0-9_]{1,64}$/.test(code)) return code;
+  if (/^OKX_PUBLIC_FETCH_FAILED_[A-Z0-9_]{1,100}$/.test(code)) return code;
   if (/^OKX_PUBLIC_HTTP_STATUS_[1-5][0-9]{2}_[A-Z0-9_]{1,64}$/.test(code)) return code;
+  if (/^OKX_PUBLIC_REDIRECT_BLOCKED_[A-Z0-9_.-]{1,100}$/.test(code)) return code;
   return "UNKNOWN";
 }
 
@@ -36,18 +37,31 @@ function createSafePublicFetch(fetchImpl) {
     } catch {}
 
     try {
-      const response = await fetchImpl(input, init);
+      // Manual mode preserves the no-follow policy while allowing a sanitized redirect diagnosis.
+      const response = await fetchImpl(input, {...init, redirect:"manual"});
+      if (response && response.status >= 300 && response.status < 400) {
+        let host = "UNKNOWN";
+        try {
+          const location = response.headers?.get?.("location");
+          if (location) host = new URL(location).hostname.toUpperCase().replace(/[^A-Z0-9.-]/g, "_");
+        } catch {}
+        throw new Error("OKX_PUBLIC_REDIRECT_BLOCKED_" + host + "_" + endpoint);
+      }
       if (!response || response.status !== 200 || response.ok !== true) {
         const status = Number.isInteger(response?.status) ? response.status : 0;
         throw new Error("OKX_PUBLIC_HTTP_STATUS_" + status + "_" + endpoint);
       }
       return response;
     } catch (error) {
-      if (typeof error?.message === "string" && error.message.startsWith("OKX_PUBLIC_HTTP_STATUS_")) throw error;
+      if (typeof error?.message === "string" && error.message.startsWith("OKX_PUBLIC_")) throw error;
       if (error?.name === "AbortError" || error?.message === "OKX_PUBLIC_REQUEST_TIMEOUT") {
         throw new Error("OKX_PUBLIC_REQUEST_TIMEOUT");
       }
-      throw new Error("OKX_PUBLIC_FETCH_FAILED_" + endpoint);
+      const type = error?.name === "TypeError" ? "TYPEERROR" : "ERROR";
+      const cause = typeof error?.cause?.code === "string"
+        ? "_" + error.cause.code.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 40)
+        : "";
+      throw new Error("OKX_PUBLIC_FETCH_FAILED_" + endpoint + "_" + type + cause);
     }
   };
 }
