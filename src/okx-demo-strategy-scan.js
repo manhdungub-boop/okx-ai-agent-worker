@@ -62,7 +62,7 @@ function createSafePublicFetch(fetchImpl) {
     let endpoint = "UNKNOWN";
     try {
       const url = new URL(typeof input === "string" ? input : input?.url);
-      endpoint = url.pathname.split("/api/v5/")[1]?.replaceAll("/", "_").toUpperCase() || "UNKNOWN";
+      endpoint = url.pathname.split("/api/v5/")[1]?.replaceAll("/", "_").replaceAll("-", "_").toUpperCase() || "UNKNOWN";
     } catch {}
 
     const performFetch = async () => {
