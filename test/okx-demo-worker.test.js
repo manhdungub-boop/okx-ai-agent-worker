@@ -130,7 +130,7 @@ test("Worker landing page checks the Google session and reveals reviewer tools o
  assert.match(html,/Đã đăng nhập Google thành công/);
  assert.match(html,/api\/demo\/account\/health/);
  assert.match(html,/api\/demo\/strategy\/backtest/);
- assert.match(html,/api\/demo\/strategy\/backtest\\?instrumentId=BTC-USDT-SWAP/);
+ assert.ok(html.includes("/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"));
  assert.match(response.headers.get("content-security-policy"),/script-src 'nonce-[a-f0-9]{32}'/);
  assert.match(response.headers.get("content-security-policy"),/connect-src 'self'/);
  assert.equal(response.headers.get("cache-control"),"no-store, max-age=0");
