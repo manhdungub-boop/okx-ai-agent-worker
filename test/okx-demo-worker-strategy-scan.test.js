@@ -40,7 +40,7 @@ test("public strategy scan works while Demo execution remains disabled and sends
 });
 
 
-test("read-only strategy scan HTTP handler exposes only GET and returns no-store JSON",async()=>{
+test("read-only strategy scan HTTP handler exposes only GET, returns no-store JSON, and caches successful results",async()=>{
  const calls=[];
  const request=new Request("https://preview.example.test/api/demo/strategy/scan");
  const response=await handleOkxDemoStrategyScanRequest(request,mockFetch(calls),()=>now);
@@ -50,6 +50,12 @@ test("read-only strategy scan HTTP handler exposes only GET and returns no-store
  assert.equal(body.ordersSubmitted,false);
  assert.equal(body.executionEnabled,false);
  assert.equal(body.results.length,2);
+ const callCount=calls.length;
+ const cached=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{throw new Error("cached scan must not call upstream");},()=>now+1000
+ );
+ assert.equal(cached.status,200);
+ assert.equal(calls.length,callCount);
  assert.equal(await handleOkxDemoStrategyScanRequest(
   new Request("https://preview.example.test/api/demo/strategy/scan",{method:"POST"}),mockFetch([]),()=>now
  ),null);
@@ -58,13 +64,42 @@ test("read-only strategy scan HTTP handler exposes only GET and returns no-store
  ),null);
 });
 
-test("read-only strategy scan HTTP handler hides upstream details and exposes only a sanitized endpoint code",async()=>{
+test("read-only strategy scan handler hides upstream details and caches transient network failures",async()=>{
+ let calls=0;
+ const request=new Request("https://preview.example.test/api/demo/strategy/scan");
  const response=await handleOkxDemoStrategyScanRequest(
-  new Request("https://preview.example.test/api/demo/strategy/scan"),
-  async()=>{throw new Error("upstream detail must not escape");},()=>now
+  request,async()=>{calls++;throw new Error("upstream detail must not escape");},()=>now+6000
  );
  assert.equal(response.status,503);
  const body=await response.json();
  assert.equal(body.error,"STRATEGY_SCAN_UNAVAILABLE");
  assert.match(body.reason,/^OKX_PUBLIC_FETCH_FAILED_[A-Z0-9_]+$/);
+ assert.equal(response.headers.get("retry-after"),"2");
+ const callCount=calls;
+ const cached=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{calls++;throw new Error("cached failure must not call upstream");},()=>now+6500
+ );
+ assert.equal(cached.status,503);
+ assert.equal(calls,callCount);
+});
+
+test("OKX HTTP 429 is reported safely and cooled down for five seconds",async()=>{
+ let calls=0;
+ const request=new Request("https://preview.example.test/api/demo/strategy/scan");
+ const response=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{calls++;return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
+   status:429,headers:{"content-type":"application/json"}
+  });},()=>now+9000
+ );
+ assert.equal(response.status,503);
+ const body=await response.json();
+ assert.equal(body.error,"STRATEGY_SCAN_UNAVAILABLE");
+ assert.match(body.reason,/^OKX_PUBLIC_HTTP_STATUS_429_[A-Z0-9_]+$/);
+ assert.equal(response.headers.get("retry-after"),"5");
+ const callCount=calls;
+ const cached=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{calls++;throw new Error("429 cooldown must not call upstream");},()=>now+10000
+ );
+ assert.equal(cached.status,503);
+ assert.equal(calls,callCount);
 });
