@@ -107,6 +107,57 @@ test("read-only account health requires a reviewer session and performs no excha
  assert.deepEqual(calls,[]);
 });
 
+test("read-only risk diagnostics run with order writes disabled and make no instrument lookups for an empty account",async()=>{
+ const now=1800000000000,sessionSecret="r".repeat(43);
+ const session={subject:"reviewer-subject",absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000};
+ const calls=[];
+ const ledger={
+  async resolveReviewerSession(){return session;},async touchReviewerSession(){return session;},
+  async getInitialEquityBaseline(){return {equityUsdt:100};},
+  async getRiskMetrics(input){
+   assert.equal(input.initialEquityUsdt,100);
+   return {readOnly:true,source:"OKX_DEMO_DURABLE_STRATEGY_LEDGER",currentEquityUsdt:100,
+    equitySnapshotAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0};
+  }
+ };
+ const env=oauthEnv({
+  OKX_DEMO_EXECUTION_ENABLED:"false",OKX_DEMO_ORDER_WRITES_ENABLED:"false",
+  OKX_DEMO_API_KEY:"demo-key",OKX_DEMO_SECRET_KEY:"demo-secret",OKX_DEMO_PASSPHRASE:"demo-passphrase",
+  OKX_DEMO_EXECUTION_LEDGER:{idFromName(name){assert.equal(name,"okx-demo-execution-v1:oauth-test-scope");return "risk-ledger";},get(id){assert.equal(id,"risk-ledger");return ledger;}}
+ });
+ const responses={
+  "/api/v5/account/account-position-risk?instType=SWAP":[{ts:String(now-1000),balData:[{ccy:"USDT",eq:"100"}],posData:[]}],
+  "/api/v5/account/positions?instType=SWAP&instId=BTC-USDT-SWAP,ETH-USDT-SWAP":[],
+  "/api/v5/account/config":[{acctLv:"2",posMode:"long_short_mode"}]
+ };
+ const fetchImpl=async(url,init)=>{
+  const parsed=new URL(url),path=parsed.pathname+parsed.search;
+  calls.push({path,method:init.method});
+  assert.equal(init.method,"GET");
+  assert.equal(init.headers["x-simulated-trading"],"1");
+  assert.equal(init.redirect,"manual");
+  assert.ok(Object.hasOwn(responses,path),path);
+  return new Response(JSON.stringify({code:"0",data:responses[path]}),{status:200,headers:{"content-type":"application/json"}});
+ };
+ const handle=await createOkxDemoExecutionRuntime({env,fetchImpl,cryptoProvider:webcrypto,clock:()=>now});
+ const denied=await handle(new Request("https://preview.invalid/api/demo/risk/diagnostics"));
+ assert.equal(denied.status,401);
+ assert.deepEqual(calls,[]);
+ const response=await handle(new Request("https://preview.invalid/api/demo/risk/diagnostics",{
+  headers:{cookie:"__Host-okx_reviewer_session="+sessionSecret}
+ }));
+ assert.equal(response.status,200);
+ const body=await response.json();
+ assert.deepEqual(body,{
+  status:"OK",mode:"demo",source:"OKX_DEMO_RECONCILIATION",readOnly:true,exchangeOrderWrites:false,
+  equityUsdt:100,positionMode:"long_short_mode",openPositionCount:0,totalExposureUsdt:0,usedMarginUsdt:0,
+  dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,
+  accountSnapshotTimestamp:now-1000,reconciledAt:now
+ });
+ assert.equal(calls.length,3);
+ assert.ok(calls.every(call=>call.method==="GET"));
+});
+
 test("authenticated read-only account health verifies Demo private REST without exposing balances or enabling writes",async()=>{
  const calls=[],now=1800000000000,sessionSecret="s".repeat(43);
  const session={subject:"reviewer-subject",absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000};
