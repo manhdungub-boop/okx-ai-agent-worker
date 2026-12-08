@@ -1,0 +1,128 @@
+function fail(code) { throw new Error(code); }
+const validScope = value => typeof value === "string" && /^okx-live-reviewer-[a-z0-9-]{1,96}$/.test(value) && !value.includes("demo");
+const validHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
+/**
+ * Live-only OAuth/session ledger. It intentionally exposes no trading, order,
+ * cancellation, alarm, or exchange-client methods.
+ */
+export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operationClock = () => Date.now()) {
+  if (typeof DurableObjectBase !== "function" || typeof operationClock !== "function") fail("INVALID_LIVE_REVIEWER_LEDGER_CONFIGURATION");
+  return class OkxLiveReviewerLedgerRpc extends DurableObjectBase {
+    constructor(ctx, env) {
+      super(ctx, env);
+      const scopeId = env?.OKX_LIVE_REVIEWER_SCOPE_ID;
+      if (!validScope(scopeId)) fail("INVALID_LIVE_REVIEWER_SCOPE");
+      this.ctx = ctx;
+      this.allowedSubjects = new Set(typeof env?.GOOGLE_REVIEWER_SUBJECTS === "string"
+        ? env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
+        : []);
+      this.operationClock = operationClock;
+    }
+
+    #transaction(callback, now = this.operationClock()) {
+      const storage = this.ctx?.storage;
+      if (!storage?.sql || typeof storage.sql.exec !== "function" || typeof storage.transactionSync !== "function") {
+        fail("LIVE_REVIEWER_STORAGE_REQUIRED");
+      }
+      storage.sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_transactions (state_hash TEXT PRIMARY KEY,cookie_hash TEXT NOT NULL,nonce TEXT NOT NULL,code_verifier TEXT NOT NULL,redirect_uri TEXT NOT NULL,expires_at INTEGER NOT NULL)");
+      storage.sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_admission (bucket TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,request_count INTEGER NOT NULL)");
+      storage.sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
+      if (Number.isSafeInteger(now) && now > 0) {
+        storage.sql.exec("DELETE FROM okx_live_oauth_transactions WHERE expires_at <= ?", now);
+        storage.sql.exec("DELETE FROM okx_live_reviewer_sessions WHERE absolute_expires_at <= ?", now);
+      }
+      return storage.transactionSync(() => callback(storage.sql));
+    }
+
+    async admitOAuthStart({ now, bucket } = {}) {
+      if (!Number.isSafeInteger(now) || now <= 0 || !validHash(bucket)) fail("INVALID_LIVE_OAUTH_ADMISSION");
+      return this.#transaction(sql => {
+        const windowMs = 10 * 60 * 1000, limit = 5;
+        const row = sql.exec("SELECT window_started_at,request_count FROM okx_live_oauth_admission WHERE bucket = ?", bucket).toArray()[0];
+        if (row && now < row.window_started_at + windowMs) {
+          if (row.request_count >= limit) return { allowed: false, retryAt: row.window_started_at + windowMs };
+          sql.exec("UPDATE okx_live_oauth_admission SET request_count=request_count+1 WHERE bucket = ?", bucket);
+          return { allowed: true, retryAt: row.window_started_at + windowMs };
+        }
+        sql.exec("INSERT INTO okx_live_oauth_admission (bucket,window_started_at,request_count) VALUES (?,?,1) ON CONFLICT(bucket) DO UPDATE SET window_started_at=excluded.window_started_at,request_count=1", bucket, now);
+        return { allowed: true, retryAt: now + windowMs };
+      }, now);
+    }
+
+    async createOAuthTransaction(input = {}) {
+      const { stateHash, cookieHash, nonce, codeVerifier, redirectUri, now, expiresAt } = input;
+      if (!validHash(stateHash) || !validHash(cookieHash) ||
+          typeof nonce !== "string" || !/^[A-Za-z0-9._~-]{16,256}$/.test(nonce) ||
+          typeof codeVerifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier) ||
+          typeof redirectUri !== "string" || redirectUri.length > 2048 ||
+          !Number.isSafeInteger(now) || !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt - now > 10 * 60 * 1000) fail("INVALID_LIVE_OAUTH_TRANSACTION");
+      return this.#transaction(sql => {
+        const existing = sql.exec("SELECT expires_at FROM okx_live_oauth_transactions WHERE state_hash = ?", stateHash).toArray()[0];
+        if (existing && existing.expires_at > now) fail("LIVE_OAUTH_TRANSACTION_EXISTS");
+        sql.exec("DELETE FROM okx_live_oauth_transactions WHERE state_hash = ?", stateHash);
+        sql.exec("INSERT INTO okx_live_oauth_transactions (state_hash,cookie_hash,nonce,code_verifier,redirect_uri,expires_at) VALUES (?,?,?,?,?,?)",
+          stateHash, cookieHash, nonce, codeVerifier, redirectUri, expiresAt);
+        return { created: true };
+      }, now);
+    }
+
+    async consumeOAuthTransaction({ stateHash, cookieHash, now } = {}) {
+      if (!validHash(stateHash) || !validHash(cookieHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_OAUTH_TRANSACTION_LOOKUP");
+      return this.#transaction(sql => {
+        const row = sql.exec("SELECT cookie_hash,nonce,code_verifier,redirect_uri,expires_at FROM okx_live_oauth_transactions WHERE state_hash = ?", stateHash).toArray()[0];
+        if (!row || row.cookie_hash !== cookieHash) return null;
+        sql.exec("DELETE FROM okx_live_oauth_transactions WHERE state_hash = ?", stateHash);
+        if (!Number.isSafeInteger(row.expires_at) || now >= row.expires_at) return null;
+        return { nonce: row.nonce, codeVerifier: row.code_verifier, redirectUri: row.redirect_uri, expiresAt: row.expires_at };
+      }, now);
+    }
+
+    async createReviewerSession({ sessionHash, subject, createdAt, now, absoluteExpiresAt, idleExpiresAt } = {}) {
+      if (!validHash(sessionHash) || typeof subject !== "string" || !subject.trim() || subject.length > 256 ||
+          !this.allowedSubjects.has(subject) || !Number.isSafeInteger(now) || createdAt !== now ||
+          !Number.isSafeInteger(absoluteExpiresAt) || absoluteExpiresAt <= now || absoluteExpiresAt - now > 12 * 60 * 60 * 1000 ||
+          !Number.isSafeInteger(idleExpiresAt) || idleExpiresAt <= now || idleExpiresAt > absoluteExpiresAt) fail("INVALID_LIVE_REVIEWER_SESSION");
+      return this.#transaction(sql => {
+        const existing = sql.exec("SELECT session_hash FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
+        if (existing) fail("LIVE_REVIEWER_SESSION_EXISTS");
+        sql.exec("INSERT INTO okx_live_reviewer_sessions (session_hash,subject,created_at,absolute_expires_at,idle_expires_at,revoked_at) VALUES (?,?,?,?,?,NULL)",
+          sessionHash, subject, createdAt, absoluteExpiresAt, idleExpiresAt);
+        return { created: true };
+      }, now);
+    }
+
+    async resolveReviewerSession({ sessionHash, now } = {}) {
+      if (!validHash(sessionHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_REVIEWER_SESSION_LOOKUP");
+      return this.#transaction(sql => {
+        const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
+        if (!row || row.revoked_at !== null || !this.allowedSubjects.has(row.subject) ||
+            now >= row.idle_expires_at || now >= row.absolute_expires_at) return null;
+        return { subject: row.subject, createdAt: row.created_at, absoluteExpiresAt: row.absolute_expires_at, idleExpiresAt: row.idle_expires_at };
+      }, now);
+    }
+
+    async touchReviewerSession({ sessionHash } = {}) {
+      if (!validHash(sessionHash)) fail("INVALID_LIVE_REVIEWER_SESSION_TOUCH");
+      const now = this.operationClock();
+      if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_LIVE_REVIEWER_CLOCK");
+      return this.#transaction(sql => {
+        const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
+        if (!row || row.revoked_at !== null || !this.allowedSubjects.has(row.subject) || now >= row.idle_expires_at || now >= row.absolute_expires_at) return null;
+        const idleExpiresAt = Math.min(now + 30 * 60 * 1000, row.absolute_expires_at);
+        sql.exec("UPDATE okx_live_reviewer_sessions SET idle_expires_at = ? WHERE session_hash = ?", idleExpiresAt, sessionHash);
+        return { subject: row.subject, createdAt: row.created_at, absoluteExpiresAt: row.absolute_expires_at, idleExpiresAt };
+      }, now);
+    }
+
+    async revokeReviewerSession({ sessionHash, now } = {}) {
+      if (!validHash(sessionHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_REVIEWER_SESSION_REVOCATION");
+      return this.#transaction(sql => {
+        const row = sql.exec("SELECT revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
+        if (!row) return { revoked: false };
+        if (row.revoked_at === null) sql.exec("UPDATE okx_live_reviewer_sessions SET revoked_at = ? WHERE session_hash = ?", now, sessionHash);
+        return { revoked: true };
+      }, now);
+    }
+  };
+}
