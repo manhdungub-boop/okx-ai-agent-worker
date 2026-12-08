@@ -8,7 +8,6 @@
   "workers_dev": true,
   "preview_urls": false,
   "keep_vars": true,
-  "usage_model": "standard",
   "vars": {
     "OKX_DEMO_MODE": "demo",
     "OKX_DEMO_EXECUTION_ENABLED": "false",
@@ -31,6 +30,15 @@
       }
     ]
   },
+  "migrations": [
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "OkxDemoSnapshotLedger",
+        "OkxDemoExecutionLedger"
+      ]
+    }
+  ],
   "exports": {
     "OkxDemoSnapshotLedger": {
       "type": "durable-object",
@@ -39,6 +47,30 @@
     "OkxDemoExecutionLedger": {
       "type": "durable-object",
       "storage": "sqlite"
+    }
+  },
+  "previews": {
+    "vars": {
+      "OKX_DEMO_MODE": "demo",
+      "OKX_DEMO_EXECUTION_ENABLED": "false",
+      "OKX_DEMO_ORDER_WRITES_ENABLED": "false",
+      "OKX_DEMO_EXECUTION_SCOPE_ID": "okx-demo-preview-branch-v1",
+      "OKX_DEMO_OAUTH_SCOPE_ID": "okx-demo-preview-oauth-branch-v1",
+      "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
+      "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
+      "OKX_DEMO_PREVIEW_ORIGIN": ""
+    },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "OKX_DEMO_LEDGER",
+          "class_name": "OkxDemoSnapshotLedger"
+        },
+        {
+          "name": "OKX_DEMO_EXECUTION_LEDGER",
+          "class_name": "OkxDemoExecutionLedger"
+        }
+      ]
     }
   }
 }
