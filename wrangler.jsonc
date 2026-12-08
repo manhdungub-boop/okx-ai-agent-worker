@@ -8,6 +8,13 @@
   "workers_dev": true,
   "preview_urls": false,
   "previews": {
+    "durable_objects": {
+      "bindings": [
+        { "name": "OKX_DEMO_LEDGER", "class_name": "OkxDemoSnapshotLedger" },
+        { "name": "OKX_DEMO_EXECUTION_LEDGER", "class_name": "OkxDemoExecutionLedger" },
+        { "name": "OKX_LIVE_REVIEWER_LEDGER", "class_name": "OkxLiveReviewerLedger" }
+      ]
+    },
     "vars": {
       "OKX_DEMO_MODE": "demo",
       "OKX_DEMO_EXECUTION_ENABLED": "false",
