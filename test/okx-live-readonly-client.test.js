@@ -32,7 +32,7 @@ test("Live client calls only fixed GET account endpoints", async () => {
     assert.equal(result.source, "OKX_LIVE_PRIVATE_READ");
   }
   assert.equal(seen.length, 4);
-  assert.ok(seen.every(item => item.method === "GET" && item.url.startsWith("https://www.okx.com/api/v5/account/")));
+  assert.ok(seen.every(item => item.method === "GET" && item.url.startsWith("https://openapi.okx.com/api/v5/account/")));
   assert.ok(seen.every(item => item.url.endsWith(item.path)));
 });
 
