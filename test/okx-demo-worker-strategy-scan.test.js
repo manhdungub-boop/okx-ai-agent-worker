@@ -6,6 +6,7 @@ const now=1800000000000;
 const ids=["BTC-USDT-SWAP","ETH-USDT-SWAP"];
 function instrument(instId){return {instType:"SWAP",instId,settleCcy:"USDT",ctType:"linear",state:"live",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1",tickSz:"0.1"};}
 function response(data){return new Response(JSON.stringify({code:"0",msg:"",data}),{status:200,headers:{"content-type":"application/json"}});}
+const responseJson=response;
 function mockFetch(calls){
  return async(url,init)=>{
   calls.push({url:String(url),init});
@@ -99,6 +100,27 @@ test("OKX public fetch stops after one 429 and respects Retry-After cooldown",as
  } finally {
   globalThis.fetch=originalFetch;
  }
+});
+
+test("hyphenated OKX public endpoint preserves Retry-After cooldown after earlier requests succeed",async()=>{
+ const request=new Request("https://preview.example.test/api/demo/strategy/scan");
+ let calls=0;
+ const response=await handleOkxDemoStrategyScanRequest(request,async(url)=>{
+  calls++;
+  const u=new URL(url);
+  if(u.pathname.endsWith("/public/instruments"))return responseJson([{instType:"SWAP",instId:u.searchParams.get("instId"),settleCcy:"USDT",ctType:"linear",state:"live",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1",tickSz:"0.1"}]);
+  if(u.pathname.endsWith("/market/ticker"))return responseJson([{instId:u.searchParams.get("instId"),last:"50000",bidPx:"49999",askPx:"50001",ts:String(now-1000)}]);
+  if(u.pathname.endsWith("/public/mark-price"))return new Response(JSON.stringify({code:"50011",data:[]}),{status:429,headers:{"content-type":"application/json","retry-after":"12"}});
+  throw new Error("UNEXPECTED_ENDPOINT");
+ },()=>now+15000);
+ assert.equal(response.status,503);
+ const body=await response.json();
+ assert.match(body.reason,/^OKX_PUBLIC_HTTP_STATUS_429_PUBLIC_MARK_PRICE_RETRY_AFTER_12$/);
+ assert.equal(response.headers.get("retry-after"),"12");
+ const count=calls;
+ const cached=await handleOkxDemoStrategyScanRequest(request,async()=>{calls++;throw new Error("cooldown must suppress retry");},()=>now+16000);
+ assert.equal(cached.status,503);
+ assert.equal(calls,count);
 });
 
 test("OKX HTTP 429 is reported safely and honors server Retry-After cooldown",async()=>{
