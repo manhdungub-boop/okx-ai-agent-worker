@@ -166,6 +166,18 @@ test("Workers account client rejects Live mode, invalid responses and non-JSON p
 });
 
 
+test("Workers account client preserves non-200 status when the response body is HTML or malformed JSON",async()=>{
+ const signer={mode:"demo",readOnly:true,signGet:async()=>({})};
+ for(const [status,body,headers,expected] of [
+  [429,"<html>rate limited</html>",{"content-type":"text/html"},"OKX_DEMO_HTTP_STATUS_429_API_CODE_UNKNOWN"],
+  [503,"{",{"content-type":"application/json"},"OKX_DEMO_HTTP_STATUS_503_API_CODE_UNKNOWN"]
+ ]){
+  const client=createOkxDemoWorkerAccountClient({mode:"demo",readOnly:true,signer,
+   fetchImpl:async()=>new Response(body,{status,headers})});
+  await assert.rejects(()=>client.getBalance(),new RegExp(expected));
+ }
+});
+
 test("Workers account client rejects oversized responses before parsing", async () => {
   const signer = { mode: "demo", readOnly: true, signGet: async () => ({}) };
   const oversized = createOkxDemoWorkerAccountClient({
