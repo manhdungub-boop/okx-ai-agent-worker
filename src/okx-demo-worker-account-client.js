@@ -8,6 +8,7 @@ const ENDPOINTS = Object.freeze({
 });
 const ALLOWED_INSTRUMENTS = new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
 const CLIENT_ID = /^[A-Za-z0-9]{1,32}$/;
+const ALLOWED_REDIRECT_HOSTS = new Set(["openapi.okx.com","www.okx.com","us.okx.com","eea.okx.com","tr.okx.com"]);
 
 function fail(code) { throw new Error(code); }
 
@@ -79,11 +80,24 @@ export function createOkxDemoWorkerAccountClient({
           response = await fetchImpl(API_BASE + path, {
             method: "GET",
             headers,
-            redirect: "error",
+            // Inspect redirects without following them or forwarding private API headers.
+            redirect: "manual",
             signal: controller.signal
           });
         } catch {
-          fail("OKX_DEMO_FETCH_FAILED");
+          fail(controller.signal.aborted ? "OKX_DEMO_REQUEST_TIMEOUT" : "OKX_DEMO_FETCH_FAILED");
+        }
+        if (response && response.status >= 300 && response.status < 400) {
+          const location = response.headers?.get?.("location");
+          if (!location) fail("OKX_DEMO_REDIRECT_LOCATION_MISSING");
+          let target;
+          try { target = new URL(location, API_BASE); }
+          catch { fail("OKX_DEMO_REDIRECT_BLOCKED"); }
+          if (target.protocol !== "https:" || !ALLOWED_REDIRECT_HOSTS.has(target.hostname)) {
+            fail("OKX_DEMO_REDIRECT_BLOCKED");
+          }
+          // Report only the official destination hostname; never expose path or query.
+          fail("OKX_DEMO_REDIRECT_STATUS_" + response.status + "_HOST_" + target.hostname);
         }
         return await readJsonResponse(response);
       })();
