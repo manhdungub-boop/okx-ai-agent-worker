@@ -30,15 +30,6 @@
       }
     ]
   },
-  "migrations": [
-    {
-      "tag": "v2",
-      "new_sqlite_classes": [
-        "OkxDemoSnapshotLedger",
-        "OkxDemoExecutionLedger"
-      ]
-    }
-  ],
   "exports": {
     "OkxDemoSnapshotLedger": {
       "type": "durable-object",
