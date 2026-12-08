@@ -1,4 +1,5 @@
-export const DEFAULT_LIVE_FUTURES_POLICY = Object.freeze({
+// Illustrative test fixture only. Production callers must supply an operator-approved policy.
+export const EXAMPLE_LIVE_FUTURES_POLICY = Object.freeze({
   capitalUsdt: 50,
   maxLossPerTradeUsdt: 0.25,
   dailyLossLimitUsdt: 0.5,
