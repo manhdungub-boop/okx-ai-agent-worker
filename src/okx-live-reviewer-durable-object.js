@@ -17,8 +17,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       if (typeof ctx?.blockConcurrencyWhile !== "function" || !sql || typeof sql.exec !== "function" ||
           typeof ctx.storage.transactionSync !== "function") fail("LIVE_REVIEWER_STORAGE_REQUIRED");
       this.ctx = ctx;
-      this.allowedSubjects = new Set(typeof env?.GOOGLE_REVIEWER_SUBJECTS === "string"
-        ? env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
+      this.allowedSubjects = new Set(typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
+        ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
         : []);
       this.operationClock = operationClock;
       this.ready = ctx.blockConcurrencyWhile(() => {
