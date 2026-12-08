@@ -12,17 +12,14 @@ function rows(start,count){
  return result;
 }
 
-test("loads bounded chronological 5m history across latest and older public pages",async()=>{
+test("loads bounded contiguous 5m history through the recent candles endpoint cursor",async()=>{
  const calls=[];
  const publicClient={
-  async getCandles(instId,bar,limit){calls.push(["latest",instId,bar,limit]);return {
-   code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,
-   data:rows(300,300)
-  };},
-  async getHistoryCandles(instId,bar,limit,after){calls.push(["history",instId,bar,limit,after]);return {
-   code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,
-   data:rows(0,300)
-  };}
+  async getCandles(instId,bar,limit,after){
+   calls.push({instId,bar,limit,after});
+   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,
+    data:after===undefined?rows(300,300):rows(0,300)};
+  }
  };
  const result=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId:"BTC-USDT-SWAP",
   clock:()=>now,pageSize:300,maxPages:2,minCandles:500});
@@ -31,14 +28,27 @@ test("loads bounded chronological 5m history across latest and older public page
  assert.equal(result.data[0][0],String(now-600*300000));
  assert.equal(result.data.at(-1)[0],String(now-300000));
  assert.equal(calls.length,2);
- assert.equal(calls[1][4],String(now-300*300000));
+ assert.equal(calls[0].after,undefined);
+ assert.equal(calls[1].after,String(now-300*300000));
+});
+
+test("fails closed when a cursor page contains records newer than the cursor",async()=>{
+ let call=0;
+ const publicClient={async getCandles(instId,bar,limit,after){
+  call++;
+  return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,
+   data:after===undefined?rows(300,300):rows(300,300)};
+ }};
+ await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",publicClient,
+  instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:300,maxPages:2,minCandles:500}),
+  /HISTORY_CANDLE_CURSOR_NOT_OLDER/);
+ assert.equal(call,2);
 });
 
 test("fails closed when history is untrusted or too short",async()=>{
- const publicClient={
-  async getCandles(instId,bar){return {code:"0",source:"CALLER",authenticated:false,instrumentId:instId,bar,data:[]};},
-  async getHistoryCandles(){throw new Error("must not be called");}
- };
+ const publicClient={async getCandles(instId,bar){return {
+  code:"0",source:"CALLER",authenticated:false,instrumentId:instId,bar,data:[]
+ };}};
  await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",publicClient,
   instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:300,maxPages:2,minCandles:500}),
   /UNTRUSTED_LATEST_CANDLE_PAGE/);
@@ -46,6 +56,6 @@ test("fails closed when history is untrusted or too short",async()=>{
 
 test("enforces hard pagination bounds and allowlisted instruments",async()=>{
  await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",instrumentId:"DOGE-USDT-SWAP",
-  publicClient:{getCandles(){},getHistoryCandles(){}},pageSize:300,maxPages:2,minCandles:500}),
+  publicClient:{getCandles(){}},pageSize:300,maxPages:2,minCandles:500}),
   /INVALID_HISTORY_CANDLE_LOADER/);
 });
