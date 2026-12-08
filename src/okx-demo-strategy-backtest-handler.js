@@ -14,7 +14,7 @@ function json(body,status=200){return new Response(JSON.stringify(body),{status,
 
 /**
  * Reviewer-authenticated, bounded, public-data-only strategy research endpoint.
- * It loads at most two 300-candle pages and never creates a proposal or order.
+ * It loads at most forty paced 300-candle pages and never creates a proposal or order.
  */
 export async function handleOkxDemoStrategyBacktestRequest(request,{
  authenticateRequest,fetchImpl=globalThis.fetch,clock=()=>Date.now(),
@@ -38,7 +38,7 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
   const instrumentId=instrumentValues[0];
   const publicClient=publicClientFactory({fetchImpl,timeoutMs:5000});
   const history=await loadOkxDemoHistoryCandles({
-   mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:2,minCandles:500
+   mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:40,minCandles:500
   });
   const backtest=runOkxDemoStrategyBacktest({
    mode:"demo",instrumentId,payload:history,clock
