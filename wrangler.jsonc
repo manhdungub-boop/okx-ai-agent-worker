@@ -6,7 +6,7 @@
   "compatibility_flags": [],
   "account_id": "859ef7c124fc1dd9bdd0e38d70ee10c9",
   "workers_dev": true,
-  "preview_urls": false,
+  "preview_urls": true,
   "keep_vars": true,
   "vars": {
     "OKX_DEMO_MODE": "demo",
