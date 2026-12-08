@@ -21,11 +21,39 @@ const SAFE_FAILURE_CODES = new Set([
 
 function safeFailureCode(error) {
   const code = typeof error?.message === "string" ? error.message : "";
-  return SAFE_FAILURE_CODES.has(code) ? code : "UNKNOWN";
+  if (SAFE_FAILURE_CODES.has(code)) return code;
+  if (/^OKX_PUBLIC_FETCH_FAILED_[A-Z0-9_]{1,64}$/.test(code)) return code;
+  if (/^OKX_PUBLIC_HTTP_STATUS_[1-5][0-9]{2}_[A-Z0-9_]{1,64}$/.test(code)) return code;
+  return "UNKNOWN";
+}
+
+function createSafePublicFetch(fetchImpl) {
+  return async (input, init) => {
+    let endpoint = "UNKNOWN";
+    try {
+      const url = new URL(typeof input === "string" ? input : input?.url);
+      endpoint = url.pathname.split("/api/v5/")[1]?.replaceAll("/", "_").toUpperCase() || "UNKNOWN";
+    } catch {}
+
+    try {
+      const response = await fetchImpl(input, init);
+      if (!response || response.status !== 200 || response.ok !== true) {
+        const status = Number.isInteger(response?.status) ? response.status : 0;
+        throw new Error("OKX_PUBLIC_HTTP_STATUS_" + status + "_" + endpoint);
+      }
+      return response;
+    } catch (error) {
+      if (typeof error?.message === "string" && error.message.startsWith("OKX_PUBLIC_HTTP_STATUS_")) throw error;
+      if (error?.name === "AbortError" || error?.message === "OKX_PUBLIC_REQUEST_TIMEOUT") {
+        throw new Error("OKX_PUBLIC_REQUEST_TIMEOUT");
+      }
+      throw new Error("OKX_PUBLIC_FETCH_FAILED_" + endpoint);
+    }
+  };
 }
 
 export async function runOkxDemoStrategyScan(fetchImpl=globalThis.fetch,clock=()=>Date.now()) {
-  const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
+  const publicClient=createOkxPublicSwapClient({fetchImpl:createSafePublicFetch(fetchImpl),timeoutMs:5000});
   const scanner=createOkxDemoStrategyScanner({mode:"demo",publicClient,clock,bar:"5m",candleLimit:100});
   return scanner.scanAll();
 }
