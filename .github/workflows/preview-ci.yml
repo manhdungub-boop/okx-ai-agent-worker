@@ -98,6 +98,34 @@ jobs:
               `${path} must be protected for unauthenticated callers; got HTTP ${response.status}`);
           }
 
+          const probes = [
+            '/api/v5/public/instruments?instType=SWAP&instId=BTC-USDT-SWAP',
+            '/api/v5/market/ticker?instId=BTC-USDT-SWAP',
+            '/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP',
+            '/api/v5/public/funding-rate?instId=BTC-USDT-SWAP',
+            '/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=5m&limit=100',
+          ];
+          for (const path of probes) {
+            try {
+              const response = await fetch(`https://www.okx.com${path}`, {
+                method: 'GET',
+                redirect: 'manual',
+                headers: { accept: 'application/json' },
+              });
+              const body = await response.text();
+              let payload;
+              try { payload = JSON.parse(body); } catch {}
+              console.log('OKX_PUBLIC_ENDPOINT_PROBE', JSON.stringify({
+                path,
+                status: response.status,
+                contentType: response.headers.get('content-type'),
+                apiCode: typeof payload?.code === 'string' ? payload.code : null,
+              }));
+            } catch {
+              console.log('OKX_PUBLIC_ENDPOINT_PROBE', JSON.stringify({ path, networkError: true }));
+            }
+          }
+
           const scan = await get('/api/demo/strategy/scan');
           assert.equal(scan.status, 200, `Public OKX strategy scan must return HTTP 200; got ${scan.status}`);
           const scanBody = await scan.json();
