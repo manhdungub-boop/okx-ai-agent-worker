@@ -93,6 +93,6 @@ test("backtest reports a safe failure code instead of hiding every cause",async(
  );
  assert.equal(response.status,503);
  assert.deepEqual(await response.json(),{
-  error:"STRATEGY_BACKTEST_UNAVAILABLE",reason:"UNCLASSIFIED_BACKTEST_FAILURE"
+  error:"STRATEGY_BACKTEST_UNAVAILABLE",reason:"INSUFFICIENT_HISTORY_FOR_BACKTEST"
  });
 });
