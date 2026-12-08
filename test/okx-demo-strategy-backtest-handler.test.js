@@ -86,8 +86,7 @@ test("backtest reports a safe failure code instead of hiding every cause",async(
   new Request("https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP"),
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
    publicClientFactory:()=>({
-    async getCandles(){throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");},
-    async getHistoryCandles(){throw new Error("must not be called");}
+    async getHistoryCandles(){throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");}
    })}
  );
  assert.equal(response.status,503);
