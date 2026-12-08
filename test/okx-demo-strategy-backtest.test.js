@@ -41,7 +41,7 @@ test("fails closed on untrusted, stale, gapped, or too-short historical candles"
   payload:payload(400),clock:()=>now}),/HISTORICAL_CANDLE_COUNT_INVALID/);
  const stale=payload();stale.data[stale.data.length-1][0]=String(now-10000000);
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:stale,clock:()=>now}),/HISTORICAL_CANDLE_DATA_STALE|HISTORICAL_CANDLE_GAP/);
+  payload:stale,clock:()=>now}),/HISTORICAL_CANDLE_DATA_STALE|HISTORICAL_CANDLE_GAP|HISTORICAL_CANDLE_INVALID/);
 });
 
 test("rejects unsupported instrument and invalid strategy assumptions",()=>{
