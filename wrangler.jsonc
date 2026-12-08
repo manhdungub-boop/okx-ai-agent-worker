@@ -7,8 +7,8 @@
   "account_id": "859ef7c124fc1dd9bdd0e38d70ee10c9",
   "workers_dev": true,
   "preview_urls": false,
+  "previews": {},
   "keep_vars": true,
-  "usage_model": "standard",
   "vars": {
     "OKX_DEMO_MODE": "demo",
     "OKX_DEMO_EXECUTION_ENABLED": "false",
