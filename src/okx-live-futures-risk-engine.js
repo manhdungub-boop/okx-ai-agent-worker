@@ -43,7 +43,7 @@ const validPolicy = p =>
  * It fails closed unless the caller supplies a fresh, reconciled Live snapshot
  * and explicit realized-loss/drawdown metrics from a trusted Live ledger.
  */
-export function evaluateLiveFuturesProposal(p, s = {}, policy = DEFAULT_LIVE_FUTURES_POLICY, now = Date.now()) {
+export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now()) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return deny("INVALID_PROPOSAL");
   if (!validPolicy(policy)) return deny("INVALID_POLICY");
   if (!s || s.mode !== "live" || s.readOnly !== true ||
