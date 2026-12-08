@@ -58,11 +58,11 @@ test("read-only strategy scan HTTP handler exposes only GET and returns no-store
  ),null);
 });
 
-test("read-only strategy scan HTTP handler hides upstream errors",async()=>{
+test("read-only strategy scan HTTP handler hides upstream details and exposes only an allowlisted reason",async()=>{
  const response=await handleOkxDemoStrategyScanRequest(
   new Request("https://preview.example.test/api/demo/strategy/scan"),
   async()=>{throw new Error("upstream detail must not escape");},()=>now
  );
  assert.equal(response.status,503);
- assert.deepEqual(await response.json(),{error:"STRATEGY_SCAN_UNAVAILABLE"});
+ assert.deepEqual(await response.json(),{error:"STRATEGY_SCAN_UNAVAILABLE",reason:"UNKNOWN"});
 });
