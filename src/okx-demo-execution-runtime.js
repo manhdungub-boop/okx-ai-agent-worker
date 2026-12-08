@@ -46,23 +46,31 @@ export async function createOkxDemoExecutionRuntime({
  if(!env||env.OKX_DEMO_MODE!=="demo")fail("DEMO_MODE_REQUIRED");
  const executionEnabled=env.OKX_DEMO_EXECUTION_ENABLED==="true";
  const orderWritesEnabled=executionEnabled&&env.OKX_DEMO_ORDER_WRITES_ENABLED==="true";
- if(!text(env.GOOGLE_REVIEWER_SUBJECTS))fail("GOOGLE_REVIEWER_CONFIGURATION_REQUIRED");
- if(!text(env.GOOGLE_OAUTH_CLIENT_ID)||!text(env.GOOGLE_OAUTH_CLIENT_SECRET))fail("GOOGLE_OAUTH_CONFIGURATION_REQUIRED");
  if(typeof fetchImpl!=="function"||!cryptoProvider?.subtle||typeof clock!=="function")fail("PREVIEW_RUNTIME_PLATFORM_REQUIRED");
- const allowedSubjects=env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value=>value.trim());
- if(!allowedSubjects.length||allowedSubjects.some(value=>!value)||new Set(allowedSubjects).size!==allowedSubjects.length)fail("GOOGLE_REVIEWER_CONFIGURATION_INVALID");
+ const allowedSubjects=text(env.GOOGLE_REVIEWER_SUBJECTS)
+  ?env.GOOGLE_REVIEWER_SUBJECTS.split(",").map(value=>value.trim()):[];
+ const validSubjects=allowedSubjects.length>0&&allowedSubjects.every(value=>/^[A-Za-z0-9_-]{1,256}$/.test(value))&&new Set(allowedSubjects).size===allowedSubjects.length;
+ const validClientId=typeof env.GOOGLE_OAUTH_CLIENT_ID==="string"&&env.GOOGLE_OAUTH_CLIENT_ID.trim()===env.GOOGLE_OAUTH_CLIENT_ID&&env.GOOGLE_OAUTH_CLIENT_ID.length>=10&&env.GOOGLE_OAUTH_CLIENT_ID.length<=512;
+ const validClientSecret=typeof env.GOOGLE_OAUTH_CLIENT_SECRET==="string"&&env.GOOGLE_OAUTH_CLIENT_SECRET.length>0&&env.GOOGLE_OAUTH_CLIENT_SECRET.length<=1024;
+ const oauthConfigured=validSubjects&&validClientId&&validClientSecret;
  const ledgerScopeId=executionEnabled?env.OKX_DEMO_EXECUTION_SCOPE_ID:env.OKX_DEMO_OAUTH_SCOPE_ID;
  if(!text(ledgerScopeId))fail(executionEnabled?"PREVIEW_EXECUTION_CONFIGURATION_REQUIRED":"PREVIEW_OAUTH_SCOPE_REQUIRED");
  const ledger=getOkxDemoExecutionLedgerStub(env,ledgerScopeId);
- const authenticateGoogle=createGoogleReviewerAuthenticator({
+ // Session inspection and protected-route denial must remain available in a
+ // Preview that intentionally has no OAuth secrets. OAuth start/callback stay
+ // closed until the complete client and reviewer allowlist are configured.
+ const authenticateGoogle=oauthConfigured?createGoogleReviewerAuthenticator({
   clientId:env.GOOGLE_OAUTH_CLIENT_ID,allowedSubjects,fetchImpl,cryptoProvider,clock
- });
+ }):async()=>null;
+ const oauthEnv=oauthConfigured?env:{
+  ...env,GOOGLE_OAUTH_CLIENT_ID:"",GOOGLE_OAUTH_CLIENT_SECRET:""
+ };
  const authenticateRequest=accessIdentity?createCloudflareAccessReviewerAuthenticator({
   executionLedger:ledger,identity:accessIdentity,expectedEmail:env.OKX_DEMO_ACCESS_REVIEWER_EMAIL,
   cryptoProvider,clock,subject:env.OKX_DEMO_ACCESS_REVIEWER_SUBJECT||"cloudflare-access-owner"
  }):createGoogleReviewerSessionAuthenticator({executionLedger:ledger,cryptoProvider,clock});
  const oauthHandler=createGoogleReviewerOAuthHandler({
-  env,executionLedger:ledger,authenticateGoogle,fetchImpl,cryptoProvider,clock
+  env:oauthEnv,executionLedger:ledger,authenticateGoogle,fetchImpl,cryptoProvider,clock
  });
  const sessionStatus=async request=>{
   const reviewer=await authenticateRequest(request);
