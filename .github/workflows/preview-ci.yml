@@ -19,6 +19,7 @@ on:
       - "package.json"
       - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,3 +45,60 @@ jobs:
         run: npm test
       - name: Validate Wrangler Preview configuration (dry run only)
         run: npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc
+
+  runtime-smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Smoke test isolated Preview runtime (GET only)
+        env:
+          PREVIEW_BASE_URL: https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+
+          const base = process.env.PREVIEW_BASE_URL.replace(/\/$/, '');
+          const get = (path) => fetch(new URL(path, base), {
+            method: 'GET',
+            redirect: 'manual',
+            headers: { 'cache-control': 'no-cache' },
+          });
+
+          const root = await get('/');
+          assert.equal(root.status, 200, 'Preview landing page must return HTTP 200');
+
+          const session = await get('/auth/session');
+          assert.equal(session.status, 200, 'Unauthenticated session endpoint must be reachable');
+          const sessionBody = await session.json();
+          assert.equal(sessionBody.authenticated, false, 'Smoke test must not inherit a reviewer session');
+
+          const oauth = await get('/auth/google/start');
+          assert.ok([302, 303].includes(oauth.status), `Google OAuth start must redirect, got ${oauth.status}`);
+          const location = oauth.headers.get('location');
+          assert.ok(location, 'Google OAuth start must include a Location header');
+          const authUrl = new URL(location);
+          assert.equal(authUrl.hostname, 'accounts.google.com', 'OAuth must redirect to Google');
+          const callback = authUrl.searchParams.get('redirect_uri');
+          assert.equal(callback, `${base}/auth/google/callback`, 'OAuth callback must use the stable Preview origin');
+
+          const google = await fetch(location, { method: 'GET', redirect: 'manual' });
+          const googleBody = await google.text();
+          assert.ok(google.status < 400, `Google authorization endpoint returned HTTP ${google.status}`);
+          assert.doesNotMatch(googleBody, /redirect_uri_mismatch|invalid_client|invalid_request/i,
+            'Google must accept the configured OAuth client and callback URI');
+
+          for (const path of ['/api/demo/account/health', '/api/demo/strategy/backtest']) {
+            const response = await get(path);
+            assert.ok([401, 403].includes(response.status),
+              `${path} must be protected for unauthenticated callers; got HTTP ${response.status}`);
+          }
+
+          console.log('Preview runtime smoke passed: landing page, session guard, Google OAuth redirect, and protected read-only APIs.');
+          console.log(`OAuth callback verified: ${new URL(callback).host}${new URL(callback).pathname}`);
+          console.log('No login was completed and no OKX order endpoint was called.');
+          NODE
