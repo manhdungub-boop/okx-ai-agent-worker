@@ -23,7 +23,7 @@ function publicClient(){
   },
   async getHistoryCandles(instrumentId,bar,limit,after){
    assert.equal(instrumentId,"BTC-USDT-SWAP");assert.equal(bar,"5m");assert.equal(limit,300);
-   assert.match(after,/^\d{13}$/);
+   assert.match(after,/^\\d{13}$/);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data:candleRows(0,300)};
   }
  };
@@ -56,7 +56,7 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
  assert.equal(body.candleCount,600);
- assert.equal(body.historyPages,3); // latest page, older page, then a no-progress terminator page
+ assert.equal(body.historyPages,3);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
  assert.equal(body.inSample.trades,undefined);
@@ -79,4 +79,24 @@ test("strategy backtest rejects unapproved instruments and extra query parameter
   assert.deepEqual(await response.json(),{error:"INVALID_STRATEGY_INSTRUMENT"});
  }
  assert.equal(dataCalls,0);
+});
+
+test("backtest failures expose only allowlisted diagnostic codes",async()=>{
+ const response=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+   publicClientFactory:()=>({getCandles:async()=>{throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");}})}
+ );
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{
+  error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"INSUFFICIENT_HISTORY_FOR_BACKTEST"
+ });
+ const hidden=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+   publicClientFactory:()=>({getCandles:async()=>{throw new Error("secret-api-key-must-not-leak");}})}
+ );
+ assert.deepEqual(await hidden.json(),{
+  error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"BACKTEST_PROCESSING_FAILED"
+ });
 });
