@@ -1,4 +1,4 @@
-const API_BASE = "https://www.okx.com";
+const API_BASE = "https://openapi.okx.com";
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const ALLOWED_INSTRUMENTS = new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
 
