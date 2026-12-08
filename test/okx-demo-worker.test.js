@@ -119,11 +119,20 @@ test("scheduled tasks run the read-only execution monitor only when both Preview
  assert.equal(result.executionMonitor.exchangeOrderWrites,false);
 });
 
-test("Worker serves a noindex Preview landing page and exposes only the reviewer login link",async()=>{
+test("Worker landing page checks the Google session and reveals reviewer tools only after authentication",async()=>{
  const response=await worker.fetch(new Request("https://preview.invalid/"));
  assert.equal(response.status,200);
  assert.match(response.headers.get("content-type"),/text\/html/);
- assert.match(await response.text(),/OKX AI Agent - Preview/);
+ const html=await response.text();
+ assert.match(html,/OKX AI Agent - Preview/);
+ assert.match(html,/fetch\("\/auth\/session"/);
+ assert.match(html,/session\.authenticated === true/);
+ assert.match(html,/Đã đăng nhập Google thành công/);
+ assert.match(html,/api\/demo\/account\/health/);
+ assert.match(html,/api\/demo\/strategy\/backtest/);
+ assert.match(response.headers.get("content-security-policy"),/script-src 'nonce-[a-f0-9]{32}'/);
+ assert.match(response.headers.get("content-security-policy"),/connect-src 'self'/);
+ assert.equal(response.headers.get("cache-control"),"no-store, max-age=0");
 });
 
 test("Worker keeps execution HTTP closed without the explicit Preview flag",async()=>{
