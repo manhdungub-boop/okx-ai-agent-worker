@@ -23,9 +23,9 @@ async function readJsonResponse(response) {
         const bytes = new Uint8Array(await response.arrayBuffer());
         const contentType = response.headers?.get?.("content-type") ?? "";
         if (bytes.byteLength <= MAX_RESPONSE_BYTES &&
-            /^application\\/(?:[a-z0-9.+-]+\\+)?json(?:\\s*;|$)/i.test(contentType)) {
+            /^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
           const body = JSON.parse(new TextDecoder().decode(bytes));
-          if (typeof body?.code === "string" && /^\\d{5}$/.test(body.code)) code = body.code;
+          if (typeof body?.code === "string" && /^\d{5}$/.test(body.code)) code = body.code;
         }
       } catch {
         // Non-200 bodies are optional diagnostics; preserve the HTTP status safely.
@@ -42,7 +42,7 @@ async function readJsonResponse(response) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_DEMO_RESPONSE_TOO_LARGE");
   const contentType = response.headers?.get?.("content-type") ?? "";
-  if (!/^application\\/(?:[a-z0-9.+-]+\\+)?json(?:\\s*;|$)/i.test(contentType)) {
+  if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
     fail("OKX_DEMO_CONTENT_TYPE_INVALID");
   }
   let body;
@@ -52,7 +52,7 @@ async function readJsonResponse(response) {
     fail("OKX_DEMO_JSON_INVALID");
   }
   if (body?.code !== "0" || !Array.isArray(body.data)) {
-    const code = typeof body?.code === "string" && /^\\d{5}$/.test(body.code) ? body.code : "UNKNOWN";
+    const code = typeof body?.code === "string" && /^\d{5}$/.test(body.code) ? body.code : "UNKNOWN";
     fail("OKX_DEMO_API_CODE_" + code);
   }
   return body.data;
