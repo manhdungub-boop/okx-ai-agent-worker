@@ -77,8 +77,16 @@ const wrappedWorker = {
     if (url.pathname.startsWith("/auth/google/live/")) {
       const response = await handleLiveOAuth(request, env);
       if (response) return response;
+      return new Response(JSON.stringify({ error: "NOT_FOUND" }), {
+        status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+      });
     }
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
+    if (url.pathname.startsWith("/api/live/")) {
+      return new Response(JSON.stringify({ error: "LIVE_ROUTE_NOT_ENABLED" }), {
+        status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+      });
+    }
     return worker.fetch(request, env, ctx);
   },
   async scheduled(event, env, ctx) {
