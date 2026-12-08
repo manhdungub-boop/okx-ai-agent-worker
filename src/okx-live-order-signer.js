@@ -1,6 +1,6 @@
 const ORDER_PATH = "/api/v5/trade/order";
 const ID = /^[A-Za-z0-9]{1,32}$/;
-const DECIMAL = /^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/;
+const DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const INSTRUMENTS = new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
 const ROOT_KEYS = new Set(["instId","tdMode","clOrdId","side","ordType","px","sz","attachAlgoOrds","posSide"]);
 function fail(code) { throw new Error(code); }
