@@ -32,7 +32,7 @@ async function handleLiveOAuth(request, env) {
     const handler = createGoogleReviewerOAuthHandler({
       env, executionLedger: ledger, authenticateGoogle, fetchImpl: globalThis.fetch,
       cryptoProvider: globalThis.crypto, clock: () => Date.now(),
-      routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+      routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN", logoutPath: "/auth/google/live/logout",
       diagnosticsEnabled: false,
       cookieNames: {
         transaction: "__Host-okx_live_oauth_tx",
