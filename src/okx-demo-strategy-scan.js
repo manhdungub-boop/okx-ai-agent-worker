@@ -36,7 +36,7 @@ function safeFailureCode(error) {
   return "UNKNOWN";
 }
 
-function createSafePublicFetch(fetchImpl) {
+function createSafePublicFetch(fetchImpl, sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   const throttle = fetchImpl === globalThis.fetch;
   return async (input, init) => {
     let endpoint = "UNKNOWN";
@@ -48,14 +48,20 @@ function createSafePublicFetch(fetchImpl) {
     const performFetch = async () => {
       try {
         // Manual mode preserves the no-follow policy while allowing a sanitized redirect diagnosis.
-        let response = await fetchImpl(input, {...init, redirect:"manual"});
-        if (response?.status === 429) {
-          const retryAfter = Number(response.headers?.get?.("retry-after"));
-          const delayMs = Number.isFinite(retryAfter) && retryAfter >= 0
-            ? Math.min(10000, retryAfter * 1000)
-            : 5000;
-          await new Promise(resolve => setTimeout(resolve, delayMs));
+        let response;
+        for (let attempt = 0; attempt <= 2; attempt++) {
           response = await fetchImpl(input, {...init, redirect:"manual"});
+          if (response?.status !== 429 || attempt === 2) break;
+          const rawRetryAfter = response.headers?.get?.("retry-after");
+          const retryAfter = rawRetryAfter === null || rawRetryAfter === undefined
+            ? Number.NaN : Number(rawRetryAfter);
+          const serverDelayMs = Number.isFinite(retryAfter) && retryAfter >= 0
+            ? Math.min(5000, retryAfter * 1000) : Number.NaN;
+          const fallbackDelayMs = 1000 * (2 ** attempt);
+          // A zero/missing Retry-After must not cause an immediate retry loop.
+          const delayMs = Number.isFinite(serverDelayMs)
+            ? Math.max(1000, serverDelayMs) : fallbackDelayMs;
+          await sleepImpl(Math.min(5000, delayMs));
         }
         if (response && response.status >= 300 && response.status < 400) {
           let host = "UNKNOWN";
@@ -100,8 +106,8 @@ function createSafePublicFetch(fetchImpl) {
   };
 }
 
-export async function runOkxDemoStrategyScan(fetchImpl=globalThis.fetch,clock=()=>Date.now()) {
-  const publicClient=createOkxPublicSwapClient({fetchImpl:createSafePublicFetch(fetchImpl),timeoutMs:5000});
+export async function runOkxDemoStrategyScan(fetchImpl=globalThis.fetch,clock=()=>Date.now(),sleepImpl) {
+  const publicClient=createOkxPublicSwapClient({fetchImpl:createSafePublicFetch(fetchImpl,sleepImpl),timeoutMs:5000});
   const scanner=createOkxDemoStrategyScanner({mode:"demo",publicClient,clock,bar:"5m",candleLimit:100});
   return scanner.scanAll();
 }
@@ -146,7 +152,7 @@ export async function handleOkxDemoStrategyScanRequest(request,fetchImpl=globalT
         .finally(()=>{scanInFlight=null;});
     }
     const result=await scanInFlight;
-    return jsonResponse(result,200);
+    return jsonResponse(result:200,200);
   } catch (error) {
     const reason=safeFailureCode(error);
     console.error("OKX_DEMO_STRATEGY_SCAN_FAILED",reason);
