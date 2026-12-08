@@ -83,12 +83,31 @@ test("read-only strategy scan handler hides upstream details and caches transien
  assert.equal(calls,callCount);
 });
 
+test("OKX public fetch retries a 429 once after the server Retry-After delay",async()=>{
+ const successfulCalls=[];
+ const successfulFetch=mockFetch(successfulCalls);
+ let calls=0;
+ const fetchWithOneRateLimit=async(...args)=>{
+  calls++;
+  if(calls===1) return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
+   status:429,headers:{"content-type":"application/json","retry-after":"0"}
+  });
+  return successfulFetch(...args);
+ };
+ const result=await runOkxDemoStrategyScan(fetchWithOneRateLimit,()=>now);
+ assert.equal(result.readOnly,true);
+ assert.equal(result.ordersSubmitted,false);
+ assert.equal(result.executionEnabled,false);
+ assert.ok(calls>successfulCalls.length);
+ assert.ok(successfulCalls.length>0);
+});
+
 test("OKX HTTP 429 is reported safely and cooled down for five seconds",async()=>{
  let calls=0;
  const request=new Request("https://preview.example.test/api/demo/strategy/scan");
  const response=await handleOkxDemoStrategyScanRequest(
   request,async()=>{calls++;return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
-   status:429,headers:{"content-type":"application/json"}
+   status:429,headers:{"content-type":"application/json","retry-after":"0"}
   });},()=>now+9000
  );
  assert.equal(response.status,503);

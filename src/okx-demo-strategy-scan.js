@@ -48,7 +48,15 @@ function createSafePublicFetch(fetchImpl) {
     const performFetch = async () => {
       try {
         // Manual mode preserves the no-follow policy while allowing a sanitized redirect diagnosis.
-        const response = await fetchImpl(input, {...init, redirect:"manual"});
+        let response = await fetchImpl(input, {...init, redirect:"manual"});
+        if (response?.status === 429) {
+          const retryAfter = Number(response.headers?.get?.("retry-after"));
+          const delayMs = Number.isFinite(retryAfter) && retryAfter >= 0
+            ? Math.min(10000, retryAfter * 1000)
+            : 5000;
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+          response = await fetchImpl(input, {...init, redirect:"manual"});
+        }
         if (response && response.status >= 300 && response.status < 400) {
           let host = "UNKNOWN";
           try {
