@@ -19,9 +19,14 @@ function publicClient(expectedInstrument="BTC-USDT-SWAP"){
  return {
   async getCandles(instrumentId,bar,limit,after){
    assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,300);
-   if(after!==undefined)assert.match(after,/^[0-9]{13}$/);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
-    data:after===undefined?candleRows(300,300):candleRows(0,300)};
+    data:candleRows(300,300)};
+  },
+  async getHistoryCandles(instrumentId,bar,limit,after){
+   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,300);
+   assert.match(after,/^[0-9]{13}$/);
+   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
+    data:candleRows(0,300)};
   }
  };
 }
