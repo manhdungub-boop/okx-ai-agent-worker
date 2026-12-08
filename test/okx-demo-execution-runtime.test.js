@@ -113,6 +113,9 @@ test("read-only risk diagnostics run with order writes disabled and make no inst
  const calls=[];
  const ledger={
   async resolveReviewerSession(){return session;},async touchReviewerSession(){return session;},
+  async createOAuthTransaction(){return {created:true};},async consumeOAuthTransaction(){return null;},
+  async createReviewerSession(){return {created:true};},async revokeReviewerSession(){return {revoked:true};},
+  async admitOAuthStart(){return {allowed:true,retryAt:now+60000};},
   async getInitialEquityBaseline(){return {equityUsdt:100};},
   async getRiskMetrics(input){
    assert.equal(input.initialEquityUsdt,100);
