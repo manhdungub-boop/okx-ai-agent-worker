@@ -179,7 +179,7 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
   assert.equal(init.redirect,"error");
   assert.equal("authorization" in init.headers,false);
   assert.equal("OK-ACCESS-KEY" in init.headers,false);
-  assert.match(parsed.pathname,/\\/api\\/v5\\/market\\/candles$/);
+  assert.equal(parsed.pathname,"/api/v5/market/candles");
   const after=parsed.searchParams.get("after");
   const data=after===null?candleRows(300,300):candleRows(0,300);
   if(after!==null)assert.equal(after,String(now-300*300000));
