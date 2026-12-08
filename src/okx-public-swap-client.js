@@ -115,19 +115,21 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  async function getCandles(instId, bar = "5m", limit = 100) {
+  async function getCandles(instId, bar = "5m", limit = 100, after) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     const bars = new Set(["1m","3m","5m","15m","30m","1H","2H","4H","1D"]);
-    if (!bars.has(bar) || !Number.isSafeInteger(limit) || limit < 30 || limit > 300) {
+    if (!bars.has(bar) || !Number.isSafeInteger(limit) || limit < 30 || limit > 300 ||
+        (after !== undefined && (typeof after !== "string" || !/^\\d{13}$/.test(after)))) {
       fail("INVALID_CANDLE_QUERY");
     }
+    const params = new URLSearchParams({instId,bar,limit:String(limit)});
+    if (after !== undefined) params.set("after",after);
     const rows = await requestJson(fetchImpl,
-      "/api/v5/market/candles?instId=" + encodeURIComponent(instId) +
-      "&bar=" + encodeURIComponent(bar) + "&limit=" + String(limit), timeoutMs);
+      "/api/v5/market/candles?" + params.toString(), timeoutMs);
     if (rows.length < 30 || rows.length > limit) fail("OKX_CANDLE_COUNT_INVALID");
     for (const row of rows) {
       if (!Array.isArray(row) || row.length < 9 || typeof row[0] !== "string" ||
-          !/^\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
+          !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
         fail("OKX_CANDLE_ROW_INVALID");
       }
       const [open,high,low,close,volume]=row.slice(1,6).map(Number);
@@ -135,6 +137,9 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
           open<=0 || high<=0 || low<=0 || close<=0 || volume<0 ||
           high<Math.max(open,close,low) || low>Math.min(open,close,high)) {
         fail("OKX_CANDLE_VALUES_INVALID");
+      }
+      if (after !== undefined && Number(row[0]) >= Number(after)) {
+        fail("OKX_CANDLE_CURSOR_NOT_OLDER");
       }
     }
     return Object.freeze({
