@@ -25,13 +25,31 @@ test("loads bounded chronological 5m history across latest and older public page
   };}
  };
  const result=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId:"BTC-USDT-SWAP",
-  clock:()=>now,pageSize:300,maxPages:2,minCandles:500});
+  clock:()=>now,pageSize:300,maxPages:2,minCandles:500,minRequestIntervalMs:0});
  assert.equal(result.data.length,600);
  assert.equal(result.pagesFetched,2);
  assert.equal(result.data[0][0],String(now-600*300000));
  assert.equal(result.data.at(-1)[0],String(now-300000));
  assert.equal(calls.length,2);
  assert.equal(calls[1][4],String(now-300*300000));
+});
+
+test("serializes concurrent historical page requests with a minimum interval",async()=>{
+ const starts=[];
+ const publicClient={
+  async getCandles(instId,bar,limit){starts.push(Date.now());return {
+   code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,data:rows(300,300)
+  };},
+  async getHistoryCandles(instId,bar,limit,after){starts.push(Date.now());return {
+   code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar,data:rows(0,300)
+  };}
+ };
+ const load=()=>loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId:"BTC-USDT-SWAP",
+  clock:()=>now,pageSize:300,maxPages:2,minCandles:500,minRequestIntervalMs:30});
+ await Promise.all([load(),load()]);
+ assert.equal(starts.length,4);
+ for(let i=1;i<starts.length;i++)assert.ok(starts[i]-starts[i-1]>=20,
+  "requests from concurrent backtests must not burst together");
 });
 
 test("fails closed when history is untrusted or too short",async()=>{
