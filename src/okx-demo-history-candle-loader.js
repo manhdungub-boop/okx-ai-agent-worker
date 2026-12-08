@@ -1,5 +1,19 @@
 const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
 function fail(code){throw new Error(code);}
+let requestQueue=Promise.resolve();
+let lastRequestStartedAt=0;
+async function pacedRequest(operation,minIntervalMs){
+ let release;
+ const previous=requestQueue;
+ requestQueue=new Promise(resolve=>{release=resolve;});
+ await previous;
+ try{
+  const wait=Math.max(0,lastRequestStartedAt+minIntervalMs-Date.now());
+  if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+  lastRequestStartedAt=Date.now();
+  return await operation();
+ }finally{release();}
+}
 function trusted(page,instId){
  return page?.code==="0"&&page.source==="OKX_PUBLIC_REST"&&page.authenticated===false&&
   page.instrumentId===instId&&page.bar==="5m"&&Array.isArray(page.data);
@@ -7,16 +21,17 @@ function trusted(page,instId){
 
 /** Bounded, read-only pagination for 5m backtest candles. */
 export async function loadOkxDemoHistoryCandles({
- mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=300,maxPages=30,minCandles=500
+ mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=300,maxPages=30,minCandles=500,minRequestIntervalMs=150
 }={}){
  if(mode!=="demo")fail("DEMO_MODE_REQUIRED");
  if(!ALLOWED.has(instrumentId)||!publicClient||
   !["getCandles","getHistoryCandles"].every(k=>typeof publicClient[k]==="function")||
   typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>300||
   !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>40||
-  !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages)
+  !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages||
+  !Number.isSafeInteger(minRequestIntervalMs)||minRequestIntervalMs<0||minRequestIntervalMs>2000)
   fail("INVALID_HISTORY_CANDLE_LOADER");
- const first=await publicClient.getCandles(instrumentId,"5m",pageSize);
+ const first=await pacedRequest(()=>publicClient.getCandles(instrumentId,"5m",pageSize),minRequestIntervalMs);
  if(!trusted(first,instrumentId))fail("UNTRUSTED_LATEST_CANDLE_PAGE");
  const merged=new Map();
  function add(page){
@@ -32,7 +47,7 @@ export async function loadOkxDemoHistoryCandles({
  add(first);
  let oldest=[...merged.keys()].sort()[0],pages=1;
  while(pages<maxPages&&merged.size<pageSize*maxPages){
-  const page=await publicClient.getHistoryCandles(instrumentId,"5m",pageSize,oldest);
+  const page=await pacedRequest(()=>publicClient.getHistoryCandles(instrumentId,"5m",pageSize,oldest),minRequestIntervalMs);
   pages++;
   if(!trusted(page,instrumentId))fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
   const added=add(page);
