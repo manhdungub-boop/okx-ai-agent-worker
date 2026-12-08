@@ -21,7 +21,7 @@ function allowedGetPath(value) {
       /^[A-Za-z0-9]{1,32}$/.test(value.slice(algoPrefix.length))) ||
     (value.startsWith(leveragePrefix) &&
       /^(?:BTC-USDT-SWAP|ETH-USDT-SWAP)&mgnMode=isolated$/.test(value.slice(leveragePrefix.length))) ||
-    allowedHistoryPath(value,"/api/v5/trade/fills-history", {instType:"SWAP"}) &&
+    allowedHistoryPath(value,"/api/v5/trade/fills-history", {instType:"SWAP"}, true) &&
       (new URLSearchParams(value.slice(value.indexOf("?")+1)).get("instId")==="BTC-USDT-SWAP" ||
        new URLSearchParams(value.slice(value.indexOf("?")+1)).get("instId")==="ETH-USDT-SWAP") ||
     allowedHistoryPath(value,"/api/v5/account/bills-archive", {instType:"SWAP",ccy:"USDT",mgnMode:"isolated",ctType:"linear",type:"8"}) &&
@@ -29,7 +29,7 @@ function allowedGetPath(value) {
        new URLSearchParams(value.slice(value.indexOf("?")+1)).get("instId")==="ETH-USDT-SWAP");
 }
 function validSecret(value) { return typeof value === "string" && value.trim().length > 0; }
-function allowedHistoryPath(value,path,fixedKeys){
+function allowedHistoryPath(value,path,fixedKeys,allowOrdId=false){
   if(typeof value!=="string")return false;
   const q=value.indexOf("?");
   if(q<0||value.slice(0,q)!==path)return false;
@@ -37,13 +37,15 @@ function allowedHistoryPath(value,path,fixedKeys){
   if(!query||params.toString()!==query)return false;
   const entries=[...params.entries()],seen=new Set();
   for(const [key] of entries){if(seen.has(key))return false;seen.add(key);}
-  const allowed=new Set([...Object.keys(fixedKeys),"instId","limit","after"]);
+  const allowed=new Set([...Object.keys(fixedKeys),"instId","limit","after",...(allowOrdId?["ordId"]:[])]);
   if(entries.some(([key])=>!allowed.has(key)))return false;
   for(const [key,expected] of Object.entries(fixedKeys))if(params.get(key)!==expected)return false;
   const limit=params.get("limit");
   if(!limit||!/^(?:[1-9]|[1-9][0-9]|100)$/.test(limit))return false;
   const after=params.get("after");
-  return after===null||/^\d{1,24}$/.test(after);
+  if(after!==null&&!/^\d{1,24}$/.test(after))return false;
+  const ordId=params.get("ordId");
+  return ordId===null||allowOrdId&&/^\d{1,24}$/.test(ordId);
 }
 
 function toBase64(bytes) {
