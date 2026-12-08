@@ -43,7 +43,7 @@ test("public strategy scan works while Demo execution remains disabled and sends
 test("read-only strategy scan HTTP handler exposes only GET, returns no-store JSON, and caches successful results",async()=>{
  const calls=[];
  const request=new Request("https://preview.example.test/api/demo/strategy/scan");
- const response=await handleOxDemoStrategyScanRequest(request,mockFetch(calls),()=>now);
+ const response=await handleOkxDemoStrategyScanRequest(request,mockFetch(calls),()=>now);
  assert.equal(response.status,200);
  assert.equal(response.headers.get("cache-control"),"no-store, max-age=0");
  const body=await response.json();
@@ -51,91 +51,102 @@ test("read-only strategy scan HTTP handler exposes only GET, returns no-store JS
  assert.equal(body.executionEnabled,false);
  assert.equal(body.results.length,2);
  const callCount=calls.length;
- const cached=await handleOxDemoStrategyScanRequest(
+ const cached=await handleOkxDemoStrategyScanRequest(
   request,async()=>{throw new Error("cached scan must not call upstream");},()=>now+1000
  );
  assert.equal(cached.status,200);
  assert.equal(calls.length,callCount);
- assert.equal(await handleOxDemoStrategyScanRequest(
+ assert.equal(await handleOkxDemoStrategyScanRequest(
   new Request("https://preview.example.test/api/demo/strategy/scan",{method:"POST"}),mockFetch([]),()=>now
  ),null);
- assert.equal(await handleSž[[ÔÝ˜]YÞTØØ[”™\]Y\Ý
-ˆ™]È™\]Y\Ý
-šÎ‹ËÜ™]šY]Ë™^[\K\ÝØ\KÙ[[ËÛÝ\ˆŠK[ØÚÑ™]Ú
-×JK
+ assert.equal(await handleOkxDemoStrategyScanRequest(
+  new Request("https://preview.example.test/api/demo/other"),mockFetch([]),()=>now
+ ),null);
+});
 
-OO››ÝÂˆ
-K[
-NÂŸJNÂ‚\Ý
-œ™XY[Û›HÝ˜]YÞHØØ[ˆ[™\ˆY\È\Ý™X[H]Z[È[™ØXÚ\È˜[œÚY[™]ÛÜšÈ˜Z[\™\È‹\Þ[˜Ê
-OOžÂˆ]Ø[ÏLÂˆÛÛœÝ™\]Y\Ý[™]È™\]Y\Ý
-šÎ‹ËÜ™]šY]Ë™^[\K\ÝØ\KÙ[[ËÜÝ˜]YÞKÜØØ[ˆŠNÂˆÛÛœÝ™\ÜÛœÙOX]ØZ][™SÚÞ[[ÔÝ˜]YÞTØØ[”™\]Y\Ý
-ˆ™\]Y\Ý\Þ[˜Ê
-OOžØØ[ÊÊÎÝ›ÝÈ™]È\œ›ÜŠ\Ý™X[H]Z[]\Ý›Ý\ØØ\HŠNßK
+test("read-only strategy scan handler hides upstream details and caches transient network failures",async()=>{
+ let calls=0;
+ const request=new Request("https://preview.example.test/api/demo/strategy/scan");
+ const response=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{calls++;throw new Error("upstream detail must not escape");},()=>now+6000
+ );
+ assert.equal(response.status,503);
+ const body=await response.json();
+ assert.equal(body.error,"STRATEGY_SCAN_UNAVAILABLE");
+ assert.match(body.reason,/^OKX_PUBLIC_FETCH_FAILED_[A-Z0-9_]+$/);
+ assert.equal(response.headers.get("retry-after"),"2");
+ const callCount=calls;
+ const cached=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{calls++;throw new Error("cached failure must not call upstream");},()=>now+6500
+ );
+ assert.equal(cached.status,503);
+ assert.equal(calls,callCount);
+});
 
-OO››ÝÊÍŒˆ
-NÂˆ\ÜÙ\™\]X[
-™\ÜÛœÙKœÝ]\ËLÊNÂˆÛÛœÝ›ÙOX]ØZ]™\ÜÛœÙKšœÛÛŠ
-NÂˆ\ÜÙ\™\]X[
-›ÙK™\œ›Ü‹”ÕUQÖWÔÐÐS—ÕSURSP“HŠNÂˆ\ÜÙ\›X]Ú
-›ÙKœ™X\ÛÛ‹×“ÒÖÔP“P×Ñ‘UÒÑRSQÖÐKVŒNW×JÉÊNÂˆ\ÜÙ\™\]X[
-™\ÜÛœÙKšXY\œË™Ù]
-œ™]žKXY\ˆŠKŒˆŠNÂˆÛÛœÝØ[ÛÝ[XØ[ÎÂˆÛÛœÝØXÚYX]ØZ][™SÞ[[ÔÝ˜]YÞTØØ[”™\]Y\Ý
-ˆ™\]Y\Ý\Þ[˜Ê
-OOžØØ[ÊÊÎÝ›ÝÈ™]È\œ›ÜŠ˜ØXÚY˜Z[\™H]\Ý›ÝØ[\Ý™X[HŠNßK
+test("OKX public fetch retries a 429 with a minimum bounded Retry-After delay",async()=>{
+ const successfulCalls=[];
+ const successfulFetch=mockFetch(successfulCalls);
+ let calls=0;
+ const delays=[];
+ const fetchWithOneRateLimit=async(...args)=>{
+  calls++;
+  if(calls===1) return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
+   status:429,headers:{"content-type":"application/json","retry-after":"0"}
+  });
+  return successfulFetch(...args);
+ };
+ const result=await runOkxDemoStrategyScan(fetchWithOneRateLimit,()=>now,async ms=>delays.push(ms));
+ assert.equal(result.readOnly,true);
+ assert.equal(result.ordersSubmitted,false);
+ assert.equal(result.executionEnabled,false);
+ assert.deepEqual(delays,[1000]);
+ assert.ok(calls>successfulCalls.length);
+ assert.ok(successfulCalls.length>0);
+});
 
-OO››ÝÊÍLˆ
-NÂˆ\ÜÙ\™\]X[
-ØXÚYœÝ]\ËLÊNÂˆ\ÜÙ\™\]X[
-Ø[ËØ[ÛÝ[
-NÂŸJNÂ‚\Ý
-“ÒÖX›XÈ™]Ú™]šY\ÈHŽHÚ]HZ[š[][H›Ý[™Y™]žKPY\ˆ[^H‹\Þ[˜Ê
-OOžÂˆÛÛœÝÝXØÙ\ÜÙ[Ø[ÏV×NÂˆÛÛœÝÝXØÙ\ÜÙ[™]Ú[[ØÚÑ™]Ú
-ÝXØÙ\ÜÙ[Ø[ÊNÂˆ]Ø[ÏLÂˆÛÛœÝ[^\ÏV×NÂˆÛÛœÝ™]ÚÚ]Û™T˜]S[Z]X\Þ[˜Ê‹‹˜\™ÜÊOOžÂˆØ[ÊÊÎÂˆYŠØ[ÏOOLJH™]\›ˆ™]È™\ÜÛœÙJ”ÓÓ‹œÝš[™ÚYžJØÛÙNˆLLH‹\ÙÎˆœ˜]H[Z]‹]N–×_JKÂˆÝ]\ÎŽKXY\œÎžÈ˜ÛÛ[]\HŽˆ˜\XØ][Û‹ÚœÛÛˆ‹œ™]žKXY\ˆŽˆŒŸBˆJNÂˆ™]\›ˆÝXØÙ\ÜÙ[™]Ú
-‹‹˜\™ÜÊNÂˆNÂˆÛÛœÝ™\Ý[X]ØZ][“ÚÞ[[ÔÝ˜]YÞTØØ[Š™]ÚÚ]Û™T˜]S[Z]
+test("OKX public fetch uses bounded exponential backoff for repeated 429 responses",async()=>{
+ const successfulCalls=[];
+ const successfulFetch=mockFetch(successfulCalls);
+ let targetUrl=null;
+ let targetCalls=0;
+ const delays=[];
+ const fetchWithTwoRateLimits=async(url,...args)=>{
+  const currentUrl=String(url);
+  if(targetUrl===null) targetUrl=currentUrl;
+  if(currentUrl===targetUrl && targetCalls<2){
+   targetCalls++;
+   return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
+    status:429,headers:{"content-type":"application/json"}
+   });
+  }
+  return successfulFetch(url,...args);
+ };
+ const result=await runOkxDemoStrategyScan(fetchWithTwoRateLimits,()=>now,async ms=>delays.push(ms));
+ assert.equal(result.readOnly,true);
+ assert.equal(result.ordersSubmitted,false);
+ assert.equal(result.executionEnabled,false);
+ assert.equal(targetCalls,2);
+ assert.deepEqual(delays,[1000,2000]);
+ assert.ok(successfulCalls.length>0);
+});
 
-OO››ÝË\Þ[˜È\ÏO™[^\Ëœ\Ú
-\ÊJNÂˆ\ÜÙ\™\]X[
-™\Ý[œ™XYÛ›KYJNÂˆ\ÜÙ\™\]X[
-™\Ý[›Ü™\œÔÝX›Z]Y˜[ÙJNÂˆ\ÜÙ\™\]X[
-™\Ý[™^XÝ][Û‘[˜X›Y˜[ÙJNÂˆ\ÜÙ\™Y\\]X[
-[^\ËÌLJNÂˆ\ÜÙ\›ÚÊØ[ÏœÝXØÙ\ÜÙ[Ø[Ë›[™Ý
-NÂˆ\ÜÙ\›ÚÊÝXØÙ\ÜÙ[Ø[Ë›[™ÝŒ
-NÂŸJNÂ‚\Ý
-“ÒÖX›XÈ™]Ú\Ù\È›Ý[™Y^Û™[X[˜XÚÛÙ™ˆ›Üˆ™\X]YŽH™\ÜÛœÙ\È‹\Þ[˜Ê
-OOžÂˆÛÛœÝÝXØÙ\ÜÙ[Ø[ÏV×NÂˆÛÛœÝÝXØÙ\ÜÙ[™]Ú[[ØÚÑ™]Ú
-ÝXØÙ\ÜÙ[Ø[ÊNÂˆ]\™Ù]\›[[Âˆ]\™Ù]Ø[ÏLÂˆÛÛœÝ[^\ÏV×NÂˆÛÛœÝ™]ÚÚ]ÛÔ˜]S[Z]ÏX\Þ[˜Ê\›‹‹˜\™ÜÊOOžÂˆÛÛœÝÝ\œ™[\›TÝš[™Ê\›
-NÂˆYŠ\™Ù]\›OO[[
-H\™Ù]\›XÝ\œ™[\›ÂˆYŠÝ\œ™[\›OO]\™Ù]\›	‰ˆ\™Ù]Ø[ÏŠ^Âˆ\™Ù]Ø[ÊÊÎÂˆ™]\›ˆ™]È™\ÜÛœÙJ”ÓÓ‹œÝš[™ÚYžJØÛÙNˆLLH‹\ÙÎˆœ˜]H[Z]‹]N–×_JKÂˆÝ]\ÎŽKXY\œÎžÈ˜ÛÛ[]\HŽˆ˜\XØ][Û‹ÚœÛÛˆŸBˆJNÂˆBˆ™]\›ˆÝXØÙ\ÜÙ[™]Ú
-‹‹˜\™ÜÊNÂˆNÂˆÛÛœÝ™\Ý[X]ØZ][“ÚÞ[[ÔÝ˜]YÞTØØ[Š™]ÚÚ]ÛÔ˜]S[Z]Ë
-
-OO››ÝË\Þ[˜È\ÏO™[^\Ëœ\Ú
-\ÊJNÂˆ\ÜÙ\™\]X[
-™\Ý[œ™XYÛ›KYJNÂˆ\ÜÙ\™\]X[
-™\Ý[›Ü™\œÔÝX›Z]Y˜[ÙJNÂˆ\ÜÙ\™\]X[
-™\Ý[™^XÝ][Û‘[˜X›Y˜[ÙJNÂˆ\ÜÙ\™\]X[
-\™Ù]Ø[ËŠNÂˆ\ÜÙ\™Y\\]X[
-[^\ËÌLŒJNÂˆ\ÜÙ\›ÚÊÝXØÙ\ÜÙ[Ø[Ë›[™ÝŒ
-NÂŸJNÂ‚\Ý
-“ÒÖŽH\È™\ÜYØY™[H[™ÛÛÛYÝÛˆ›Üˆš]™HÙXÛÛ™È‹\Þ[˜Ê
-OOžÂˆ]Ø[ÏLÂˆÛÛœÝ™\]Y\Ý[™]È™\]Y\Ý
-šÎ‹ËÜ™]šY]Ë™^[\K\ÝØ\KÙ[[ËÜÝ˜]YÞKÜØØ[ˆŠNÂˆÛÛœÝ™\ÜÛœÙOX]ØZ][™SÚÞ[[ÔÝ˜]YÞTØØ[”™\]Y\Ý
-ˆ™\]Y\Ý\Þ[˜Ê
-OOžØØ[ÊÊÎÜ™]\›ˆ™]È™\ÜÛœÙJ”ÓÓ‹œÝš[™ÚYžJØÛÙNˆLLH‹\ÙÎˆœ˜]H[Z]‹]N–×_JKÂˆÝ]\ÎŽKXY\œÎžÈ˜ÛÛ[]\HŽˆ˜\XØ][Û‹ÚœÛÛˆ‹œ™]žKXY\ˆŽˆŒŸBˆJNßK
-
-OO››ÝÊÎLˆ
-NÂˆ\ÜÙ\™\]X[
-™\ÜÛœÙKœÝ]\ËLÊNÂˆÛÛœÝ›ÙOX]ØZ]™\ÜÛœÙKšœÛÛŠ
-NÂˆ\ÜÙ\™\]X[
-›ÙK™\œ›Ü‹”ÕUQÖWÔÐÐS—ÕSURSP“HŠNÂˆ\ÜÙ\›X]Ú
-›ÙKœ™X\ÛÛ‹×“ÒÖÔP“P×ÒÔÕUT×ÍŽWÖÐKVŒNW×JÉÊNÂˆ\ÜÙ\™\]X[
-™\ÜÛœÙKšXY\œË™Ù]
-œ™]žKXY\ˆŠKHŠNÂˆÛÛœÝØ[ÛÝ[XØ[ÎÂˆÛÛœÝØXÚYX]ØZ][™SÞ[[ÔÝ˜]YÞTØØ[”™\]Y\Ý
-ˆ™\]Y\Ý\Þ[˜Ê
-OOžØØ[ÊÊÎÝ›ÝÈ™]È\œ›ÜŠŽHÛÛÛÝÛˆ]\Ý›ÝØ[\Ý™X[HŠNßK
-
-OO››ÝÊÌLˆ
-NÂˆ\ÜÙ\™\]X[
-ØXÚYœÝ]\ËLÊNÂˆ\ÜÙ\™\]X[
-Ø[ËØ[ÛÝ[
-NÂŸJNÂ‚
+test("OKX HTTP 429 is reported safely and cooled down for five seconds",async()=>{
+ let calls=0;
+ const request=new Request("https://preview.example.test/api/demo/strategy/scan");
+ const response=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{calls++;return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
+   status:429,headers:{"content-type":"application/json","retry-after":"0"}
+  });},()=>now+9000
+ );
+ assert.equal(response.status,503);
+ const body=await response.json();
+ assert.equal(body.error,"STRATEGY_SCAN_UNAVAILABLE");
+ assert.match(body.reason,/^OKX_PUBLIC_HTTP_STATUS_429_[A-Z0-9_]+$/);
+ assert.equal(response.headers.get("retry-after"),"5");
+ const callCount=calls;
+ const cached=await handleOkxDemoStrategyScanRequest(
+  request,async()=>{calls++;throw new Error("429 cooldown must not call upstream");},()=>now+10000
+ );
+ assert.equal(cached.status,503);
+ assert.equal(calls,callCount);
+});

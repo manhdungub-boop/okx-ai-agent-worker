@@ -152,7 +152,7 @@ export async function handleOkxDemoStrategyScanRequest(request,fetchImpl=globalT
         .finally(()=>{scanInFlight=null;});
     }
     const result=await scanInFlight;
-    return jsonResponse(result:200,200);
+    return jsonResponse(result,200);
   } catch (error) {
     const reason=safeFailureCode(error);
     console.error("OKX_DEMO_STRATEGY_SCAN_FAILED",reason);
