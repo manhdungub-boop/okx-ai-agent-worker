@@ -107,7 +107,7 @@ function previewLandingPage(nonce) {
 <section id="reviewer-tools" hidden>
 <p>Phiên Google đã được xác thực.</p>
 <a href="/api/demo/account/health">Kiểm tra tài khoản OKX Demo (chỉ đọc)</a>
-<p><a href="/api/demo/strategy/backtest">Kiểm tra chiến lược (backtest, không đặt lệnh)</a></p>
+<p><a href="/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP">Kiểm tra chiến lược BTC-USDT-SWAP (backtest, không đặt lệnh)</a></p>
 </section></main>
 <script nonce="${nonce}">
 (async () => {
