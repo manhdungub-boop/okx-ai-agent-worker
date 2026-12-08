@@ -39,6 +39,23 @@ test("Preview runtime serves reviewer auth while order writes remain disabled",a
  assert.deepEqual(await backtest.json(),{error:"REVIEWER_AUTHENTICATION_REQUIRED"});
 });
 
+test("Preview session and protected-route checks remain available without OAuth secrets while OAuth stays closed",async()=>{
+ const env=oauthEnv({GOOGLE_OAUTH_CLIENT_ID:"",GOOGLE_OAUTH_CLIENT_SECRET:""});
+ const handle=await createOkxDemoExecutionRuntime({env});
+ const session=await handle(new Request("https://preview.invalid/auth/session"));
+ assert.equal(session.status,200);
+ assert.deepEqual(await session.json(),{authenticated:false});
+ const account=await handle(new Request("https://preview.invalid/api/demo/account/health"));
+ assert.equal(account.status,401);
+ assert.deepEqual(await account.json(),{error:"REVIEWER_AUTHENTICATION_REQUIRED"});
+ const backtest=await handle(new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"));
+ assert.equal(backtest.status,401);
+ assert.deepEqual(await backtest.json(),{error:"REVIEWER_AUTHENTICATION_REQUIRED"});
+ const oauth=await handle(new Request("https://preview.invalid/auth/google/start"));
+ assert.equal(oauth.status,503);
+ assert.deepEqual(await oauth.json(),{error:"OAUTH_UNAVAILABLE"});
+});
+
 test("Preview runtime refuses incomplete Demo credentials before network access when both flags are enabled",async()=>{
  let touched=0;
  await assert.rejects(()=>createOkxDemoExecutionRuntime({
