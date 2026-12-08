@@ -214,3 +214,33 @@ test("applies the request timeout while consuming the response body",async()=>{
  }});
  await assert.rejects(()=>client.getInstrument(instId),/OKX_PUBLIC_REQUEST_TIMEOUT/);
 });
+
+
+test("reads history candles with the OKX 100-row pagination cap and fixed 5m timeframe",async()=>{
+ const rows=Array.from({length:100},(_,i)=>{
+  const close=60000+i,ts=String(1800000000000-i*300000);
+  return [ts,String(close-2),String(close+5),String(close-5),String(close),"10","1","1","1"];
+ });
+ let requested;
+ const client=createOkxPublicSwapClient({fetchImpl:async url=>{
+  requested=new URL(url);
+  return response(rows);
+ }});
+ const result=await client.getHistoryCandles(instId,"5m",100,String(1800000000000));
+ assert.equal(requested.pathname,"/api/v5/market/history-candles");
+ assert.equal(requested.searchParams.get("instId"),instId);
+ assert.equal(requested.searchParams.get("bar"),"5m");
+ assert.equal(requested.searchParams.get("limit"),"100");
+ assert.equal(requested.searchParams.get("after"),String(1800000000000));
+ assert.equal(result.data.length,100);
+ assert.equal(result.source,"OKX_PUBLIC_REST");
+ assert.equal(result.authenticated,false);
+});
+
+test("rejects history candle pagination outside the OKX limit and malformed rows",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response([])});
+ await assert.rejects(()=>client.getHistoryCandles(instId,"5m",101),/INVALID_HISTORY_CANDLE_QUERY/);
+ await assert.rejects(()=>client.getHistoryCandles(instId,"1m",100),/INVALID_HISTORY_CANDLE_QUERY/);
+ const malformed=createOkxPublicSwapClient({fetchImpl:async()=>response([["bad-ts","1","2","0","1","1","1","1","1"]])});
+ await assert.rejects(()=>malformed.getHistoryCandles(instId,"5m",100),/OKX_HISTORY_CANDLE_ROW_INVALID/);
+});

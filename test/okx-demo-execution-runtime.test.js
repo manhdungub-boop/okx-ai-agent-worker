@@ -171,6 +171,7 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
   }
   return rows.reverse();
  }
+ let page=0,previousCursor=null;
  const fetchImpl=async(url,init)=>{
   const parsed=new URL(url);
   calls.push({path:parsed.pathname+parsed.search,method:init.method,headers:init.headers});
@@ -179,11 +180,15 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
   assert.equal(init.redirect,"error");
   assert.equal("authorization" in init.headers,false);
   assert.equal("OK-ACCESS-KEY" in init.headers,false);
-  assert.equal(parsed.pathname,"/api/v5/market/candles");
+  assert.equal(parsed.pathname,"/api/v5/market/history-candles");
+  assert.equal(parsed.searchParams.get("instId"),"BTC-USDT-SWAP");
+  assert.equal(parsed.searchParams.get("bar"),"5m");
+  assert.equal(parsed.searchParams.get("limit"),"100");
   const after=parsed.searchParams.get("after");
-  const data=after===null?candleRows(300,300):candleRows(0,300);
-  if(after!==null)assert.equal(after,String(now-300*300000));
-  assert.ok(data);
+  assert.equal(after,previousCursor);
+  const data=candleRows(500-page*100,100);
+  previousCursor=String(now-(600-(500-page*100))*300000);
+  page++;
   return new Response(JSON.stringify({code:"0",msg:"",data}),{
    status:200,headers:{"content-type":"application/json"}
   });
@@ -203,8 +208,8 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
  assert.equal(body.candleCount,600);
- assert.equal(body.historyPages,2);
+ assert.equal(body.historyPages,6);
  assert.equal(typeof body.researchGate.passed,"boolean");
- assert.equal(calls.length,2);
+ assert.equal(calls.length,6);
  assert.ok(calls.every(call=>call.path.includes("BTC-USDT-SWAP")));
 });

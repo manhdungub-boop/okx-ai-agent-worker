@@ -1,0 +1,118 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { createGoogleReviewerOAuthHandler } from "../src/google-reviewer-oauth-handler.js";
+import { createGoogleReviewerSessionAuthenticator } from "../src/google-reviewer-session-authenticator.js";
+
+const now = 1800000000000;
+const liveOrigin = "https://live-preview.example.test";
+const env = {
+  OKX_LIVE_PREVIEW_ORIGIN: liveOrigin,
+  GOOGLE_OAUTH_CLIENT_ID: "demo-preview-client-id.apps.googleusercontent.com",
+  GOOGLE_OAUTH_CLIENT_SECRET: "demo-client-secret",
+  GOOGLE_LIVE_OAUTH_CLIENT_ID: "live-preview-client-id.apps.googleusercontent.com",
+  GOOGLE_LIVE_OAUTH_CLIENT_SECRET: "live-client-secret",
+  GOOGLE_REVIEWER_SUBJECTS: "demo-reviewer-subject",
+  GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
+};
+const cookies = {
+  transaction: "__Host-okx_live_oauth_tx",
+  subDiagnostic: "__Host-okx_live_sub_diagnostic_tx",
+  session: "__Host-okx_live_reviewer_session",
+  csrf: "__Host-okx_live_reviewer_csrf"
+};
+
+function makeLedger() {
+  const calls = [];
+  return {
+    calls,
+    async admitOAuthStart(input) { calls.push(["admit", input]); return { allowed: true, retryAt: now + 60000 }; },
+    async createOAuthTransaction(input) { calls.push(["createTransaction", input]); return { created: true }; },
+    async consumeOAuthTransaction(input) { calls.push(["consumeTransaction", input]); return null; },
+    async createReviewerSession(input) { calls.push(["createSession", input]); return { created: true }; },
+    async resolveReviewerSession(input) { calls.push(["resolveSession", input]); return null; },
+    async revokeReviewerSession(input) { calls.push(["revokeSession", input]); return { revoked: true }; },
+    async touchReviewerSession(input) { calls.push(["touchSession", input]); return null; }
+  };
+}
+
+test("Live OAuth uses its own callback URI, transaction cookie and route prefix", async () => {
+  const ledger = makeLedger();
+  const handler = createGoogleReviewerOAuthHandler({
+    env, executionLedger: ledger, authenticateGoogle: async () => null,
+    fetchImpl: async () => { throw new Error("unexpected network"); },
+    cryptoProvider: webcrypto, clock: () => now,
+    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+    clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID", clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET",
+    logoutPath: "/auth/google/live/logout", diagnosticsEnabled: false, cookieNames: cookies
+  });
+  const response = await handler(new Request(liveOrigin + "/auth/google/live/start", {
+    headers: { "cf-connecting-ip": "203.0.113.20" }
+  }));
+  assert.equal(response.status, 302);
+  const authorization = new URL(response.headers.get("location"));
+  assert.equal(authorization.searchParams.get("redirect_uri"), liveOrigin + "/auth/google/live/callback");
+  assert.equal(authorization.searchParams.get("client_id"), env.GOOGLE_LIVE_OAUTH_CLIENT_ID);
+  assert.notEqual(authorization.searchParams.get("client_id"), env.GOOGLE_OAUTH_CLIENT_ID);
+  assert.match(response.headers.get("set-cookie"), /__Host-okx_live_oauth_tx=/);
+  assert.doesNotMatch(response.headers.get("set-cookie"), /__Host-okx_oauth_tx=/);
+  assert.equal(ledger.calls.filter(([name]) => name === "createTransaction").length, 1);
+  assert.equal(await handler(new Request(liveOrigin + "/auth/google/sub-diagnostic/start")), null);
+});
+
+test("Live OAuth fails closed when dedicated credentials are missing", async () => {
+  const { GOOGLE_LIVE_OAUTH_CLIENT_ID, ...withoutLiveClientId } = env;
+  const handler = createGoogleReviewerOAuthHandler({
+    env: withoutLiveClientId, executionLedger: makeLedger(), authenticateGoogle: async () => null,
+    fetchImpl: async () => { throw new Error("unexpected network"); },
+    cryptoProvider: webcrypto, clock: () => now,
+    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+    clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID", clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET",
+    logoutPath: "/auth/google/live/logout", diagnosticsEnabled: false, cookieNames: cookies
+  });
+  const response = await handler(new Request(liveOrigin + "/auth/google/live/start", {
+    headers: { "cf-connecting-ip": "203.0.113.20" }
+  }));
+  assert.equal(response.status, 503);
+});
+
+test("Live logout route clears only Live cookies", async () => {
+  const handler = createGoogleReviewerOAuthHandler({
+    env, executionLedger: makeLedger(), authenticateGoogle: async () => null,
+    fetchImpl: async () => { throw new Error("unexpected network"); },
+    cryptoProvider: webcrypto, clock: () => now,
+    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+    logoutPath: "/auth/google/live/logout", diagnosticsEnabled: false, cookieNames: cookies
+  });
+  const response = await handler(new Request(liveOrigin + "/auth/google/live/logout", {
+    method: "POST", headers: { origin: liveOrigin }
+  }));
+  assert.equal(response.status, 204);
+  const setCookie = response.headers.get("set-cookie") || "";
+  assert.match(setCookie, /__Host-okx_live_reviewer_session=/);
+  assert.match(setCookie, /__Host-okx_live_reviewer_csrf=/);
+  assert.doesNotMatch(setCookie, /__Host-okx_reviewer_session=/);
+});
+
+test("Live session authenticator reads only the dedicated Live session cookie", async () => {
+  const secret = "s".repeat(43);
+  const ledger = {
+    async resolveReviewerSession() {
+      return { subject: "reviewer-subject", createdAt: now, absoluteExpiresAt: now + 3600000, idleExpiresAt: now + 1800000 };
+    },
+    async touchReviewerSession() {
+      return { subject: "reviewer-subject", createdAt: now, absoluteExpiresAt: now + 3600000, idleExpiresAt: now + 1800000 };
+    }
+  };
+  const auth = createGoogleReviewerSessionAuthenticator({
+    executionLedger: ledger, cryptoProvider: webcrypto, clock: () => now,
+    cookieName: cookies.session
+  });
+  const live = await auth(new Request(liveOrigin + "/api/live/account/health", {
+    headers: { cookie: cookies.session + "=" + secret }
+  }));
+  assert.equal(live.subject, "reviewer-subject");
+  assert.equal(await auth(new Request(liveOrigin + "/api/live/account/health", {
+    headers: { cookie: "__Host-okx_reviewer_session=" + secret }
+  })), null);
+});

@@ -1,9 +1,9 @@
 const __name = (fn) => fn;
 import { createPkceTransaction, exchangeGoogleAuthorizationCode, probeGoogleTokenEndpoint } from "./google-reviewer-oauth-pkce.js";
-var TX_COOKIE = "__Host-okx_oauth_tx";
-var SUB_DIAGNOSTIC_COOKIE = "__Host-okx_sub_diagnostic_tx";
-var SESSION_COOKIE = "__Host-okx_reviewer_session";
-var CSRF_COOKIE = "__Host-okx_reviewer_csrf";
+var DEFAULT_TX_COOKIE = "__Host-okx_oauth_tx";
+var DEFAULT_SUB_DIAGNOSTIC_COOKIE = "__Host-okx_sub_diagnostic_tx";
+var DEFAULT_SESSION_COOKIE = "__Host-okx_reviewer_session";
+var DEFAULT_CSRF_COOKIE = "__Host-okx_reviewer_csrf";
 var AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 var SESSION_ABSOLUTE_MS = 12 * 60 * 60 * 1e3;
 var SESSION_IDLE_MS = 30 * 60 * 1e3;
@@ -141,11 +141,27 @@ function createGoogleReviewerOAuthHandler({
   authenticateGoogle,
   fetchImpl = globalThis.fetch,
   cryptoProvider = globalThis.crypto,
-  clock = /* @__PURE__ */ __name(() => Date.now(), "clock")
+  clock = /* @__PURE__ */ __name(() => Date.now(), "clock"),
+  cookieNames = {},
+  routePrefix = "/auth/google",
+  originEnvName = "OKX_DEMO_PREVIEW_ORIGIN",
+  clientIdEnvName = "GOOGLE_OAUTH_CLIENT_ID",
+  clientSecretEnvName = "GOOGLE_OAUTH_CLIENT_SECRET",
+  logoutPath = "/auth/logout",
+  diagnosticsEnabled = true
 } = {}) {
-  const origin = configuredOrigin(env?.OKX_DEMO_PREVIEW_ORIGIN);
-  const clientId = env?.GOOGLE_OAUTH_CLIENT_ID;
-  const clientSecret = env?.GOOGLE_OAUTH_CLIENT_SECRET;
+  const TX_COOKIE = cookieNames.transaction || DEFAULT_TX_COOKIE;
+  const SUB_DIAGNOSTIC_COOKIE = cookieNames.subDiagnostic || DEFAULT_SUB_DIAGNOSTIC_COOKIE;
+  const SESSION_COOKIE = cookieNames.session || DEFAULT_SESSION_COOKIE;
+  const CSRF_COOKIE = cookieNames.csrf || DEFAULT_CSRF_COOKIE;
+  if (typeof routePrefix !== "string" || !/^\/auth\/google(?:\/[a-z0-9-]+)?$/.test(routePrefix) ||
+      typeof originEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(originEnvName) ||
+      typeof clientIdEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(clientIdEnvName) ||
+      typeof clientSecretEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(clientSecretEnvName) ||
+      typeof logoutPath !== "string" || !/^\/auth\/[a-z0-9/-]+$/.test(logoutPath)) fail18("GOOGLE_REVIEWER_OAUTH_CONFIGURATION_INVALID");
+  const origin = configuredOrigin(env?.[originEnvName]);
+  const clientId = env?.[clientIdEnvName];
+  const clientSecret = env?.[clientSecretEnvName];
   if (!executionLedger || ![
     "createOAuthTransaction",
     "consumeOAuthTransaction",
@@ -156,7 +172,7 @@ function createGoogleReviewerOAuthHandler({
   ].every((key) => typeof executionLedger[key] === "function") || typeof authenticateGoogle !== "function" || typeof fetchImpl !== "function" || !cryptoProvider?.subtle || typeof clock !== "function") {
     fail18("GOOGLE_REVIEWER_OAUTH_CONFIGURATION_INVALID");
   }
-  const callbackUri = origin ? origin + "/auth/google/callback" : null;
+  const callbackUri = origin ? origin + routePrefix + "/callback" : null;
   async function start(request, { subDiagnostic = false } = {}) {
     const diagnosticEmail = env?.OKX_DEMO_ACCESS_REVIEWER_EMAIL;
     const diagnosticEmailValid = typeof diagnosticEmail === "string" && diagnosticEmail.trim() === diagnosticEmail && diagnosticEmail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(diagnosticEmail);
@@ -463,14 +479,14 @@ function createGoogleReviewerOAuthHandler({
   return /* @__PURE__ */ __name(async function handleGoogleReviewerOAuth(request) {
     if (!(request instanceof Request)) return null;
     const url = new URL(request.url);
-    if (url.pathname === "/auth/google/start" && request.method === "GET") return start(request);
-    if (url.pathname === "/auth/google/sub-diagnostic/start" && request.method === "GET") {
+    if (url.pathname === routePrefix + "/start" && request.method === "GET") return start(request);
+    if (diagnosticsEnabled && url.pathname === "/auth/google/sub-diagnostic/start" && request.method === "GET") {
       return start(request, { subDiagnostic: true });
     }
-    if (url.pathname === "/auth/google/sub-diagnostic/connectivity" && request.method === "GET") return connectivity(request);
-    if (url.pathname === "/auth/google/sub-diagnostic/jwks" && request.method === "GET") return jwksConnectivity(request);
-    if (url.pathname === "/auth/google/callback" && request.method === "GET") return callback(request);
-    if (url.pathname === "/auth/logout" && request.method === "POST") return logout(request);
+    if (diagnosticsEnabled && url.pathname === "/auth/google/sub-diagnostic/connectivity" && request.method === "GET") return connectivity(request);
+    if (diagnosticsEnabled && url.pathname === "/auth/google/sub-diagnostic/jwks" && request.method === "GET") return jwksConnectivity(request);
+    if (url.pathname === routePrefix + "/callback" && request.method === "GET") return callback(request);
+    if (url.pathname === logoutPath && request.method === "POST") return logout(request);
     return null;
   }, "handleGoogleReviewerOAuth");
 }

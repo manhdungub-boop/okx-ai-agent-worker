@@ -16,12 +16,14 @@ function candleRows(start,count){
  return rows;
 }
 function publicClient(expectedInstrument="BTC-USDT-SWAP"){
+ let page=0;
  return {
-  async getCandles(instrumentId,bar,limit,after){
-   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,300);
+  async getHistoryCandles(instrumentId,bar,limit,after){
+   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,100);
    if(after!==undefined)assert.match(after,/^[0-9]{13}$/);
+   const start=500-page*100;page++;
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
-    data:after===undefined?candleRows(300,300):candleRows(0,300)};
+    data:candleRows(start,100).reverse()};
   }
  };
 }
@@ -53,7 +55,7 @@ test("reviewer strategy backtest accepts OKX-native instId and returns read-only
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
  assert.equal(body.candleCount,600);
- assert.equal(body.historyPages,2);
+ assert.equal(body.historyPages,6);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
  assert.equal(body.inSample.trades,undefined);
@@ -84,8 +86,7 @@ test("backtest reports a safe failure code instead of hiding every cause",async(
   new Request("https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP"),
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
    publicClientFactory:()=>({
-    async getCandles(){throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");},
-    async getHistoryCandles(){throw new Error("must not be called");}
+    async getHistoryCandles(){throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");}
    })}
  );
  assert.equal(response.status,503);
