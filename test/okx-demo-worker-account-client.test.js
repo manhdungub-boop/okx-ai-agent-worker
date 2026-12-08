@@ -235,17 +235,39 @@ test("Workers account client enforces the byte limit when Content-Length is abse
   await assert.rejects(() => client.getBalance(), /OKX_DEMO_RESPONSE_TOO_LARGE/);
 });
 
-test("Workers account client rejects throttled and server-error HTTP responses", async () => {
+test("Workers account client preserves only allowlisted HTTP and OKX error codes", async () => {
   const signer = { mode: "demo", readOnly: true, signGet: async () => ({}) };
-  for (const status of [429, 500, 502, 503]) {
+  for (const [status, code] of [[429, "50011"], [500, "50000"], [502, "UNKNOWN"], [503, "UNKNOWN"]]) {
     const client = createOkxDemoWorkerAccountClient({
       mode: "demo", readOnly: true, signer,
-      fetchImpl: async () => new Response("{}", {
+      fetchImpl: async () => new Response(JSON.stringify({ code, data: [], msg: "private exchange detail" }), {
         status, headers: { "content-type": "application/json" }
       })
     });
-    await assert.rejects(() => client.getBalance(), /OKX_DEMO_HTTP_ERROR/);
+    await assert.rejects(() => client.getBalance(),
+      new RegExp("OKX_DEMO_HTTP_STATUS_" + status + "_API_CODE_" + code));
   }
+  const apiError = createOkxDemoWorkerAccountClient({
+    mode: "demo", readOnly: true, signer,
+    fetchImpl: async () => response([], { code: "50113" })
+  });
+  await assert.rejects(() => apiError.getBalance(), /OKX_DEMO_API_CODE_50113/);
+});
+
+test("Workers account client distinguishes signer and transport failures without leaking raw errors", async () => {
+  const badSigner = createOkxDemoWorkerAccountClient({
+    mode: "demo", readOnly: true,
+    signer: { mode: "demo", readOnly: true, signGet: async () => { throw new Error("secret material"); } },
+    fetchImpl: async () => response([])
+  });
+  await assert.rejects(() => badSigner.getBalance(), /^Error: OKX_DEMO_SIGNING_FAILED$/);
+
+  const badFetch = createOkxDemoWorkerAccountClient({
+    mode: "demo", readOnly: true,
+    signer: { mode: "demo", readOnly: true, signGet: async () => ({}) },
+    fetchImpl: async () => { throw new Error("private network detail"); }
+  });
+  await assert.rejects(() => badFetch.getBalance(), /^Error: OKX_DEMO_FETCH_FAILED$/);
 });
 
 test("Workers account client rejects structurally invalid Demo balance and risk payloads", async () => {
