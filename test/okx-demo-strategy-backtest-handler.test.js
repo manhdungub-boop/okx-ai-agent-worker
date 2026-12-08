@@ -15,15 +15,15 @@ function candleRows(start,count){
  }
  return rows;
 }
-function publicClient(){
+function publicClient(expectedInstrument="BTC-USDT-SWAP"){
  return {
   async getCandles(instrumentId,bar,limit){
-   assert.equal(instrumentId,"BTC-USDT-SWAP");assert.equal(bar,"5m");assert.equal(limit,300);
+   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,300);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data:candleRows(300,300)};
   },
   async getHistoryCandles(instrumentId,bar,limit,after){
-   assert.equal(instrumentId,"BTC-USDT-SWAP");assert.equal(bar,"5m");assert.equal(limit,300);
-   assert.match(after,/^\d{13}$/);
+   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,300);
+   assert.match(after,/^\\d{13}$/);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data:candleRows(0,300)};
   }
  };
@@ -41,10 +41,10 @@ test("strategy backtest requires a reviewer before reading public market history
  assert.equal(dataCalls,0);
 });
 
-test("reviewer strategy backtest uses bounded trusted history and returns metrics only",async()=>{
+test("reviewer strategy backtest accepts OKX-native instId and returns read-only metrics",async()=>{
  let dataCalls=0;
  const response=await handleOkxDemoStrategyBacktestRequest(
-  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP"),
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
    publicClientFactory:()=>{dataCalls++;return publicClient();}}
  );
@@ -64,19 +64,35 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
  assert.equal(dataCalls,1);
 });
 
-test("strategy backtest rejects unapproved instruments and extra query parameters",async()=>{
+test("strategy backtest rejects unapproved instruments, duplicate aliases and extra query parameters",async()=>{
  let dataCalls=0;
  const authenticateRequest=async()=>({subject:"reviewer",roles:["reviewer"]});
  for(const url of [
   "https://preview.invalid/api/demo/strategy/backtest?instrumentId=DOGE-USDT-SWAP",
-  "https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&limit=300"
+  "https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&limit=300",
+  "https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&instId=BTC-USDT-SWAP"
  ]){
   const response=await handleOkxDemoStrategyBacktestRequest(new Request(url),{
    authenticateRequest,clock:()=>now,
    publicClientFactory:()=>{dataCalls++;return publicClient();}
   });
   assert.equal(response.status,400);
-  assert.deepEqual(await response.json(),{error:"INVALID_STRATEGY_INSTRUMENT"});
+  assert.equal((await response.json()).error,"INVALID_STRATEGY_INSTRUMENT");
  }
  assert.equal(dataCalls,0);
+});
+
+test("backtest reports a safe failure code instead of hiding every cause",async()=>{
+ const response=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP"),
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+   publicClientFactory:()=>({
+    async getCandles(){throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");},
+    async getHistoryCandles(){throw new Error("must not be called");}
+   })}
+ );
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{
+  error:"STRATEGY_BACKTEST_UNAVAILABLE",reason:"UNCLASSIFIED_BACKTEST_FAILURE"
+ });
 });
