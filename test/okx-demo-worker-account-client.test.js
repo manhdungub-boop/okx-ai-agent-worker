@@ -83,7 +83,7 @@ test("Workers account client imports validated Demo fills and funding history th
   const parsed=new URL(url);
   if(parsed.pathname==="/api/v5/trade/fills-history")return response([{
    instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
-   billId:"9001",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"-1.25",
+   billId:"9001",tradeId:"trade-1",fillSz:"1",fillPx:"50000",side:"sell",fillTime:"1800000000000",fillPnl:"-1.25",
    fee:"-0.05",feeCcy:"USDT",posSide:"net",subType:"1"
   }]);
   if(parsed.pathname==="/api/v5/account/bills-archive")return response([{
@@ -113,7 +113,7 @@ test("Demo fills history scopes records to an exact exchange order ID",async()=>
   assert.equal(parsed.searchParams.get("ordId"),"123456789");
   return response([{
    instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
-   billId:"9001",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"0",
+   billId:"9001",tradeId:"trade-1",fillSz:"1",fillPx:"50000",side:"sell",fillTime:"1800000000000",fillPnl:"0",
    fee:"-0.01",feeCcy:"USDT",posSide:"net",subType:"1"
   }]);
  });
@@ -123,7 +123,7 @@ test("Demo fills history scopes records to an exact exchange order ID",async()=>
  await assert.rejects(()=>client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"bad"}),/INVALID_HISTORY_ORDER_ID/);
  const mismatch=createClient(async()=>response([{
   instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"987654321",clOrdId:"otherOrder",
-  billId:"9002",tradeId:"trade-2",fillTime:"1800000000000",fillPnl:"0",
+  billId:"9002",tradeId:"trade-2",fillSz:"1",fillPx:"50000",side:"sell",fillTime:"1800000000000",fillPnl:"0",
   fee:"-0.01",feeCcy:"USDT",posSide:"net",subType:"1"
  }]));
  await assert.rejects(()=>mismatch.client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"123456789"}),/OKX_DEMO_FILL_HISTORY_INVALID/);
@@ -320,4 +320,17 @@ test("Demo account client rejects malformed algo history filters and mismatched 
   await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "1" }), /INVALID_ALGO_HISTORY_TIMESTAMP/);
   await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "1800000005000", before: "1800000000000" }), /INVALID_ALGO_HISTORY_RANGE/);
   assert.equal(calls.length, 1);
+});
+
+
+test("Demo fills history rejects missing or invalid execution size, price, and side",async()=>{
+ const base={instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
+  billId:"9001",tradeId:"trade-1",fillSz:"1",fillPx:"50000",side:"sell",fillTime:"1800000000000",
+  fillPnl:"0",fee:"-0.01",feeCcy:"USDT",posSide:"long",subType:"5"};
+ for (const patch of [{fillSz:undefined},{fillSz:"0"},{fillPx:"NaN"},{fillPx:"0"},{side:"close"}]) {
+  const row={...base,...patch};
+  if (patch.fillSz===undefined) delete row.fillSz;
+  const invalid=createClient(async()=>response([row]));
+  await assert.rejects(()=>invalid.client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"123456789"}),/OKX_DEMO_FILL_HISTORY_INVALID/);
+ }
 });

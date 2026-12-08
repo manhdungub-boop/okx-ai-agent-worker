@@ -113,6 +113,9 @@ export function createOkxDemoWorkerAccountClient({
         (ordId!==undefined&&row.ordId!==ordId)||
         typeof row.billId!=="string"||!/^\d{1,24}$/.test(row.billId)||
         typeof row.tradeId!=="string"||!row.tradeId||
+        typeof row.fillSz!=="string"||! /^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(row.fillSz)||(!Number.isFinite(Number(row.fillSz))||Number(row.fillSz)<=0)||
+        typeof row.fillPx!=="string"||! /^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(row.fillPx)||(!Number.isFinite(Number(row.fillPx))||Number(row.fillPx)<=0)||
+        !["buy","sell"].includes(row.side)||
         typeof row.fillTime!=="string"||!/^\d{13}$/.test(row.fillTime)||
         typeof row.fillPnl!=="string"||!row.fillPnl.trim()||!Number.isFinite(Number(row.fillPnl))||
         typeof row.fee!=="string"||!row.fee.trim()||!Number.isFinite(Number(row.fee))||
