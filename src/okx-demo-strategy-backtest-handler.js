@@ -3,6 +3,18 @@ import { loadOkxDemoHistoryCandles } from "./okx-demo-history-candle-loader.js";
 import { runOkxDemoStrategyBacktest } from "./okx-demo-strategy-backtest.js";
 
 const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+const SAFE_FAILURE_CODES=new Set([
+ "INVALID_HISTORY_CANDLE_LOADER","UNTRUSTED_LATEST_CANDLE_PAGE",
+ "UNTRUSTED_HISTORY_CANDLE_PAGE","HISTORY_CANDLE_ROW_INVALID",
+ "INSUFFICIENT_HISTORY_FOR_BACKTEST","HISTORY_CANDLE_PAGE_STALE",
+ "TRUSTED_HISTORY_CANDLES_REQUIRED","HISTORICAL_CANDLE_INVALID",
+ "HISTORICAL_CANDLE_COUNT_INVALID","HISTORICAL_CANDLE_GAP","HISTORICAL_CANDLE_DUPLICATE_TIMESTAMP",
+ "HISTORICAL_CANDLE_DATA_STALE","INVALID_BACKTEST_CONFIGURATION",
+ "DEMO_MODE_REQUIRED","OKX_PUBLIC_REQUEST_TIMEOUT","OKX_PUBLIC_HTTP_ERROR",
+ "OKX_PUBLIC_RESPONSE_TOO_LARGE","OKX_PUBLIC_CONTENT_TYPE_INVALID","OKX_PUBLIC_JSON_INVALID",
+ "OKX_PUBLIC_API_ERROR","OKX_PUBLIC_BODY_STREAM_REQUIRED","OKX_PUBLIC_BODY_INVALID","OKX_CANDLE_COUNT_INVALID","OKX_CANDLE_ROW_INVALID",
+ "OKX_CANDLE_VALUES_INVALID","OKX_CANDLE_CURSOR_NOT_OLDER"
+]);
 const HEADERS={
  "content-type":"application/json; charset=utf-8",
  "cache-control":"no-store, max-age=0",
@@ -14,7 +26,9 @@ function json(body,status=200){return new Response(JSON.stringify(body),{status,
 
 /**
  * Reviewer-authenticated, bounded, public-data-only strategy research endpoint.
- * It loads at most two 300-candle pages and never creates a proposal or order.
+ * Accepts either the app-facing instrumentId or OKX-native instId query name,
+ * but never both. It loads bounded closed-candle history and never creates
+ * a proposal or order.
  */
 export async function handleOkxDemoStrategyBacktestRequest(request,{
  authenticateRequest,fetchImpl=globalThis.fetch,clock=()=>Date.now(),
@@ -24,18 +38,24 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
  if(request.method!=="GET"||url.pathname!=="/api/demo/strategy/backtest")return null;
  if(typeof authenticateRequest!=="function"||typeof fetchImpl!=="function"||
     typeof clock!=="function"||typeof publicClientFactory!=="function"){
-  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE"},503);
+  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE",reason:"RUNTIME_CONFIGURATION_INVALID"},503);
  }
  try{
   const reviewer=await authenticateRequest(request);
   if(!reviewer||!Array.isArray(reviewer.roles)||!reviewer.roles.includes("reviewer")){
    return json({error:"REVIEWER_AUTHENTICATION_REQUIRED"},401);
   }
-  const instrumentValues=url.searchParams.getAll("instrumentId");
-  if(url.searchParams.size!==1||instrumentValues.length!==1||!ALLOWED.has(instrumentValues[0])){
-   return json({error:"INVALID_STRATEGY_INSTRUMENT"},400);
+  const keys=[...url.searchParams.keys()];
+  const instrumentIdValues=url.searchParams.getAll("instrumentId");
+  const instIdValues=url.searchParams.getAll("instId");
+  const validShape=keys.length===1&&
+   ((keys[0]==="instrumentId"&&instrumentIdValues.length===1&&instIdValues.length===0)||
+    (keys[0]==="instId"&&instIdValues.length===1&&instrumentIdValues.length===0));
+  const instrumentId=keys[0]==="instId"?instIdValues[0]:instrumentIdValues[0];
+  if(!validShape||!ALLOWED.has(instrumentId)){
+   return json({error:"INVALID_STRATEGY_INSTRUMENT",
+    allowedInstruments:[...ALLOWED],acceptedParameterNames:["instrumentId","instId"]},400);
   }
-  const instrumentId=instrumentValues[0];
   const publicClient=publicClientFactory({fetchImpl,timeoutMs:5000});
   const history=await loadOkxDemoHistoryCandles({
    mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:2,minCandles:500
@@ -54,7 +74,9 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
    outOfSample:backtest.outOfSample.metrics,
    researchGate:backtest.gate
   });
- }catch{
-  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE"},503);
+ }catch(error){
+  const code=typeof error?.message==="string"&&SAFE_FAILURE_CODES.has(error.message)
+   ?error.message:"UNCLASSIFIED_BACKTEST_FAILURE";
+  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE",reason:code},503);
  }
 }

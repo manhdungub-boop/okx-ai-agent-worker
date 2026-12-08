@@ -12,22 +12,13 @@ function numeric(value, code = "OKX_RESPONSE_INVALID") {
 async function requestJson(fetchImpl, path, timeoutMs) {
   const controller = new AbortController();
   let timer;
-  try {
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new Error("OKX_PUBLIC_REQUEST_TIMEOUT"));
-      }, timeoutMs);
+  const operation = (async () => {
+    const response = await fetchImpl(API_BASE + path, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      redirect: "error",
+      signal: controller.signal
     });
-    const response = await Promise.race([
-      fetchImpl(API_BASE + path, {
-        method: "GET",
-        headers: { accept: "application/json" },
-        redirect: "error",
-        signal: controller.signal
-      }),
-      timeout
-    ]);
     if (!response || response.status !== 200 || response.ok !== true) fail("OKX_PUBLIC_HTTP_ERROR");
     const declared = response.headers?.get?.("content-length");
     if (declared !== null && declared !== undefined) {
@@ -36,13 +27,45 @@ async function requestJson(fetchImpl, path, timeoutMs) {
     }
     const type = response.headers?.get?.("content-type") ?? "";
     if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_PUBLIC_CONTENT_TYPE_INVALID");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_PUBLIC_RESPONSE_TOO_LARGE");
+    const reader = response.body?.getReader?.();
+    if (!reader) fail("OKX_PUBLIC_BODY_STREAM_REQUIRED");
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) fail("OKX_PUBLIC_BODY_INVALID");
+        total += value.byteLength;
+        if (total > MAX_RESPONSE_BYTES) {
+          try { await reader.cancel(); } catch {}
+          fail("OKX_PUBLIC_RESPONSE_TOO_LARGE");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
     let body;
     try { body = JSON.parse(new TextDecoder().decode(bytes)); }
     catch { fail("OKX_PUBLIC_JSON_INVALID"); }
     if (!body || body.code !== "0" || !Array.isArray(body.data)) fail("OKX_PUBLIC_API_ERROR");
     return body.data;
+  })();
+  try {
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("OKX_PUBLIC_REQUEST_TIMEOUT"));
+      }, timeoutMs);
+    });
+    return await Promise.race([operation, timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -115,15 +138,17 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  async function getCandles(instId, bar = "5m", limit = 100) {
+  async function getCandles(instId, bar = "5m", limit = 100, after) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     const bars = new Set(["1m","3m","5m","15m","30m","1H","2H","4H","1D"]);
-    if (!bars.has(bar) || !Number.isSafeInteger(limit) || limit < 30 || limit > 300) {
+    if (!bars.has(bar) || !Number.isSafeInteger(limit) || limit < 30 || limit > 300 ||
+        (after !== undefined && (typeof after !== "string" || !/^\d{13}$/.test(after)))) {
       fail("INVALID_CANDLE_QUERY");
     }
+    const params = new URLSearchParams({instId,bar,limit:String(limit)});
+    if (after !== undefined) params.set("after",after);
     const rows = await requestJson(fetchImpl,
-      "/api/v5/market/candles?instId=" + encodeURIComponent(instId) +
-      "&bar=" + encodeURIComponent(bar) + "&limit=" + String(limit), timeoutMs);
+      "/api/v5/market/candles?" + params.toString(), timeoutMs);
     if (rows.length < 30 || rows.length > limit) fail("OKX_CANDLE_COUNT_INVALID");
     for (const row of rows) {
       if (!Array.isArray(row) || row.length < 9 || typeof row[0] !== "string" ||
@@ -135,6 +160,9 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
           open<=0 || high<=0 || low<=0 || close<=0 || volume<0 ||
           high<Math.max(open,close,low) || low>Math.min(open,close,high)) {
         fail("OKX_CANDLE_VALUES_INVALID");
+      }
+      if (after !== undefined && Number(row[0]) >= Number(after)) {
+        fail("OKX_CANDLE_CURSOR_NOT_OLDER");
       }
     }
     return Object.freeze({

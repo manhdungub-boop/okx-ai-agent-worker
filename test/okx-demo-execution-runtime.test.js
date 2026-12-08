@@ -135,3 +135,76 @@ test("authenticated read-only account health verifies Demo private REST without 
  assert.equal(calls.length,4);
  assert.deepEqual(calls.map(x=>x.path).sort(),Object.keys(responses).sort());
 });
+
+
+test("authenticated Reviewer reaches the read-only backtest through the Preview runtime",async()=>{
+ const now=1800000000000,sessionSecret="s".repeat(43),calls=[];
+ const session={subject:"reviewer-subject",absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000};
+ const env=oauthEnv({
+  OKX_DEMO_EXECUTION_ENABLED:"false",
+  OKX_DEMO_ORDER_WRITES_ENABLED:"false",
+  OKX_DEMO_EXECUTION_LEDGER:{
+   idFromName(name){assert.equal(name,"okx-demo-execution-v1:oauth-test-scope");return "oauth-object-id";},
+   get(){return {
+    async createOAuthTransaction(){return {created:true};},
+    async consumeOAuthTransaction(){return null;},
+    async createReviewerSession(){return {created:true};},
+    async resolveReviewerSession(input){
+     assert.match(input.sessionHash,/^[a-f0-9]{64}$/);
+     return session;
+    },
+    async touchReviewerSession(){return session;},
+    async revokeReviewerSession(){return {revoked:true};},
+    async admitOAuthStart(){return {allowed:true,retryAt:now+60000};}
+   };}
+  }
+ });
+ function candleRows(start,count){
+  const rows=[];let prior=50000;
+  for(let i=0;i<start;i++)prior=50000+i*0.03+150*Math.sin(i/12);
+  for(let i=0;i<count;i++){
+   const index=start+i,close=50000+index*0.03+150*Math.sin(index/12);
+   const open=prior,high=Math.max(open,close)+25,low=Math.min(open,close)-25;
+   const ts=now-(600-index)*300000;
+   rows.push([String(ts),String(open),String(high),String(low),String(close),"100","1","1","1"]);
+   prior=close;
+  }
+  return rows.reverse();
+ }
+ const fetchImpl=async(url,init)=>{
+  const parsed=new URL(url);
+  calls.push({path:parsed.pathname+parsed.search,method:init.method,headers:init.headers});
+  assert.equal(parsed.origin,"https://www.okx.com");
+  assert.equal(init.method,"GET");
+  assert.equal(init.redirect,"error");
+  assert.equal("authorization" in init.headers,false);
+  assert.equal("OK-ACCESS-KEY" in init.headers,false);
+  assert.equal(parsed.pathname,"/api/v5/market/candles");
+  const after=parsed.searchParams.get("after");
+  const data=after===null?candleRows(300,300):candleRows(0,300);
+  if(after!==null)assert.equal(after,String(now-300*300000));
+  assert.ok(data);
+  return new Response(JSON.stringify({code:"0",msg:"",data}),{
+   status:200,headers:{"content-type":"application/json"}
+  });
+ };
+ const handle=await createOkxDemoExecutionRuntime({
+  env,fetchImpl,cryptoProvider:webcrypto,clock:()=>now
+ });
+ const response=await handle(new Request(
+  "https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP",
+  {headers:{cookie:"__Host-okx_reviewer_session="+sessionSecret}}
+ ));
+ assert.equal(response.status,200);
+ const body=await response.json();
+ assert.equal(body.mode,"demo");
+ assert.equal(body.readOnly,true);
+ assert.equal(body.ordersSubmitted,false);
+ assert.equal(body.proposalCreated,false);
+ assert.equal(body.instrumentId,"BTC-USDT-SWAP");
+ assert.equal(body.candleCount,600);
+ assert.equal(body.historyPages,2);
+ assert.equal(typeof body.researchGate.passed,"boolean");
+ assert.equal(calls.length,2);
+ assert.ok(calls.every(call=>call.path.includes("BTC-USDT-SWAP")));
+});

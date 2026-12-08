@@ -41,7 +41,7 @@ test("fails closed on untrusted, stale, gapped, or too-short historical candles"
   payload:payload(400),clock:()=>now}),/HISTORICAL_CANDLE_COUNT_INVALID/);
  const stale=payload();stale.data[stale.data.length-1][0]=String(now-10000000);
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:stale,clock:()=>now}),/HISTORICAL_CANDLE_DATA_STALE|HISTORICAL_CANDLE_GAP/);
+  payload:stale,clock:()=>now}),/HISTORICAL_CANDLE_DATA_STALE|HISTORICAL_CANDLE_GAP|HISTORICAL_CANDLE_INVALID/);
 });
 
 test("rejects unsupported instrument and invalid strategy assumptions",()=>{
@@ -50,4 +50,16 @@ test("rejects unsupported instrument and invalid strategy assumptions",()=>{
   payload:good,clock:()=>now}),/TRUSTED_HISTORY_CANDLES_REQUIRED/);
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
   payload:good,clock:()=>now,targetAtr:1}),/INVALID_BACKTEST_CONFIGURATION/);
+});
+
+
+test("rejects unaligned and duplicate 5m candle timestamps",()=>{
+ const unaligned=payload();
+ unaligned.data[500][0]=String(Number(unaligned.data[500][0])+1000);
+ assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
+  payload:unaligned,clock:()=>now}),/HISTORICAL_CANDLE_INVALID/);
+ const duplicate=payload();
+ duplicate.data[500][0]=duplicate.data[499][0];
+ assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
+  payload:duplicate,clock:()=>now}),/HISTORICAL_CANDLE_DUPLICATE_TIMESTAMP/);
 });
