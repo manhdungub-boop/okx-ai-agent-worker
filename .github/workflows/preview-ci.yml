@@ -98,7 +98,29 @@ jobs:
               `${path} must be protected for unauthenticated callers; got HTTP ${response.status}`);
           }
 
-          console.log('Preview runtime smoke passed: landing page, session guard, Google OAuth redirect, and protected read-only APIs.');
-          console.log(`OAuth callback verified: ${new URL(callback).host}${new URL(callback).pathname}`);
-          console.log('No login was completed and no OKX order endpoint was called.');
+          const scan = await get('/api/demo/strategy/scan');
+          assert.equal(scan.status, 200, `Public OKX strategy scan must return HTTP 200; got ${scan.status}`);
+          const scanBody = await scan.json();
+          assert.equal(scanBody.mode, 'demo');
+          assert.equal(scanBody.source, 'OKX_PUBLIC_READ_ONLY_STRATEGY_SCANNER');
+          assert.equal(scanBody.readOnly, true);
+          assert.equal(scanBody.ordersSubmitted, false);
+          assert.equal(scanBody.executionEnabled, false);
+          assert.equal(scanBody.strategy, 'EMA_CROSS_LONG_V1');
+          assert.deepEqual(
+            scanBody.results.map((item) => item.instrumentId).sort(),
+            ['BTC-USDT-SWAP', 'ETH-USDT-SWAP'],
+            'Scanner must return only the two explicitly approved OKX Demo instruments',
+          );
+          for (const item of scanBody.results) {
+            assert.ok(item.market.markPrice > 0, `${item.instrumentId} mark price must be positive`);
+            assert.ok(Number.isSafeInteger(item.market.marketDataTimestamp));
+            assert.ok(Date.now() - item.market.marketDataTimestamp <= 30_000,
+              `${item.instrumentId} public market data must be fresh`);
+            assert.ok(['WAIT', 'BULLISH_SETUP', 'BEARISH_RISK', 'OVERBOUGHT_RISK', 'OVERSOLD_WATCH']
+              .includes(item.signal.signal), `${item.instrumentId} signal must be from the allowlist`);
+          }
+
+          console.log('Preview runtime smoke passed: landing page, session guard, Google OAuth redirect, protected private APIs, and fresh public OKX BTC/ETH strategy scan.');
+          console.log('Safety verified: public GET-only scan; no reviewer session, OKX private endpoint, proposal, or order was used.');
           NODE
