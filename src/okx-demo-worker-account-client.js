@@ -15,6 +15,24 @@ function fail(code) { throw new Error(code); }
 async function readJsonResponse(response) {
   if (!response || !Number.isInteger(response.status)) fail("OKX_DEMO_HTTP_ERROR");
   const contentLength = response.headers?.get?.("content-length");
+  if (response.status !== 200 || response.ok !== true) {
+    let code = "UNKNOWN";
+    const length = contentLength === null || contentLength === undefined ? null : Number(contentLength);
+    if (length === null || (Number.isSafeInteger(length) && length >= 0 && length <= MAX_RESPONSE_BYTES)) {
+      try {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const contentType = response.headers?.get?.("content-type") ?? "";
+        if (bytes.byteLength <= MAX_RESPONSE_BYTES &&
+            /^application\\/(?:[a-z0-9.+-]+\\+)?json(?:\\s*;|$)/i.test(contentType)) {
+          const body = JSON.parse(new TextDecoder().decode(bytes));
+          if (typeof body?.code === "string" && /^\\d{5}$/.test(body.code)) code = body.code;
+        }
+      } catch {
+        // Non-200 bodies are optional diagnostics; preserve the HTTP status safely.
+      }
+    }
+    fail("OKX_DEMO_HTTP_STATUS_" + response.status + "_API_CODE_" + code);
+  }
   if (contentLength !== null && contentLength !== undefined) {
     const length = Number(contentLength);
     if (!Number.isSafeInteger(length) || length < 0 || length > MAX_RESPONSE_BYTES) {
@@ -24,7 +42,7 @@ async function readJsonResponse(response) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_DEMO_RESPONSE_TOO_LARGE");
   const contentType = response.headers?.get?.("content-type") ?? "";
-  if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
+  if (!/^application\\/(?:[a-z0-9.+-]+\\+)?json(?:\\s*;|$)/i.test(contentType)) {
     fail("OKX_DEMO_CONTENT_TYPE_INVALID");
   }
   let body;
@@ -33,12 +51,8 @@ async function readJsonResponse(response) {
   } catch {
     fail("OKX_DEMO_JSON_INVALID");
   }
-  if (response.status !== 200 || response.ok !== true) {
-    const code = typeof body?.code === "string" && /^\d{5}$/.test(body.code) ? body.code : "UNKNOWN";
-    fail("OKX_DEMO_HTTP_STATUS_" + response.status + "_API_CODE_" + code);
-  }
   if (body?.code !== "0" || !Array.isArray(body.data)) {
-    const code = typeof body?.code === "string" && /^\d{5}$/.test(body.code) ? body.code : "UNKNOWN";
+    const code = typeof body?.code === "string" && /^\\d{5}$/.test(body.code) ? body.code : "UNKNOWN";
     fail("OKX_DEMO_API_CODE_" + code);
   }
   return body.data;
