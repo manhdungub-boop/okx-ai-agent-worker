@@ -12,7 +12,7 @@ function rows(start,count){
  return result;
 }
 
-test("loads bounded contiguous 5m history through the recent candles endpoint cursor",async()=>{
+test("loads bounded contiguous 5m history through the history-candles cursor",async()=>{
  const calls=[];
  const publicClient={
   async getCandles(instId,bar,limit,after){
@@ -22,7 +22,7 @@ test("loads bounded contiguous 5m history through the recent candles endpoint cu
   }
  };
  const result=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId:"BTC-USDT-SWAP",
-  clock:()=>now,pageSize:300,maxPages:2,minCandles:500});
+  clock:()=>now,pageSize:100,maxPages:6,minCandles:500});
  assert.equal(result.data.length,600);
  assert.equal(result.pagesFetched,2);
  assert.equal(result.data[0][0],String(now-600*300000));
@@ -40,7 +40,7 @@ test("fails closed when a cursor page contains records newer than the cursor",as
    data:after===undefined?rows(300,300):rows(300,300)};
  }};
  await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",publicClient,
-  instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:300,maxPages:2,minCandles:500}),
+  instrumentId:"BTC-USDT-SWAP",clock:()=>now,pageSize:100,maxPages:6,minCandles:500}),
   /HISTORY_CANDLE_CURSOR_NOT_OLDER/);
  assert.equal(call,2);
 });
@@ -56,6 +56,6 @@ test("fails closed when history is untrusted or too short",async()=>{
 
 test("enforces hard pagination bounds and allowlisted instruments",async()=>{
  await assert.rejects(()=>loadOkxDemoHistoryCandles({mode:"demo",instrumentId:"DOGE-USDT-SWAP",
-  publicClient:{getCandles(){}},pageSize:300,maxPages:2,minCandles:500}),
+  publicClient:{getCandles(){},getHistoryCandles(){}},pageSize:100,maxPages:6,minCandles:500}),
   /INVALID_HISTORY_CANDLE_LOADER/);
 });
