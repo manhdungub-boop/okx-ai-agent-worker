@@ -10,9 +10,9 @@ function parseCandles(payload,instrumentId){
  for(const row of payload.data){
   if(!Array.isArray(row)||row.length<9||typeof row[0]!=="string"||!/^\d{13}$/.test(row[0])||String(row[8])!=="1")continue;
   const [ts,o,h,l,c,v]=row.slice(0,6).map(Number);
-  if(![ts,o,h,l,c,v].every(finite)||ts<=0||o<=0||h<=0||l<=0||c<=0||v<0||
+  if(![ts,o,h,l,c,v].every(finite)||ts<=0||ts%BAR_MS!==0||o<=0||h<=0||l<=0||c<=0||v<0||
     h<Math.max(o,c,l)||l>Math.min(o,c,h))fail("HISTORICAL_CANDLE_INVALID");
-  map.set(ts,{ts,open:o,high:h,low:l,close:c,volume:v});
+  if(map.has(ts))fail("HISTORICAL_CANDLE_DUPLICATE_TIMESTAMP");\n  map.set(ts,{ts,open:o,high:h,low:l,close:c,volume:v});
  }
  const candles=[...map.values()].sort((a,b)=>a.ts-b.ts);
  if(candles.length<500||candles.length>30000)fail("HISTORICAL_CANDLE_COUNT_INVALID");
