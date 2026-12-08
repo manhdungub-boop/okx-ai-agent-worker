@@ -3,23 +3,17 @@ import worker from "./okx-demo-worker.js";
 import { createOkxDemoSnapshotLedgerRpcClass } from "./okx-demo-worker-durable-object.js";
 import { createOkxDemoExecutionLedgerRpcClass } from "./okx-demo-execution-durable-object.js";
 import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-session-authenticator.js";
-import { getOkxDemoExecutionLedgerStub } from "./okx-demo-execution-ledger-binding.js";
+import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 import { createOkxLiveReadOnlyAccountHandler } from "./okx-live-readonly-handler.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
 export const OkxDemoExecutionLedger = createOkxDemoExecutionLedgerRpcClass(DurableObject);
 
 async function handleLiveReadOnly(request, env) {
-  const scopeId = env?.OKX_DEMO_EXECUTION_ENABLED === "true"
-    ? env?.OKX_DEMO_EXECUTION_SCOPE_ID
-    : env?.OKX_DEMO_OAUTH_SCOPE_ID;
-  if (typeof scopeId !== "string" || !scopeId.trim()) {
-    return new Response(JSON.stringify({ error: "LIVE_ACCOUNT_READ_UNAVAILABLE" }), {
-      status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
-    });
-  }
   try {
-    const ledger = getOkxDemoExecutionLedgerStub(env, scopeId);
+    // Live reviewer sessions must use a separately provisioned Live namespace.
+    // Deliberately do not fall back to either Demo ledger or Demo OAuth scope.
+    const ledger = getOkxLiveReviewerLedgerStub(env);
     const authenticateRequest = createGoogleReviewerSessionAuthenticator({
       executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now()
     });
