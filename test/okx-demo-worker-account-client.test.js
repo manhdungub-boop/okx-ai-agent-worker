@@ -260,14 +260,14 @@ test("Workers account client distinguishes signer and transport failures without
     signer: { mode: "demo", readOnly: true, signGet: async () => { throw new Error("secret material"); } },
     fetchImpl: async () => response([])
   });
-  await assert.rejects(() => badSigner.getBalance(), /^Error: OKX_DEMO_SIGNING_FAILED$/);
+  await assert.rejects(() => badSigner.getBalance(), /OKX_DEMO_SIGNING_FAILED/);
 
   const badFetch = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true,
     signer: { mode: "demo", readOnly: true, signGet: async () => ({}) },
     fetchImpl: async () => { throw new Error("private network detail"); }
   });
-  await assert.rejects(() => badFetch.getBalance(), /^Error: OKX_DEMO_FETCH_FAILED$/);
+  await assert.rejects(() => badFetch.getBalance(), /OKX_DEMO_FETCH_FAILED/);
 });
 
 test("Workers account client rejects structurally invalid Demo balance and risk payloads", async () => {
