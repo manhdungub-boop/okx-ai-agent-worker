@@ -119,7 +119,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     const bars = new Set(["1m","3m","5m","15m","30m","1H","2H","4H","1D"]);
     if (!bars.has(bar) || !Number.isSafeInteger(limit) || limit < 30 || limit > 300 ||
-        (after !== undefined && (typeof after !== "string" || !/^\\d{13}$/.test(after)))) {
+        (after !== undefined && (typeof after !== "string" || !/^\d{13}$/.test(after)))) {
       fail("INVALID_CANDLE_QUERY");
     }
     const params = new URLSearchParams({instId,bar,limit:String(limit)});
@@ -129,7 +129,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     if (rows.length < 30 || rows.length > limit) fail("OKX_CANDLE_COUNT_INVALID");
     for (const row of rows) {
       if (!Array.isArray(row) || row.length < 9 || typeof row[0] !== "string" ||
-          !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
+          !/^\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[8]))) {
         fail("OKX_CANDLE_ROW_INVALID");
       }
       const [open,high,low,close,volume]=row.slice(1,6).map(Number);
