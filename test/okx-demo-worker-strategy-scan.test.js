@@ -83,10 +83,11 @@ test("read-only strategy scan handler hides upstream details and caches transien
  assert.equal(calls,callCount);
 });
 
-test("OKX public fetch retries a 429 once after the server Retry-After delay",async()=>{
+test("OKX public fetch retries a 429 with a minimum bounded Retry-After delay",async()=>{
  const successfulCalls=[];
  const successfulFetch=mockFetch(successfulCalls);
  let calls=0;
+ const delays=[];
  const fetchWithOneRateLimit=async(...args)=>{
   calls++;
   if(calls===1) return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
@@ -94,11 +95,38 @@ test("OKX public fetch retries a 429 once after the server Retry-After delay",as
   });
   return successfulFetch(...args);
  };
- const result=await runOkxDemoStrategyScan(fetchWithOneRateLimit,()=>now);
+ const result=await runOkxDemoStrategyScan(fetchWithOneRateLimit,()=>now,async ms=>delays.push(ms));
  assert.equal(result.readOnly,true);
  assert.equal(result.ordersSubmitted,false);
  assert.equal(result.executionEnabled,false);
+ assert.deepEqual(delays,[1000]);
  assert.ok(calls>successfulCalls.length);
+ assert.ok(successfulCalls.length>0);
+});
+
+test("OKX public fetch uses bounded exponential backoff for repeated 429 responses",async()=>{
+ const successfulCalls=[];
+ const successfulFetch=mockFetch(successfulCalls);
+ let targetUrl=null;
+ let targetCalls=0;
+ const delays=[];
+ const fetchWithTwoRateLimits=async(url,...args)=>{
+  const currentUrl=String(url);
+  if(targetUrl===null) targetUrl=currentUrl;
+  if(currentUrl===targetUrl && targetCalls<2){
+   targetCalls++;
+   return new Response(JSON.stringify({code:"50011",msg:"rate limit",data:[]}),{
+    status:429,headers:{"content-type":"application/json"}
+   });
+  }
+  return successfulFetch(url,...args);
+ };
+ const result=await runOkxDemoStrategyScan(fetchWithTwoRateLimits,()=>now,async ms=>delays.push(ms));
+ assert.equal(result.readOnly,true);
+ assert.equal(result.ordersSubmitted,false);
+ assert.equal(result.executionEnabled,false);
+ assert.equal(targetCalls,2);
+ assert.deepEqual(delays,[1000,2000]);
  assert.ok(successfulCalls.length>0);
 });
 
