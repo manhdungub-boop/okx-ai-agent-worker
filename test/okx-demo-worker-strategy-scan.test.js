@@ -13,6 +13,7 @@ function mockFetch(calls){
   const u=new URL(url),id=u.searchParams.get("instId");
   if(u.pathname.endsWith("/public/instruments"))return response([instrument(id)]);
   if(u.pathname.endsWith("/market/ticker"))return response([{instId:id,last:"50000",bidPx:"49999",askPx:"50001",ts:String(now-1000)}]);
+  if(u.pathname.endsWith("/market/candles"))return response(Array.from({length:50},(_,i)=>{const close=50000+i*10;return [String(now-300000*(50-i)),String(close-5),String(close+10),String(close-10),String(close), "100","1","1","1"];}));
   if(u.pathname.endsWith("/public/mark-price"))return response([{instId:id,markPx:"50000",ts:String(now-1000)}]);
   if(u.pathname.endsWith("/public/funding-rate"))return response([{instId:id,fundingRate:"0.0001",nextFundingTime:String(now+3600000)}]);
   if(u.pathname.endsWith("/market/candles")){
