@@ -17,17 +17,11 @@ function candleRows(start,count){
 }
 function publicClient(expectedInstrument="BTC-USDT-SWAP"){
  return {
-  async getCandles(instrumentId,bar,limit){
-   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,100);
+  async getCandles(instrumentId,bar,limit,after){
+   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,300);
+   if(after!==undefined)assert.match(after,/^[0-9]{13}$/);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
-    data:candleRows(500,100)};
-  },
-  async getHistoryCandles(instrumentId,bar,limit,after){
-   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,100);
-   assert.match(after,/^[0-9]{13}$/);
-   const cursorIndex=600-(now-Number(after))/300000;
-   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
-    data:candleRows(cursorIndex-100,100)};
+    data:after===undefined?candleRows(300,300):candleRows(0,300)};
   }
  };
 }
@@ -59,7 +53,7 @@ test("reviewer strategy backtest accepts OKX-native instId and returns read-only
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
  assert.equal(body.candleCount,600);
- assert.equal(body.historyPages,6);
+ assert.equal(body.historyPages,2);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
  assert.equal(body.inSample.trades,undefined);
