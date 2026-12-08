@@ -8,9 +8,12 @@ const now = 1800000000000;
 const liveOrigin = "https://live-preview.example.test";
 const env = {
   OKX_LIVE_PREVIEW_ORIGIN: liveOrigin,
-  GOOGLE_OAUTH_CLIENT_ID: "okx-preview-client-id.apps.googleusercontent.com",
-  GOOGLE_OAUTH_CLIENT_SECRET: "test-client-secret",
-  GOOGLE_REVIEWER_SUBJECTS: "reviewer-subject"
+  GOOGLE_OAUTH_CLIENT_ID: "demo-preview-client-id.apps.googleusercontent.com",
+  GOOGLE_OAUTH_CLIENT_SECRET: "demo-client-secret",
+  GOOGLE_LIVE_OAUTH_CLIENT_ID: "live-preview-client-id.apps.googleusercontent.com",
+  GOOGLE_LIVE_OAUTH_CLIENT_SECRET: "live-client-secret",
+  GOOGLE_REVIEWER_SUBJECTS: "demo-reviewer-subject",
+  GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
 };
 const cookies = {
   transaction: "__Host-okx_live_oauth_tx",
@@ -40,6 +43,7 @@ test("Live OAuth uses its own callback URI, transaction cookie and route prefix"
     fetchImpl: async () => { throw new Error("unexpected network"); },
     cryptoProvider: webcrypto, clock: () => now,
     routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+    clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID", clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET",
     logoutPath: "/auth/google/live/logout", diagnosticsEnabled: false, cookieNames: cookies
   });
   const response = await handler(new Request(liveOrigin + "/auth/google/live/start", {
@@ -48,10 +52,28 @@ test("Live OAuth uses its own callback URI, transaction cookie and route prefix"
   assert.equal(response.status, 302);
   const authorization = new URL(response.headers.get("location"));
   assert.equal(authorization.searchParams.get("redirect_uri"), liveOrigin + "/auth/google/live/callback");
+  assert.equal(authorization.searchParams.get("client_id"), env.GOOGLE_LIVE_OAUTH_CLIENT_ID);
+  assert.notEqual(authorization.searchParams.get("client_id"), env.GOOGLE_OAUTH_CLIENT_ID);
   assert.match(response.headers.get("set-cookie"), /__Host-okx_live_oauth_tx=/);
   assert.doesNotMatch(response.headers.get("set-cookie"), /__Host-okx_oauth_tx=/);
   assert.equal(ledger.calls.filter(([name]) => name === "createTransaction").length, 1);
   assert.equal(await handler(new Request(liveOrigin + "/auth/google/sub-diagnostic/start")), null);
+});
+
+test("Live OAuth fails closed when dedicated credentials are missing", async () => {
+  const { GOOGLE_LIVE_OAUTH_CLIENT_ID, ...withoutLiveClientId } = env;
+  const handler = createGoogleReviewerOAuthHandler({
+    env: withoutLiveClientId, executionLedger: makeLedger(), authenticateGoogle: async () => null,
+    fetchImpl: async () => { throw new Error("unexpected network"); },
+    cryptoProvider: webcrypto, clock: () => now,
+    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+    clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID", clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET",
+    logoutPath: "/auth/google/live/logout", diagnosticsEnabled: false, cookieNames: cookies
+  });
+  const response = await handler(new Request(liveOrigin + "/auth/google/live/start", {
+    headers: { "cf-connecting-ip": "203.0.113.20" }
+  }));
+  assert.equal(response.status, 503);
 });
 
 test("Live logout route clears only Live cookies", async () => {
