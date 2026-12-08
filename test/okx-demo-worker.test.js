@@ -173,6 +173,14 @@ test("Worker allows only the authenticated read-only account health route while 
  assert.deepEqual(await response.json(),{error:"DEMO_EXECUTION_UNAVAILABLE"});
 });
 
+test("Worker routes read-only risk diagnostics while Demo order writes remain disabled",async()=>{
+ const response=await worker.fetch(new Request("https://preview.invalid/api/demo/risk/diagnostics"),{
+  OKX_DEMO_EXECUTION_ENABLED:"false",OKX_DEMO_ORDER_WRITES_ENABLED:"false"
+ });
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:"DEMO_EXECUTION_UNAVAILABLE"});
+});
+
 test("Worker routes reviewer strategy backtest through Preview auth while execution is disabled",async()=>{
  const response=await worker.fetch(new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),{
   OKX_DEMO_EXECUTION_ENABLED:"false"
