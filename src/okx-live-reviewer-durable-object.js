@@ -39,8 +39,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       });
     }
 
-    async admitOAuthStart({
-      await this.ready; now, bucket } = {}) {
+    async admitOAuthStart({ now, bucket } = {}) {
+      await this.ready;
       if (!Number.isSafeInteger(now) || now <= 0 || !validHash(bucket)) fail("INVALID_LIVE_OAUTH_ADMISSION");
       return this.#transaction(sql => {
         const windowMs = 10 * 60 * 1000, limit = 5, maxActiveBuckets = 1000;
@@ -60,8 +60,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }, now);
     }
 
-    async createOAuthTransaction(input = {
-      await this.ready;}) {
+    async createOAuthTransaction(input = {}) {
+      await this.ready;
       const { stateHash, cookieHash, nonce, codeVerifier, redirectUri, now, expiresAt } = input;
       if (!validHash(stateHash) || !validHash(cookieHash) ||
           typeof nonce !== "string" || !/^[A-Za-z0-9._~-]{16,256}$/.test(nonce) ||
@@ -78,8 +78,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }, now);
     }
 
-    async consumeOAuthTransaction({
-      await this.ready; stateHash, cookieHash, now } = {}) {
+    async consumeOAuthTransaction({ stateHash, cookieHash, now } = {}) {
+      await this.ready;
       if (!validHash(stateHash) || !validHash(cookieHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_OAUTH_TRANSACTION_LOOKUP");
       return this.#transaction(sql => {
         const row = sql.exec("SELECT cookie_hash,nonce,code_verifier,redirect_uri,expires_at FROM okx_live_oauth_transactions WHERE state_hash = ?", stateHash).toArray()[0];
@@ -90,8 +90,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }, now);
     }
 
-    async createReviewerSession({
-      await this.ready; sessionHash, subject, createdAt, now, absoluteExpiresAt, idleExpiresAt } = {}) {
+    async createReviewerSession({ sessionHash, subject, createdAt, now, absoluteExpiresAt, idleExpiresAt } = {}) {
+      await this.ready;
       if (!validHash(sessionHash) || typeof subject !== "string" || !subject.trim() || subject.length > 256 ||
           !this.allowedSubjects.has(subject) || !Number.isSafeInteger(now) || createdAt !== now ||
           !Number.isSafeInteger(absoluteExpiresAt) || absoluteExpiresAt <= now || absoluteExpiresAt - now > 12 * 60 * 60 * 1000 ||
@@ -105,8 +105,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }, now);
     }
 
-    async resolveReviewerSession({
-      await this.ready; sessionHash, now } = {}) {
+    async resolveReviewerSession({ sessionHash, now } = {}) {
+      await this.ready;
       if (!validHash(sessionHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_REVIEWER_SESSION_LOOKUP");
       return this.#transaction(sql => {
         const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
@@ -116,8 +116,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }, now);
     }
 
-    async touchReviewerSession({
-      await this.ready; sessionHash } = {}) {
+    async touchReviewerSession({ sessionHash } = {}) {
+      await this.ready;
       if (!validHash(sessionHash)) fail("INVALID_LIVE_REVIEWER_SESSION_TOUCH");
       const now = this.operationClock();
       if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_LIVE_REVIEWER_CLOCK");
@@ -130,8 +130,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }, now);
     }
 
-    async revokeReviewerSession({
-      await this.ready; sessionHash, now } = {}) {
+    async revokeReviewerSession({ sessionHash, now } = {}) {
+      await this.ready;
       if (!validHash(sessionHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_REVIEWER_SESSION_REVOCATION");
       return this.#transaction(sql => {
         const row = sql.exec("SELECT revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
