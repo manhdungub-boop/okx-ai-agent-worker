@@ -48,7 +48,7 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
    publicClientFactory:()=>{dataCalls++;return publicClient();}}
  );
- assert.equal(response.status,200);
+ assert.equal(response.status,200,JSON.stringify(await response.clone().json()));
  const body=await response.json();
  assert.equal(body.mode,"demo");
  assert.equal(body.readOnly,true);
@@ -85,7 +85,7 @@ test("backtest failures expose only allowlisted diagnostic codes",async()=>{
  const response=await handleOkxDemoStrategyBacktestRequest(
   new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
-   publicClientFactory:()=>({getCandles:async()=>{throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");}})}
+   publicClientFactory:()=>({getCandles:async()=>{throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");},getHistoryCandles:async()=>[]})}
  );
  assert.equal(response.status,503);
  assert.deepEqual(await response.json(),{
@@ -94,7 +94,7 @@ test("backtest failures expose only allowlisted diagnostic codes",async()=>{
  const hidden=await handleOkxDemoStrategyBacktestRequest(
   new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
-   publicClientFactory:()=>({getCandles:async()=>{throw new Error("secret-api-key-must-not-leak");}})}
+   publicClientFactory:()=>({getCandles:async()=>{throw new Error("secret-api-key-must-not-leak");},getHistoryCandles:async()=>[]})}
  );
  assert.deepEqual(await hidden.json(),{
   error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"BACKTEST_PROCESSING_FAILED"
