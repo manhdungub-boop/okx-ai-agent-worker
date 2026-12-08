@@ -106,8 +106,10 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
   if (s.weeklyRealizedLossUsdt >= policy.weeklyLossLimitUsdt) return deny("WEEKLY_LOSS_STOP");
   if (s.strategyDrawdownUsdt >= policy.maxDrawdownUsdt) return deny("DRAWDOWN_STOP");
 
-  const positions = s.openPositions ?? [];
-  if (!Array.isArray(positions)) return deny("INVALID_LIVE_POSITION_STATE");
+  // A missing position snapshot is not equivalent to a verified flat account.
+  // Fail closed: only an explicit reconciled array can establish current exposure.
+  if (!Array.isArray(s.openPositions)) return deny("INVALID_LIVE_POSITION_STATE");
+  const positions = s.openPositions;
   if (positions.length >= policy.maxConcurrentPositions) return deny("CONCURRENT_POSITION_LIMIT");
   let exposure = 0, usedMargin = 0;
   for (const position of positions) {
