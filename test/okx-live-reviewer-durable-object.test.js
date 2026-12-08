@@ -5,13 +5,27 @@ import { createOkxLiveReviewerLedgerRpcClass } from "../src/okx-live-reviewer-du
 class Base {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; }
 }
+function contextFixture() {
+  const statements = [];
+  return {
+    statements,
+    blockConcurrencyWhile(callback) { return Promise.resolve(callback()); },
+    storage: {
+      sql: { exec(statement) { statements.push(statement); return { toArray: () => [] }; } },
+      transactionSync(callback) { return callback(); }
+    }
+  };
+}
 
 test("Live reviewer Durable Object exposes only OAuth and session RPC methods", () => {
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
-  const instance = new LiveLedger({}, {
+  const ctx = contextFixture();
+  const instance = new LiveLedger(ctx, {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     GOOGLE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
+  assert.equal(ctx.statements.length, 3);
+  assert.ok(ctx.statements.every(statement => statement.startsWith("CREATE TABLE IF NOT EXISTS")));
   for (const method of [
     "admitOAuthStart", "createOAuthTransaction", "consumeOAuthTransaction",
     "createReviewerSession", "resolveReviewerSession", "touchReviewerSession",
@@ -25,7 +39,7 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
 
 test("Live reviewer Durable Object rejects a Demo or malformed scope", () => {
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
-  assert.throws(() => new LiveLedger({}, {
+  assert.throws(() => new LiveLedger(contextFixture(), {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-demo-preview-v1",
     GOOGLE_REVIEWER_SUBJECTS: "reviewer-subject"
   }), /INVALID_LIVE_REVIEWER_SCOPE/);
