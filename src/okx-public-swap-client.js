@@ -26,7 +26,7 @@ async function requestJson(fetchImpl, path, timeoutMs) {
       if (!Number.isSafeInteger(length) || length < 0 || length > MAX_RESPONSE_BYTES) fail("OKX_PUBLIC_RESPONSE_TOO_LARGE");
     }
     const type = response.headers?.get?.("content-type") ?? "";
-    if (!/^application\\/(?:[a-z0-9.+-]+\\+)?json(?:\\s*;|$)/i.test(type)) fail("OKX_PUBLIC_CONTENT_TYPE_INVALID");
+    if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_PUBLIC_CONTENT_TYPE_INVALID");
     const reader = response.body?.getReader?.();
     if (!reader) fail("OKX_PUBLIC_BODY_STREAM_REQUIRED");
     const chunks = [];
