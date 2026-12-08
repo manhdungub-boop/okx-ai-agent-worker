@@ -194,3 +194,23 @@ test("rejects recent candle cursor pages containing non-older records",async()=>
  const client=createOkxPublicSwapClient({fetchImpl:async()=>response(rows)});
  await assert.rejects(()=>client.getCandles(instId,"5m",30,cursor),/OKX_CANDLE_CURSOR_NOT_OLDER/);
 });
+
+
+test("rejects streamed public API bodies above the byte ceiling without Content-Length",async()=>{
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>new Response(
+  new ReadableStream({start(controller){
+   controller.enqueue(new Uint8Array(256*1024+1));
+   controller.close();
+  }}),
+  {status:200,headers:{"content-type":"application/json"}}
+ )});
+ await assert.rejects(()=>client.getInstrument(instId),/OKX_PUBLIC_RESPONSE_TOO_LARGE/);
+});
+
+test("applies the request timeout while consuming the response body",async()=>{
+ const client=createOkxPublicSwapClient({timeoutMs:100,fetchImpl:async()=>{
+  return new Response(new ReadableStream({pull(){return new Promise(()=>{});}}),
+   {status:200,headers:{"content-type":"application/json"}});
+ }});
+ await assert.rejects(()=>client.getInstrument(instId),/OKX_PUBLIC_REQUEST_TIMEOUT/);
+});
