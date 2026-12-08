@@ -138,11 +138,73 @@ export async function createOkxDemoExecutionRuntime({
    return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE",stage,diagnostic}),{status:503,headers});
   }
  };
+ const riskDiagnosticResponse=async(request,existingProvider=null)=>{
+  const reviewer=await authenticateRequest(request);
+  const headers={"content-type":"application/json; charset=utf-8","cache-control":"no-store, max-age=0",
+   "pragma":"no-cache","x-content-type-options":"nosniff","vary":"cookie"};
+  if(!reviewer||!Array.isArray(reviewer.roles)||!reviewer.roles.includes("reviewer")){
+   return new Response(JSON.stringify({error:"REVIEWER_AUTHENTICATION_REQUIRED"}),{status:401,headers});
+  }
+  const credentials=["OKX_DEMO_API_KEY","OKX_DEMO_SECRET_KEY","OKX_DEMO_PASSPHRASE"];
+  const missingCredentials=credentials.filter(key=>!text(env[key]));
+  if(missingCredentials.length){
+   return new Response(JSON.stringify({error:"DEMO_RISK_DIAGNOSTIC_UNAVAILABLE",diagnostic:"PREVIEW_CREDENTIALS_MISSING",missingCount:missingCredentials.length}),{status:503,headers});
+  }
+  try{
+   let provider=existingProvider;
+   if(!provider){
+    const accountClient=createOkxDemoWorkerAccountClient({
+     mode:"demo",readOnly:true,
+     signer:createOkxDemoWebCryptoSigner({mode:"demo",readOnly:true,
+      apiKey:env.OKX_DEMO_API_KEY,secretKey:env.OKX_DEMO_SECRET_KEY,
+      passphrase:env.OKX_DEMO_PASSPHRASE,cryptoProvider,clock}),
+     fetchImpl,timeoutMs:5000
+    });
+    const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
+    const getRiskWindow=async()=>{
+     const baseline=await ledger.getInitialEquityBaseline();
+     if(!baseline||typeof baseline.equityUsdt!=="number"||baseline.equityUsdt<=0)fail("STRATEGY_EQUITY_BASELINE_REQUIRED");
+     const now=clock();
+     if(!Number.isSafeInteger(now)||now<=0)fail("INVALID_RISK_WINDOW_CLOCK");
+     return vnRiskWindow(now,baseline.equityUsdt);
+    };
+    const getStrategyRiskMetrics=createStrategyRiskMetricsProvider({ledger,getRiskWindow});
+    provider=createOkxDemoRiskStateProvider({
+     mode:"demo",accountClient,publicClient,getStrategyRiskMetrics,clock,
+     maxMarketDataAgeMs:DEFAULT_FUTURES_POLICY.maxMarketDataAgeMs,
+     maxAccountSnapshotAgeMs:5000,maxLeverage:DEFAULT_FUTURES_POLICY.maxLeverage
+    });
+   }
+   const state=await provider();
+   return new Response(JSON.stringify({
+    status:"OK",mode:"demo",source:state.source,readOnly:true,exchangeOrderWrites:false,
+    equityUsdt:state.equityUsdt,positionMode:state.positionMode,
+    openPositionCount:state.openPositions.length,totalExposureUsdt:state.totalExposureUsdt,
+    usedMarginUsdt:state.usedMarginUsdt,dailyRealizedLossUsdt:state.dailyRealizedLossUsdt,
+    weeklyRealizedLossUsdt:state.weeklyRealizedLossUsdt,strategyDrawdownUsdt:state.strategyDrawdownUsdt,
+    accountSnapshotTimestamp:state.accountSnapshotTimestamp,reconciledAt:state.reconciledAt
+   }),{status:200,headers});
+  }catch(error){
+   const allowed=new Set(["STRATEGY_EQUITY_BASELINE_REQUIRED","INVALID_RISK_WINDOW_CLOCK",
+    "ACCOUNT_POSITION_SNAPSHOT_STALE","ACCOUNT_POSITION_SNAPSHOT_MISMATCH","UNTRUSTED_DEMO_ACCOUNT_RESPONSE",
+    "OKX_DEMO_ACCOUNT_POSITION_RISK_INVALID","POSITION_SNAPSHOT_INVALID","UNSUPPORTED_OPEN_POSITION",
+    "DUPLICATE_POSITION_RECORD","UNTRUSTED_LEVERAGE_RESPONSE","LEVERAGE_CONFIGURATION_MISMATCH",
+    "OKX_ACCOUNT_MODE_NOT_SUPPORTED","USDT_EQUITY_MISSING_OR_AMBIGUOUS","CROSS_MARGIN_POSITION_BLOCKED",
+    "POSITION_MODE_MISMATCH","POSITION_SIDE_INVALID","POSITION_LEVERAGE_LIMIT",
+    "POSITION_MARGIN_CURRENCY_NOT_USDT","INSTRUMENT_METADATA_UNTRUSTED","MARKET_SNAPSHOT_MISSING",
+    "MARKET_SNAPSHOT_STALE","POSITION_MARK_PRICE_DIVERGENCE","STRATEGY_RISK_METRICS_INVALID",
+    "STRATEGY_RISK_LEDGER_REQUIRED","TRUSTED_RISK_WINDOW_PROVIDER_REQUIRED"]);
+   const raw=typeof error?.message==="string"?error.message:"";
+   return new Response(JSON.stringify({error:"DEMO_RISK_DIAGNOSTIC_UNAVAILABLE",
+    diagnostic:allowed.has(raw)?raw:"RISK_RECONCILIATION_FAILED"}),{status:503,headers});
+  }
+ };
  if(!executionEnabled||!orderWritesEnabled){
   return async request=>{
    const url=new URL(request.url);
    if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
    if(request.method==="GET"&&url.pathname==="/api/demo/account/health")return accountHealth(request);
+   if(request.method==="GET"&&url.pathname==="/api/demo/risk/diagnostics")return riskDiagnosticResponse(request);
    const oauthResponse=await oauthHandler(request);
    if(oauthResponse)return oauthResponse;
    const backtestResponse=await handleOkxDemoStrategyBacktestRequest(request,{authenticateRequest,fetchImpl,clock});
@@ -244,6 +306,7 @@ export async function createOkxDemoExecutionRuntime({
   const url=new URL(request.url);
   if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
   if(request.method==="GET"&&url.pathname==="/api/demo/account/health")return accountHealth(request,accountClient);
+  if(request.method==="GET"&&url.pathname==="/api/demo/risk/diagnostics")return riskDiagnosticResponse(request,riskStateProvider);
   const oauthResponse=await oauthHandler(request);
   if(oauthResponse)return oauthResponse;
   const backtestResponse=await handleOkxDemoStrategyBacktestRequest(request,{authenticateRequest:authenticate,fetchImpl,clock});
