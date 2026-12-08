@@ -1,4 +1,4 @@
-const API_BASE = "https://www.okx.com";
+const API_BASE = "https://openapi.okx.com";
 const MAX_RESPONSE_BYTES = 256 * 1024;
 function fail(code) { throw new Error(code); }
 async function readJson(response) {
