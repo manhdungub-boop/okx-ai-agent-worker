@@ -11,7 +11,7 @@ export async function loadOkxDemoHistoryCandles({
 }={}){
  if(mode!=="demo")fail("DEMO_MODE_REQUIRED");
  if(!ALLOWED.has(instrumentId)||!publicClient||
-  !["getCandles","getHistoryCandles"].every(k=>typeof publicClient[k]==="function")||
+  typeof publicClient.getCandles!=="function"||
   typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>300||
   !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>40||
   !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages)
@@ -23,8 +23,8 @@ export async function loadOkxDemoHistoryCandles({
   if(!trusted(page,instrumentId)||page.data.length>pageSize)fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
   let added=0;
   for(const row of page.data){
-   if(!Array.isArray(row)||row.length<9||typeof row[0]!=="string"||!/^\d{13}$/.test(row[0]))fail("HISTORY_CANDLE_ROW_INVALID");
-   if(String(row[8])!=="1")continue;
+   if(!Array.isArray(row)||row.length<9||typeof row[0]!=="string"||!/^\d{13}$/.test(row[0]))fail("HISTORY_CANDLE_ROW_INVALID","HISTORY_CANDLE_CURSOR_NOT_OLDER");
+   if(Number(row[0])>=Number(oldest)&&pages>1)fail("HISTORY_CANDLE_CURSOR_NOT_OLDER");\n   if(String(row[8])!=="1")continue;
    if(!merged.has(row[0])){merged.set(row[0],Object.freeze([...row]));added++;}
   }
   return added;
@@ -32,7 +32,7 @@ export async function loadOkxDemoHistoryCandles({
  add(first);
  let oldest=[...merged.keys()].sort()[0],pages=1;
  while(pages<maxPages&&merged.size<pageSize*maxPages){
-  const page=await publicClient.getHistoryCandles(instrumentId,"5m",pageSize,oldest);
+  const page=await publicClient.getCandles(instrumentId,"5m",pageSize,oldest);
   pages++;
   if(!trusted(page,instrumentId))fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
   const added=add(page);
