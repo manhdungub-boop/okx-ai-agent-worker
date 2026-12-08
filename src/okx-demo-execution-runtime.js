@@ -155,7 +155,7 @@ export async function createOkxDemoExecutionRuntime({
  const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
  const strategyScanner=createOkxDemoStrategyScanner({mode:"demo",publicClient,clock,bar:"5m",candleLimit:100});
  const strategyBacktestProvider={async runInstrument(instrumentId){
-  const history=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:2,minCandles:500});
+  const history=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:40,minCandles:500});
   return runOkxDemoStrategyBacktest({mode:"demo",instrumentId,payload:history,clock});
  }};
  const policy=DEFAULT_FUTURES_POLICY;
