@@ -99,13 +99,18 @@ export function createOkxDemoWorkerAccountClient({
     if(!Number.isSafeInteger(limit)||limit<1||limit>100)fail("INVALID_HISTORY_LIMIT");
     if(after!==undefined&&(typeof after!=="string"||!/^\d{1,24}$/.test(after)))fail("INVALID_HISTORY_CURSOR");
   }
-  async function getFillsHistory({instId,after,limit=100}={}) {
+  async function getFillsHistory({instId,ordId,after,limit=100}={}) {
     validateHistoryQuery({instId,after,limit});
+    if(ordId!==undefined&&(typeof ordId!=="string"||!/^\d{1,24}$/.test(ordId)))fail("INVALID_HISTORY_ORDER_ID");
     const params=new URLSearchParams({instType:"SWAP",instId,limit:String(limit)});
+    if(ordId!==undefined)params.set("ordId",ordId);
     if(after!==undefined)params.set("after",after);
     const data=await get("/api/v5/trade/fills-history?"+params);
     for(const row of data) {
       if(!row||row.instType!=="SWAP"||row.instId!==instId||
+        typeof row.ordId!=="string"||!/^\d{1,24}$/.test(row.ordId)||
+        typeof row.clOrdId!=="string"||
+        (ordId!==undefined&&row.ordId!==ordId)||
         typeof row.billId!=="string"||!/^\d{1,24}$/.test(row.billId)||
         typeof row.tradeId!=="string"||!row.tradeId||
         typeof row.fillTime!=="string"||!/^\d{13}$/.test(row.fillTime)||

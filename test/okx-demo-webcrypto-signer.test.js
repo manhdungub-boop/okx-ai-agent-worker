@@ -47,7 +47,6 @@ test("allows only account snapshots and fixed read-only order/algo lookup paths"
   await assert.rejects(() => signer().signGet("https://openapi.okx.com/api/v5/account/balance"), /GET_PATH_NOT_ALLOWED/);
 });
 
-
 test("signs only fixed Demo fills and funding history GET queries with bounded numeric cursors",async()=>{
  const s=signer();
  const fills="/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&limit=100&after=12345";
@@ -60,6 +59,22 @@ test("signs only fixed Demo fills and funding history GET queries with bounded n
   "/api/v5/account/bills-archive?instType=SWAP&instId=BTC-USDT-SWAP&ccy=USDT&mgnMode=cross&ctType=linear&type=8&limit=100",
   "/api/v5/account/bills-archive?instType=SWAP&instId=BTC-USDT-SWAP&ccy=USDT&mgnMode=isolated&ctType=linear&type=8&limit=100&after=1&after=2",
   "/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&limit=101"
+ ]) await assert.rejects(()=>s.signGet(bad),/GET_PATH_NOT_ALLOWED/);
+});
+
+test("allows a numeric ordId only on fills-history through the real Web Crypto signer", async () => {
+ const s=signer();
+ const fills="/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&ordId=123456789012345678901234&limit=100";
+ const headers=await s.signGet(fills);
+ const expected=createHmac("sha256",secretKey).update(timestamp+"GET"+fills).digest("base64");
+ assert.equal(headers["OK-ACCESS-SIGN"],expected);
+ assert.equal(headers["x-simulated-trading"],"1");
+ for(const bad of [
+  "/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&ordId=0&ordId=1&limit=100",
+  "/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&ordId=ord-1&limit=100",
+  "/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&ordId=1234567890123456789012345&limit=100",
+  "/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&ordId=1&foo=bar&limit=100",
+  "/api/v5/account/bills-archive?instType=SWAP&instId=BTC-USDT-SWAP&ccy=USDT&mgnMode=isolated&ctType=linear&type=8&ordId=1&limit=100"
  ]) await assert.rejects(()=>s.signGet(bad),/GET_PATH_NOT_ALLOWED/);
 });
 

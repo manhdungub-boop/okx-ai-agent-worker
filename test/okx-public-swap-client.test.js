@@ -43,7 +43,7 @@ test("reads only allowlisted USDT linear SWAP public endpoints without credentia
   assert.equal(snapshot.authenticated, false);
   assert.equal(calls.length, 4);
   for (const call of calls) {
-    assert.equal(new URL(call.url).origin, "https://www.okx.com");
+    assert.equal(new URL(call.url).origin, "https://openapi.okx.com");
     assert.equal(call.options.method, "GET");
     assert.equal(call.options.redirect, "error");
     assert.equal("authorization" in call.options.headers, false);
