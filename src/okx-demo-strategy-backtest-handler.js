@@ -3,6 +3,20 @@ import { loadOkxDemoHistoryCandles } from "./okx-demo-history-candle-loader.js";
 import { runOkxDemoStrategyBacktest } from "./okx-demo-strategy-backtest.js";
 
 const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+const SAFE_FAILURES=new Set([
+ "INVALID_OKX_PUBLIC_CLIENT_CONFIGURATION","OKX_PUBLIC_REQUEST_TIMEOUT","OKX_PUBLIC_HTTP_ERROR",
+ "OKX_PUBLIC_RESPONSE_TOO_LARGE","OKX_PUBLIC_CONTENT_TYPE_INVALID","OKX_PUBLIC_JSON_INVALID",
+ "OKX_PUBLIC_API_ERROR","OKX_INSTRUMENT_NOT_TRADABLE","INVALID_CANDLE_QUERY",
+ "OKX_CANDLE_COUNT_INVALID","OKX_CANDLE_ROW_INVALID","OKX_CANDLE_VALUES_INVALID",
+ "INVALID_HISTORY_CANDLE_QUERY","OKX_HISTORY_CANDLE_COUNT_INVALID",
+ "OKX_HISTORY_CANDLE_ROW_INVALID","OKX_HISTORY_CANDLE_VALUES_INVALID",
+ "INVALID_HISTORY_CANDLE_LOADER","UNTRUSTED_LATEST_CANDLE_PAGE",
+ "UNTRUSTED_HISTORY_CANDLE_PAGE","HISTORY_CANDLE_ROW_INVALID",
+ "INSUFFICIENT_HISTORY_FOR_BACKTEST","HISTORY_CANDLE_PAGE_STALE",
+ "DEMO_MODE_REQUIRED","TRUSTED_HISTORY_CANDLES_REQUIRED","HISTORICAL_CANDLE_INVALID",
+ "HISTORICAL_CANDLE_COUNT_INVALID","HISTORICAL_CANDLE_GAP","HISTORICAL_CANDLE_DATA_STALE",
+ "INVALID_BACKTEST_CONFIGURATION"
+]);
 const HEADERS={
  "content-type":"application/json; charset=utf-8",
  "cache-control":"no-store, max-age=0",
@@ -11,6 +25,10 @@ const HEADERS={
  "vary":"cookie"
 };
 function json(body,status=200){return new Response(JSON.stringify(body),{status,headers:HEADERS});}
+function safeFailure(error){
+ const code=typeof error?.message==="string"?error.message:"";
+ return SAFE_FAILURES.has(code)?code:"BACKTEST_PROCESSING_FAILED";
+}
 
 /**
  * Reviewer-authenticated, bounded, public-data-only strategy research endpoint.
@@ -24,7 +42,7 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
  if(request.method!=="GET"||url.pathname!=="/api/demo/strategy/backtest")return null;
  if(typeof authenticateRequest!=="function"||typeof fetchImpl!=="function"||
     typeof clock!=="function"||typeof publicClientFactory!=="function"){
-  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE"},503);
+  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"BACKTEST_CONFIGURATION_UNAVAILABLE"},503);
  }
  try{
   const reviewer=await authenticateRequest(request);
@@ -54,7 +72,7 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
    outOfSample:backtest.outOfSample.metrics,
    researchGate:backtest.gate
   });
- }catch{
-  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE"},503);
+ }catch(error){
+  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:safeFailure(error)},503);
  }
 }
