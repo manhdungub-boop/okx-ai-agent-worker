@@ -58,7 +58,7 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
   }
   const publicClient=publicClientFactory({fetchImpl,timeoutMs:5000});
   const history=await loadOkxDemoHistoryCandles({
-   mode:"demo",publicClient,instrumentId,clock,pageSize:100,maxPages:6,minCandles:500
+   mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:2,minCandles:500
   });
   const backtest=runOkxDemoStrategyBacktest({
    mode:"demo",instrumentId,payload:history,clock
