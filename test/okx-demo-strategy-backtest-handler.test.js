@@ -23,7 +23,7 @@ function publicClient(expectedInstrument="BTC-USDT-SWAP"){
   },
   async getHistoryCandles(instrumentId,bar,limit,after){
    assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,300);
-   assert.match(after,/^\\d{13}$/);
+   assert.match(after,/^[0-9]{13}$/);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data:candleRows(0,300)};
   }
  };
