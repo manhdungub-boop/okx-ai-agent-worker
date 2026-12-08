@@ -51,3 +51,15 @@ test("rejects unsupported instrument and invalid strategy assumptions",()=>{
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
   payload:good,clock:()=>now,targetAtr:1}),/INVALID_BACKTEST_CONFIGURATION/);
 });
+
+
+test("rejects unaligned and duplicate 5m candle timestamps",()=>{
+ const unaligned=payload();
+ unaligned.data[500][0]=String(Number(unaligned.data[500][0])+1000);
+ assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
+  payload:unaligned,clock:()=>now}),/HISTORICAL_CANDLE_INVALID/);
+ const duplicate=payload();
+ duplicate.data[500][0]=duplicate.data[499][0];
+ assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
+  payload:duplicate,clock:()=>now}),/HISTORICAL_CANDLE_DUPLICATE_TIMESTAMP/);
+});
