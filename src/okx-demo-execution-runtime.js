@@ -121,9 +121,11 @@ export async function createOkxDemoExecutionRuntime({
    const knownCodes=new Set(["OKX_DEMO_HTTP_ERROR","OKX_DEMO_CONTENT_TYPE_INVALID","OKX_DEMO_RESPONSE_TOO_LARGE",
     "OKX_DEMO_JSON_INVALID","OKX_DEMO_API_ERROR","OKX_DEMO_RESPONSE_INVALID","OKX_DEMO_ACCOUNT_CONFIG_INVALID",
     "OKX_DEMO_BALANCE_INVALID","OKX_DEMO_POSITIONS_INVALID","OKX_DEMO_ACCOUNT_POSITION_RISK_INVALID",
-    "DEMO_ACCOUNT_READ_INVALID","OKX_DEMO_REQUEST_TIMEOUT","WEB_CRYPTO_UNAVAILABLE","INVALID_CLOCK"]);
+    "DEMO_ACCOUNT_READ_INVALID","OKX_DEMO_REQUEST_TIMEOUT","WEB_CRYPTO_UNAVAILABLE","INVALID_CLOCK",
+    "OKX_DEMO_SIGNING_FAILED","OKX_DEMO_FETCH_FAILED"]);
    const rawCode=typeof error?.message==="string"?error.message:"";
-   const diagnostic=knownCodes.has(rawCode)?rawCode:"OKX_DEMO_TRANSPORT_OR_SIGNING_ERROR";
+   const safeExchangeCode=/^OKX_DEMO_(?:HTTP_STATUS_\d{3}_API_CODE_(?:\d{5}|UNKNOWN)|API_CODE_(?:\d{5}|UNKNOWN))$/.test(rawCode);
+   const diagnostic=knownCodes.has(rawCode)||safeExchangeCode?rawCode:"OKX_DEMO_TRANSPORT_OR_SIGNING_ERROR";
    return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE",stage,diagnostic}),{status:503,headers});
   }
  };
