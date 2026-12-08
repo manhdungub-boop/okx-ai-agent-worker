@@ -98,3 +98,19 @@ The repository package is private, ESM, and declares Node.js >=22 for local chec
 - Wrangler Preview `--dry-run` only.
 - Confirm both Demo write flags remain false in checked-in Preview config.
 - No Production deployment, merge, DNS, D1, secrets, binding, namespace, or Cron changes.
+
+
+## Preview implementation follow-up — 2026-12-09
+
+A source review against the official OKX v5 Market Data contract found that the previous backtest loader requested the first 300 recent 5m candles from `/market/candles`, then switched immediately to `/market/history-candles`. The history endpoint is intended for older history (the OKX guide describes it as data older than two days), while 300 five-minute bars span only about 25 hours. That endpoint switch could leave a time gap and cause the backtest's strict contiguous-bar validation to fail.
+
+The Preview branch now:
+- Uses `GET /api/v5/market/candles` for both pages, passing the oldest timestamp as the `after` cursor for the older page.
+- Validates that every cursor-page timestamp is strictly older than its cursor, then sorts and deduplicates closed candles before backtesting.
+- Keeps the 300-row per-request limit, two-page bounded budget for this endpoint, and the 500-candle minimum.
+- Adds tests for cursor construction, cursor monotonicity, malformed cursors, the authenticated runtime path, and no-write behavior.
+- Adds safe diagnostic mapping for bounded public market-data errors without exposing raw exception text.
+
+Official reference: https://www.okx.com/docs-v5/en/ (Market Data — Get Candlesticks and Get Candlesticks History).
+
+This is a code-level compatibility correction. CI and synthetic fixtures do not prove that the deployed Preview Worker can reach OKX from its runtime; a live, read-only Preview smoke test remains outstanding.
