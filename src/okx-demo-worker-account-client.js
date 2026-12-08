@@ -12,13 +12,7 @@ const CLIENT_ID = /^[A-Za-z0-9]{1,32}$/;
 function fail(code) { throw new Error(code); }
 
 async function readJsonResponse(response) {
-  if (!response || response.status !== 200 || response.ok !== true) {
-    fail("OKX_DEMO_HTTP_ERROR");
-  }
-  const contentType = response.headers?.get?.("content-type") ?? "";
-  if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
-    fail("OKX_DEMO_CONTENT_TYPE_INVALID");
-  }
+  if (!response || !Number.isInteger(response.status)) fail("OKX_DEMO_HTTP_ERROR");
   const contentLength = response.headers?.get?.("content-length");
   if (contentLength !== null && contentLength !== undefined) {
     const length = Number(contentLength);
@@ -28,14 +22,23 @@ async function readJsonResponse(response) {
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_DEMO_RESPONSE_TOO_LARGE");
+  const contentType = response.headers?.get?.("content-type") ?? "";
+  if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
+    fail("OKX_DEMO_CONTENT_TYPE_INVALID");
+  }
   let body;
   try {
     body = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     fail("OKX_DEMO_JSON_INVALID");
   }
-  if (!body || body.code !== "0" || !Array.isArray(body.data)) {
-    fail("OKX_DEMO_API_ERROR");
+  if (response.status !== 200 || response.ok !== true) {
+    const code = typeof body?.code === "string" && /^\d{5}$/.test(body.code) ? body.code : "UNKNOWN";
+    fail("OKX_DEMO_HTTP_STATUS_" + response.status + "_API_CODE_" + code);
+  }
+  if (body?.code !== "0" || !Array.isArray(body.data)) {
+    const code = typeof body?.code === "string" && /^\d{5}$/.test(body.code) ? body.code : "UNKNOWN";
+    fail("OKX_DEMO_API_CODE_" + code);
   }
   return body.data;
 }
@@ -56,7 +59,9 @@ export function createOkxDemoWorkerAccountClient({
   }
 
   async function get(path) {
-    const headers = await signer.signGet(path);
+    let headers;
+    try { headers = await signer.signGet(path); }
+    catch { fail("OKX_DEMO_SIGNING_FAILED"); }
     const controller = new AbortController();
     let timer;
     try {
@@ -69,12 +74,17 @@ export function createOkxDemoWorkerAccountClient({
       // Keep the timeout active through response-body consumption and JSON parsing,
       // not merely until fetch() returns the response headers.
       const operation = (async () => {
-        const response = await fetchImpl(API_BASE + path, {
-          method: "GET",
-          headers,
-          redirect: "error",
-          signal: controller.signal
-        });
+        let response;
+        try {
+          response = await fetchImpl(API_BASE + path, {
+            method: "GET",
+            headers,
+            redirect: "error",
+            signal: controller.signal
+          });
+        } catch {
+          fail("OKX_DEMO_FETCH_FAILED");
+        }
         return await readJsonResponse(response);
       })();
       return await Promise.race([operation, timeout]);
