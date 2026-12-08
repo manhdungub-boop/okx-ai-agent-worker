@@ -27,7 +27,7 @@ function createClient(fetchImpl) {
 test("Workers account client reads only Demo balance and account-position-risk endpoints", async () => {
   const { calls, client } = createClient(async (url, init) => {
     assert.equal(init.method, "GET");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.equal(init.headers["x-simulated-trading"], "1");
     if (url.endsWith("/api/v5/account/balance")) {
       return response([{ details: [{ ccy: "USDT", cashBal: "50", uTime: "1800000000000" }] }]);
@@ -252,6 +252,26 @@ test("Workers account client preserves only allowlisted HTTP and OKX error codes
     fetchImpl: async () => response([], { code: "50113" })
   });
   await assert.rejects(() => apiError.getBalance(), /OKX_DEMO_API_CODE_50113/);
+});
+
+test("Workers account client identifies official regional redirects without following or forwarding credentials", async () => {
+  const regional = createClient(async (_url, init) => {
+    assert.equal(init.redirect, "manual");
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://us.okx.com/api/v5/account/config?private=query" }
+    });
+  });
+  await assert.rejects(() => regional.client.getAccountConfig(),
+    /OKX_DEMO_REDIRECT_STATUS_302_HOST_us\.okx\.com/);
+
+  const external = createClient(async () => new Response(null, {
+    status: 302, headers: { location: "https://example.invalid/redirect" }
+  }));
+  await assert.rejects(() => external.client.getBalance(), /OKX_DEMO_REDIRECT_BLOCKED/);
+
+  const missing = createClient(async () => new Response(null, { status: 302 }));
+  await assert.rejects(() => missing.client.getBalance(), /OKX_DEMO_REDIRECT_LOCATION_MISSING/);
 });
 
 test("Workers account client distinguishes signer and transport failures without leaking raw errors", async () => {
