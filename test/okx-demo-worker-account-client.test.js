@@ -152,7 +152,7 @@ test("Workers account client rejects Live mode, invalid responses and non-JSON p
   const bad = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer, fetchImpl: async () => response([], { code: "500" })
   });
-  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_ERROR/);
+  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_CODE_UNKNOWN/);
   const html = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer,
     fetchImpl: async () => response([], { contentType: "text/html" })
