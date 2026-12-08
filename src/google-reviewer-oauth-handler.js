@@ -145,6 +145,8 @@ function createGoogleReviewerOAuthHandler({
   cookieNames = {},
   routePrefix = "/auth/google",
   originEnvName = "OKX_DEMO_PREVIEW_ORIGIN",
+  clientIdEnvName = "GOOGLE_OAUTH_CLIENT_ID",
+  clientSecretEnvName = "GOOGLE_OAUTH_CLIENT_SECRET",
   logoutPath = "/auth/logout",
   diagnosticsEnabled = true
 } = {}) {
@@ -154,10 +156,12 @@ function createGoogleReviewerOAuthHandler({
   const CSRF_COOKIE = cookieNames.csrf || DEFAULT_CSRF_COOKIE;
   if (typeof routePrefix !== "string" || !/^\/auth\/google(?:\/[a-z0-9-]+)?$/.test(routePrefix) ||
       typeof originEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(originEnvName) ||
+      typeof clientIdEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(clientIdEnvName) ||
+      typeof clientSecretEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(clientSecretEnvName) ||
       typeof logoutPath !== "string" || !/^\/auth\/[a-z0-9/-]+$/.test(logoutPath)) fail18("GOOGLE_REVIEWER_OAUTH_CONFIGURATION_INVALID");
   const origin = configuredOrigin(env?.[originEnvName]);
-  const clientId = env?.GOOGLE_OAUTH_CLIENT_ID;
-  const clientSecret = env?.GOOGLE_OAUTH_CLIENT_SECRET;
+  const clientId = env?.[clientIdEnvName];
+  const clientSecret = env?.[clientSecretEnvName];
   if (!executionLedger || ![
     "createOAuthTransaction",
     "consumeOAuthTransaction",
