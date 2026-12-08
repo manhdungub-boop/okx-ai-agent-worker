@@ -3,6 +3,8 @@ import { loadOkxDemoHistoryCandles } from "./okx-demo-history-candle-loader.js";
 import { runOkxDemoStrategyBacktest } from "./okx-demo-strategy-backtest.js";
 
 const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+const TRACKING_PARAM=/^utm_[a-z0-9_]+$/;
+const ALLOWED_TRACKING_PARAMS=new Set(["gclid","fbclid"]);
 const HEADERS={
  "content-type":"application/json; charset=utf-8",
  "cache-control":"no-store, max-age=0",
@@ -32,7 +34,10 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
    return json({error:"REVIEWER_AUTHENTICATION_REQUIRED"},401);
   }
   const instrumentValues=url.searchParams.getAll("instrumentId");
-  if(url.searchParams.size!==1||instrumentValues.length!==1||!ALLOWED.has(instrumentValues[0])){
+  const unexpectedParams=[...url.searchParams.keys()].filter(name=>
+   name!=="instrumentId"&&!TRACKING_PARAM.test(name)&&!ALLOWED_TRACKING_PARAMS.has(name)
+  );
+  if(instrumentValues.length!==1||unexpectedParams.length>0||!ALLOWED.has(instrumentValues[0])){
    return json({error:"INVALID_STRATEGY_INSTRUMENT"},400);
   }
   const instrumentId=instrumentValues[0];

@@ -41,10 +41,10 @@ test("strategy backtest requires a reviewer before reading public market history
  assert.equal(dataCalls,0);
 });
 
-test("reviewer strategy backtest uses bounded trusted history and returns metrics only",async()=>{
+test("reviewer strategy backtest accepts harmless tracking parameters",async()=>{
  let dataCalls=0;
  const response=await handleOkxDemoStrategyBacktestRequest(
-  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&utm_source=chatgpt.com&utm_medium=chat"),
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
    publicClientFactory:()=>{dataCalls++;return publicClient();}}
  );
@@ -64,11 +64,12 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
  assert.equal(dataCalls,1);
 });
 
-test("strategy backtest rejects unapproved instruments and extra query parameters",async()=>{
+test("strategy backtest rejects unapproved instruments, duplicate instrumentId and unknown query parameters",async()=>{
  let dataCalls=0;
  const authenticateRequest=async()=>({subject:"reviewer",roles:["reviewer"]});
  for(const url of [
   "https://preview.invalid/api/demo/strategy/backtest?instrumentId=DOGE-USDT-SWAP",
+  "https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&instrumentId=ETH-USDT-SWAP",
   "https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&limit=300"
  ]){
   const response=await handleOkxDemoStrategyBacktestRequest(new Request(url),{
