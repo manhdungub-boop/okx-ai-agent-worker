@@ -12,22 +12,13 @@ function numeric(value, code = "OKX_RESPONSE_INVALID") {
 async function requestJson(fetchImpl, path, timeoutMs) {
   const controller = new AbortController();
   let timer;
-  try {
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new Error("OKX_PUBLIC_REQUEST_TIMEOUT"));
-      }, timeoutMs);
+  const operation = (async () => {
+    const response = await fetchImpl(API_BASE + path, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      redirect: "error",
+      signal: controller.signal
     });
-    const response = await Promise.race([
-      fetchImpl(API_BASE + path, {
-        method: "GET",
-        headers: { accept: "application/json" },
-        redirect: "error",
-        signal: controller.signal
-      }),
-      timeout
-    ]);
     if (!response || response.status !== 200 || response.ok !== true) fail("OKX_PUBLIC_HTTP_ERROR");
     const declared = response.headers?.get?.("content-length");
     if (declared !== null && declared !== undefined) {
@@ -35,14 +26,46 @@ async function requestJson(fetchImpl, path, timeoutMs) {
       if (!Number.isSafeInteger(length) || length < 0 || length > MAX_RESPONSE_BYTES) fail("OKX_PUBLIC_RESPONSE_TOO_LARGE");
     }
     const type = response.headers?.get?.("content-type") ?? "";
-    if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_PUBLIC_CONTENT_TYPE_INVALID");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_PUBLIC_RESPONSE_TOO_LARGE");
+    if (!/^application\\/(?:[a-z0-9.+-]+\\+)?json(?:\\s*;|$)/i.test(type)) fail("OKX_PUBLIC_CONTENT_TYPE_INVALID");
+    const reader = response.body?.getReader?.();
+    if (!reader) fail("OKX_PUBLIC_BODY_STREAM_REQUIRED");
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) fail("OKX_PUBLIC_BODY_INVALID");
+        total += value.byteLength;
+        if (total > MAX_RESPONSE_BYTES) {
+          try { await reader.cancel(); } catch {}
+          fail("OKX_PUBLIC_RESPONSE_TOO_LARGE");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
     let body;
     try { body = JSON.parse(new TextDecoder().decode(bytes)); }
     catch { fail("OKX_PUBLIC_JSON_INVALID"); }
     if (!body || body.code !== "0" || !Array.isArray(body.data)) fail("OKX_PUBLIC_API_ERROR");
     return body.data;
+  })();
+  try {
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("OKX_PUBLIC_REQUEST_TIMEOUT"));
+      }, timeoutMs);
+    });
+    return await Promise.race([operation, timeout]);
   } finally {
     clearTimeout(timer);
   }
