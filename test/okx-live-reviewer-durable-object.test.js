@@ -44,3 +44,20 @@ test("Live reviewer Durable Object rejects a Demo or malformed scope", () => {
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   }), /INVALID_LIVE_REVIEWER_SCOPE/);
 });
+
+test("Live reviewer ledger does not accept a subject listed only for Demo", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    GOOGLE_REVIEWER_SUBJECTS: "demo-reviewer-subject",
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "live-reviewer-subject"
+  });
+  await assert.rejects(instance.createReviewerSession({
+    sessionHash: "a".repeat(64),
+    subject: "demo-reviewer-subject",
+    createdAt: 1000,
+    now: 1000,
+    absoluteExpiresAt: 1000 + 3600000,
+    idleExpiresAt: 1000 + 1800000
+  }), /INVALID_LIVE_REVIEWER_SESSION/);
+});
