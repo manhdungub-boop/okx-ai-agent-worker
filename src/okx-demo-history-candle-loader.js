@@ -11,7 +11,7 @@ export async function loadOkxDemoHistoryCandles({
 }={}){
  if(mode!=="demo")fail("DEMO_MODE_REQUIRED");
  if(!ALLOWED.has(instrumentId)||!publicClient||
-  typeof publicClient.getCandles!=="function"||
+  typeof publicClient.getCandles!=="function"||typeof publicClient.getHistoryCandles!=="function"||
   typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>300||
   !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>40||
   !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages)
@@ -35,7 +35,7 @@ export async function loadOkxDemoHistoryCandles({
  let oldest=[...merged.keys()].sort()[0],pages=1;
  while(pages<maxPages&&merged.size<pageSize*maxPages){
   const cursor=oldest;
-  const page=await publicClient.getCandles(instrumentId,"5m",pageSize,cursor);
+  const page=await publicClient.getHistoryCandles(instrumentId,"5m",pageSize,cursor);
   pages++;
   if(!trusted(page,instrumentId))fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
   const added=add(page,cursor);
