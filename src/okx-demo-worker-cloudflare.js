@@ -8,6 +8,7 @@ import { createGoogleReviewerOAuthHandler } from "./google-reviewer-oauth-handle
 import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-session-authenticator.js";
 import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 import { createOkxLiveReadOnlyAccountHandler } from "./okx-live-readonly-handler.js";
+import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
 export const OkxDemoExecutionLedger = createOkxDemoExecutionLedgerRpcClass(DurableObject);
@@ -19,21 +20,28 @@ async function handleLiveOAuth(request, env) {
     const subjects = typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
       ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
       : [];
+    // Prefer a dedicated Live OAuth client when a complete pair is provisioned.
+    // Otherwise reuse the existing Preview Google client; Live still keeps its
+    // own reviewer allowlist, Durable Object ledger, transaction and session cookies.
+    const { clientIdEnvName, clientSecretEnvName } = resolveLiveOAuthClientEnvNames(env);
+    const clientId = env?.[clientIdEnvName];
+    const clientSecret = env?.[clientSecretEnvName];
     if (!subjects.length || new Set(subjects).size !== subjects.length ||
-        typeof env?.GOOGLE_LIVE_OAUTH_CLIENT_ID !== "string" || typeof env?.GOOGLE_LIVE_OAUTH_CLIENT_SECRET !== "string") {
+        typeof clientId !== "string" || !clientId.trim() ||
+        typeof clientSecret !== "string" || !clientSecret.trim()) {
       return new Response(JSON.stringify({ error: "LIVE_OAUTH_UNAVAILABLE" }), {
         status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
       });
     }
     const authenticateGoogle = createGoogleReviewerAuthenticator({
-      clientId: env.GOOGLE_LIVE_OAUTH_CLIENT_ID, allowedSubjects: subjects,
+      clientId, allowedSubjects: subjects,
       fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now()
     });
     const handler = createGoogleReviewerOAuthHandler({
       env, executionLedger: ledger, authenticateGoogle, fetchImpl: globalThis.fetch,
       cryptoProvider: globalThis.crypto, clock: () => Date.now(),
       routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
-      clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID", clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET",
+      clientIdEnvName, clientSecretEnvName,
       logoutPath: "/auth/google/live/logout",
       diagnosticsEnabled: false,
       cookieNames: {

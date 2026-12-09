@@ -6,7 +6,7 @@
   "compatibility_flags": [],
   "account_id": "859ef7c124fc1dd9bdd0e38d70ee10c9",
   "workers_dev": true,
-  "preview_urls": false,
+  "preview_urls": true,
   "previews": {
     "durable_objects": {
       "bindings": [
@@ -24,9 +24,9 @@
       "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
       "GOOGLE_LIVE_REVIEWER_SUBJECTS": "113179886917161122091",
       "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
-      "OKX_DEMO_PREVIEW_ORIGIN": "https://preview-live-auth-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
+      "OKX_DEMO_PREVIEW_ORIGIN": "https://preview-live-oauth-shared-client-20261209-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
-      "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-live-auth-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
+      "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-live-oauth-shared-client-20261209-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
     }
   },
   "keep_vars": true,

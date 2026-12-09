@@ -1,4 +1,4 @@
-# OKX Live Execution Readiness — Architecture Gate
+# OKX Live Execution Readiness â Architecture Gate
 
 Status: **NOT IMPLEMENTED / NOT APPROVED FOR LIVE ORDERS**
 
@@ -15,6 +15,18 @@ The current execution graph is Demo-only:
 
 Do not convert this graph to Live by changing a mode flag, removing the simulated-trading header, or swapping credentials. That would break the safety invariants and is not an acceptable migration.
 
+## Preview reviewer authentication
+
+The Live reviewer flow keeps its own allowlist, Durable Object ledger, OAuth transaction cookie, session cookie and CSRF cookie. It may use a complete dedicated Live Google OAuth client pair when configured; otherwise it reuses the existing Preview Google OAuth client pair. Reusing the OAuth client does **not** share Demo reviewer sessions or ledgers.
+
+The Live callback URI for this isolated branch Preview is:
+
+`https://preview-live-oauth-shared-client-20261209-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/live/callback`
+
+This URI must be registered as an authorized redirect URI on the existing Preview Google OAuth client. No separate `GOOGLE_LIVE_OAUTH_CLIENT_ID` or `GOOGLE_LIVE_OAUTH_CLIENT_SECRET` is required when the shared client fallback is used.
+
+The Preview deployment currently has the shared Google OAuth pair and Live reviewer subject allowlist, but it does not have the three Live OKX API secrets. Live account validation therefore remains blocked.
+
 ## Required architecture
 
 Implement Live as a separate module graph. Do not share a signer or credential selector between Demo and Live.
@@ -27,7 +39,7 @@ Implement Live as a separate module graph. Do not share a signer or credential s
 
 2. **Credential isolation**
    - Dedicated secret bindings: `OKX_LIVE_API_KEY`, `OKX_LIVE_SECRET_KEY`, `OKX_LIVE_PASSPHRASE`.
-   - Require least-privilege Trade + Read only; no Withdraw/Transfer permission.
+   - For initial Live account verification, grant Read only. Add Trade only after the Live runtime, risk policy, approval and operational controls pass review and the owner explicitly authorizes it. Never grant Withdraw/Transfer.
    - Never log, return, persist, or copy credentials. No secret values in Git, PR text, tests, or chat.
    - Separate Live account-scope identifier and durable ledger namespace.
 
@@ -60,13 +72,13 @@ Implement Live as a separate module graph. Do not share a signer or credential s
    - Independent code/security review and passing targeted CI.
    - Preview read-only smoke test passes against the intended Live account.
    - Risk limits, approval gate, ledger, kill switch, and reconciliation are demonstrated.
-   - A separately reviewed, explicitly approved minimal-size test order is a later stage—not part of setup or smoke testing.
+   - A separately reviewed, explicitly approved minimal-size test order is a later stageânot part of setup or smoke testing.
    - Production deployment requires a separate release decision and rollback plan. This PR remains Draft and must not be merged as a Live release.
 
 ## Current blockers
 
-- No Live runtime, Live signer, Live credential selector, Live ledger scope, or Live cancellation path exists.
-- No Live read-only authentication smoke test has been run.
+- A separate Live reviewer ledger, Live read-only account handler and constrained Live order signer exist, but the Live order signer is not wired to an HTTP execution route; no complete Live execution runtime or cancellation/reconciliation path is enabled.
+- The isolated Preview still lacks `OKX_LIVE_API_KEY`, `OKX_LIVE_SECRET_KEY`, and `OKX_LIVE_PASSPHRASE`; the read-only Live account smoke test cannot run until these are added to that Preview deployment.
 - No independent Live risk policy or reviewer approval flow has been validated.
 - Therefore the system is **not ready to place real-money orders**.
 
