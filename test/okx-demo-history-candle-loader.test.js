@@ -28,10 +28,12 @@ test("loads bounded chronological 5m history across latest and older public page
   clock:()=>now,pageSize:300,maxPages:3,minCandles:500,minRequestIntervalMs:0});
  assert.equal(result.data.length,500);
  assert.equal(result.pagesFetched,3);
- assert.equal(result.data[0][0],String(now-600*300000));
+ assert.equal(result.data[0][0],String(now-500*300000));
  assert.equal(result.data.at(-1)[0],String(now-300000));
  assert.equal(calls.length,3);
+ assert.equal(calls[1][3],100);
  assert.equal(calls[1][4],String(now-300*300000));
+ assert.equal(calls[2][3],100);
 });
 
 test("serializes concurrent historical page requests with a minimum interval",async()=>{
