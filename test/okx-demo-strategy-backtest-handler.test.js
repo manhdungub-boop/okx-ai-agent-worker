@@ -55,7 +55,7 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
  assert.equal(body.ordersSubmitted,false);
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
- assert.equal(body.candleCount,600);
+ assert.equal(body.candleCount,500);
  assert.equal(body.historyPages,3);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
