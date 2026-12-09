@@ -51,7 +51,12 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
    return json({error:"REVIEWER_AUTHENTICATION_REQUIRED"},401);
   }
   const instrumentValues=url.searchParams.getAll("instrumentId");
-  if(url.searchParams.size!==1||instrumentValues.length!==1||!ALLOWED.has(instrumentValues[0])){
+  // Chat clients and link previews may append UTM attribution parameters.
+  // Ignore only standard utm_* keys; reject all other unknown parameters.
+  const unexpectedParams=[...url.searchParams.keys()].filter(key=>
+   key!=="instrumentId"&&!/^utm_[a-z0-9_]+$/i.test(key)
+  );
+  if(instrumentValues.length!==1||unexpectedParams.length>0||!ALLOWED.has(instrumentValues[0])){
    return json({error:"INVALID_STRATEGY_INSTRUMENT"},400);
   }
   const instrumentId=instrumentValues[0];
