@@ -120,6 +120,11 @@ test("read-only risk diagnostics run with order writes disabled and make no inst
   async getInitialEquityBaseline(){return this.baseline;},
   async recordInitialEquityBaseline(input){this.baseline=input;return input;},
   async appendEquitySnapshot(input){this.snapshot=input;return input;},
+  async getImportCheckpoint(){return {complete:true,baselineHighWaterBillId:"0"};},
+  async commitRealizedPnlImportPage(){return {appended:0,duplicates:0};},
+  async beginIncrementalRefresh(){},
+  async getIncrementalRefreshState(){return {status:"COMPLETE",targetHighWaterBillId:"0"};},
+  async commitIncrementalPnlRefreshPage(){},
   async getRiskMetrics(input){
    assert.equal(input.initialEquityUsdt,100);
    return {readOnly:true,source:"OKX_DEMO_DURABLE_STRATEGY_LEDGER",currentEquityUsdt:100,

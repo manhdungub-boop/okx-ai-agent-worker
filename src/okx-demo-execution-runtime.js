@@ -167,9 +167,22 @@ export async function createOkxDemoExecutionRuntime({
      fetchImpl,timeoutMs:5000
     });
     const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
+    // Reconcile all four realized-PnL history streams before calculating risk.
+    // Each pass is bounded and resumable; every exchange request is a Demo GET.
+    const pnlImport=await syncOkxDemoPnlHistory({
+     mode:"demo",accountClient,ledger,clock,limit:100,maxPagesPerStream:2
+    });
+    if(!pnlImport.complete){
+     fail("STRATEGY_PNL_IMPORT_INCOMPLETE");
+    }
+    const incrementalImport=await syncOkxDemoPnlHistoryIncremental({
+     mode:"demo",accountClient,ledger,clock,limit:100,maxPagesPerStream:2
+    });
+    if(!incrementalImport.complete){
+     fail("STRATEGY_PNL_IMPORT_INCOMPLETE");
+    }
     // Seed the immutable strategy baseline from a fresh, authenticated Demo
-    // USDT equity observation. This is a private REST GET only; never infer or
-    // accept a caller-supplied starting balance.
+    // USDT equity observation. Never infer or accept a caller-supplied balance.
     await syncOkxDemoEquitySnapshot({mode:"demo",accountClient,ledger,clock,maxExchangeSnapshotAgeMs:30000});
     const getRiskWindow=async()=>{
      const baseline=await ledger.getInitialEquityBaseline();
@@ -203,7 +216,8 @@ export async function createOkxDemoExecutionRuntime({
     "POSITION_MODE_MISMATCH","POSITION_SIDE_INVALID","POSITION_LEVERAGE_LIMIT",
     "POSITION_MARGIN_CURRENCY_NOT_USDT","INSTRUMENT_METADATA_UNTRUSTED","MARKET_SNAPSHOT_MISSING",
     "MARKET_SNAPSHOT_STALE","POSITION_MARK_PRICE_DIVERGENCE","STRATEGY_RISK_METRICS_INVALID",
-    "STRATEGY_RISK_LEDGER_REQUIRED","TRUSTED_RISK_WINDOW_PROVIDER_REQUIRED"]);
+    "STRATEGY_RISK_LEDGER_REQUIRED","TRUSTED_RISK_WINDOW_PROVIDER_REQUIRED",
+    "STRATEGY_PNL_IMPORT_INCOMPLETE"]);
    const raw=typeof error?.message==="string"?error.message:"";
    return new Response(JSON.stringify({error:"DEMO_RISK_DIAGNOSTIC_UNAVAILABLE",
     diagnostic:allowed.has(raw)?raw:"RISK_RECONCILIATION_FAILED"}),{status:503,headers});
