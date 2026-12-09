@@ -63,10 +63,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Smoke test isolated branch Preview runtime (GET only)
+      - name: Smoke test isolated Preview Worker runtime (GET only)
         env:
-          PREVIEW_BASE_URL: https://fix-preview-google-oauth-session-status-20-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev
-          EXPECTED_OAUTH_CALLBACK: https://pr-19-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/callback
+          PREVIEW_BASE_URL: https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev
+          EXPECTED_OAUTH_CALLBACK: https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/callback
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -79,7 +79,7 @@ jobs:
           });
 
           const root = await get('/');
-          assert.equal(root.status, 200, 'Branch Preview landing page must return HTTP 200');
+          assert.equal(root.status, 200, 'Isolated Preview landing page must return HTTP 200');
           const rootHtml = await root.text();
           assert.ok(rootHtml.includes('/api/demo/risk/diagnostics'),
             'Reviewer page must include the read-only risk diagnostics link');
@@ -97,7 +97,7 @@ jobs:
           assert.equal(authorizationUrl.hostname, 'accounts.google.com',
             'OAuth start must redirect only to Google');
           assert.equal(authorizationUrl.searchParams.get('redirect_uri'), process.env.EXPECTED_OAUTH_CALLBACK,
-            'OAuth callback must remain on the already configured PR #19 Preview origin');
+            'OAuth callback must use the isolated Preview Worker origin');
 
           for (const path of [
             '/api/demo/account/health',
@@ -113,5 +113,5 @@ jobs:
           assert.equal(execution.status, 404,
             'Demo execution HTTP must remain closed while both execution flags are false');
 
-          console.log('Branch Preview smoke passed: landing page, unauthenticated session, Google OAuth redirect target, protected read-only APIs, and disabled execution route.');
+          console.log('Isolated Preview smoke passed: landing page, unauthenticated session, Google OAuth redirect, protected read-only APIs, and disabled execution route.');
           NODE
