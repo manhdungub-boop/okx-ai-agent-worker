@@ -101,7 +101,7 @@ const PREVIEW_LANDING_PAGE = `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>OKX AI Agent - Preview</title></head>
 <body><main><h1>OKX AI Agent - Preview</h1><p>Môi trường kiểm thử riêng. Chưa bật giao dịch.</p>
-<a href="/auth/google/start">Đăng nhập bằng Google</a></main></body></html>`;
+<a href="/auth/google/live/start">Đăng nhập bằng Google</a></main></body></html>`;
 
 export default {
   async fetch(request, env, ctx) {
