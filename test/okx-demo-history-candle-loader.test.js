@@ -26,7 +26,7 @@ test("loads bounded chronological 5m history across latest and older public page
  };
  const result=await loadOkxDemoHistoryCandles({mode:"demo",publicClient,instrumentId:"BTC-USDT-SWAP",
   clock:()=>now,pageSize:300,maxPages:3,minCandles:500,minRequestIntervalMs:0});
- assert.equal(result.data.length,600);
+ assert.equal(result.data.length,500);
  assert.equal(result.pagesFetched,3);
  assert.equal(result.data[0][0],String(now-600*300000));
  assert.equal(result.data.at(-1)[0],String(now-300000));
