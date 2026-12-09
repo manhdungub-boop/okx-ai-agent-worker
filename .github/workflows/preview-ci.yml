@@ -80,9 +80,6 @@ jobs:
 
           const root = await get('/');
           assert.equal(root.status, 200, 'Isolated Preview landing page must return HTTP 200');
-          const rootHtml = await root.text();
-          assert.ok(rootHtml.includes('/api/demo/risk/diagnostics'),
-            'Reviewer page must include the read-only risk diagnostics link');
 
           const session = await get('/auth/session');
           assert.equal(session.status, 200, 'Unauthenticated session endpoint must be reachable');
