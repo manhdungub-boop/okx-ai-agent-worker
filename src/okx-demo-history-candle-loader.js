@@ -47,7 +47,7 @@ export async function loadOkxDemoHistoryCandles({
  }
  add(first);
  let oldest=[...merged.keys()].sort()[0],pages=1;
- while(pages<maxPages){
+ while(pages<maxPages&&merged.size<minCandles){
   const page=await pacedRequest(()=>publicClient.getHistoryCandles(instrumentId,"5m",historyPageSize,oldest),minRequestIntervalMs);
   pages++;
   if(!trusted(page,instrumentId))fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
