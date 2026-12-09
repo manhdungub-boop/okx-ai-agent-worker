@@ -97,6 +97,6 @@ test("backtest failures expose only allowlisted diagnostic codes",async()=>{
    publicClientFactory:()=>({getCandles:async()=>{throw new Error("secret-api-key-must-not-leak");},getHistoryCandles:async()=>[]})}
  );
  assert.deepEqual(await hidden.json(),{
-  error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"BACKTEST_PROCESSING_FAILED"
+  error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"BACKTEST_HISTORY_LOADING_FAILED"
  });
 });
