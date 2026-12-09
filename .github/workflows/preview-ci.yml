@@ -66,6 +66,7 @@ jobs:
       - name: Smoke test isolated branch Preview runtime (GET only)
         env:
           PREVIEW_BASE_URL: https://fix-preview-google-oauth-session-status-20-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev
+          EXPECTED_OAUTH_CALLBACK: https://pr-19-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/callback
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -88,6 +89,16 @@ jobs:
           assert.equal((await session.json()).authenticated, false,
             'Preview must not inherit a reviewer session');
 
+          const oauthStart = await get('/auth/google/start');
+          assert.equal(oauthStart.status, 302, 'Google OAuth start must return a redirect');
+          const authorizationLocation = oauthStart.headers.get('location');
+          assert.ok(authorizationLocation, 'Google OAuth redirect Location must exist');
+          const authorizationUrl = new URL(authorizationLocation);
+          assert.equal(authorizationUrl.hostname, 'accounts.google.com',
+            'OAuth start must redirect only to Google');
+          assert.equal(authorizationUrl.searchParams.get('redirect_uri'), process.env.EXPECTED_OAUTH_CALLBACK,
+            'OAuth callback must remain on the already configured PR #19 Preview origin');
+
           for (const path of [
             '/api/demo/account/health',
             '/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP',
@@ -102,5 +113,5 @@ jobs:
           assert.equal(execution.status, 404,
             'Demo execution HTTP must remain closed while both execution flags are false');
 
-          console.log('Branch Preview smoke passed: landing page, unauthenticated session, protected read-only APIs, and disabled execution route.');
+          console.log('Branch Preview smoke passed: landing page, unauthenticated session, Google OAuth redirect target, protected read-only APIs, and disabled execution route.');
           NODE
