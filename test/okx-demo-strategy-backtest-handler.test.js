@@ -64,9 +64,16 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
  assert.equal(dataCalls,1);
 });
 
-test("strategy backtest rejects unapproved instruments and extra query parameters",async()=>{
+test("strategy backtest accepts UTM attribution but rejects unknown query parameters",async()=>{
  let dataCalls=0;
  const authenticateRequest=async()=>({subject:"reviewer",roles:["reviewer"]});
+ const accepted=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&utm_source=chatgpt.com"),
+  {authenticateRequest,clock:()=>now,
+   publicClientFactory:()=>{dataCalls++;return publicClient();}}
+ );
+ assert.equal(accepted.status,200,JSON.stringify(await accepted.clone().json()));
+ assert.equal((await accepted.json()).instrumentId,"BTC-USDT-SWAP");
  for(const url of [
   "https://preview.invalid/api/demo/strategy/backtest?instrumentId=DOGE-USDT-SWAP",
   "https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&limit=300"
@@ -78,7 +85,7 @@ test("strategy backtest rejects unapproved instruments and extra query parameter
   assert.equal(response.status,400);
   assert.deepEqual(await response.json(),{error:"INVALID_STRATEGY_INSTRUMENT"});
  }
- assert.equal(dataCalls,0);
+ assert.equal(dataCalls,1);
 });
 
 test("backtest failures expose only allowlisted diagnostic codes",async()=>{
@@ -93,7 +100,7 @@ test("backtest failures expose only allowlisted diagnostic codes",async()=>{
  });
  const hidden=await handleOkxDemoStrategyBacktestRequest(
   new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
-  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]),clock:()=>now,
    publicClientFactory:()=>({getCandles:async()=>{throw new Error("secret-api-key-must-not-leak");},getHistoryCandles:async()=>[]})}
  );
  assert.deepEqual(await hidden.json(),{
