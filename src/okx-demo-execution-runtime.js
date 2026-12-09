@@ -53,9 +53,15 @@ export async function createOkxDemoExecutionRuntime({
  const validClientId=typeof env.GOOGLE_OAUTH_CLIENT_ID==="string"&&env.GOOGLE_OAUTH_CLIENT_ID.trim()===env.GOOGLE_OAUTH_CLIENT_ID&&env.GOOGLE_OAUTH_CLIENT_ID.length>=10&&env.GOOGLE_OAUTH_CLIENT_ID.length<=512;
  const validClientSecret=typeof env.GOOGLE_OAUTH_CLIENT_SECRET==="string"&&env.GOOGLE_OAUTH_CLIENT_SECRET.length>0&&env.GOOGLE_OAUTH_CLIENT_SECRET.length<=1024;
  const oauthConfigured=validSubjects&&validClientId&&validClientSecret;
- const ledgerScopeId=executionEnabled?env.OKX_DEMO_EXECUTION_SCOPE_ID:env.OKX_DEMO_OAUTH_SCOPE_ID;
- if(!text(ledgerScopeId))fail(executionEnabled?"PREVIEW_EXECUTION_CONFIGURATION_REQUIRED":"PREVIEW_OAUTH_SCOPE_REQUIRED");
- const ledger=getOkxDemoExecutionLedgerStub(env,ledgerScopeId);
+ const oauthScopeId=env.OKX_DEMO_OAUTH_SCOPE_ID;
+ const strategyScopeId=env.OKX_DEMO_EXECUTION_SCOPE_ID;
+ if(!text(oauthScopeId))fail("PREVIEW_OAUTH_SCOPE_REQUIRED");
+ if(!text(strategyScopeId))fail(executionEnabled?"PREVIEW_EXECUTION_CONFIGURATION_REQUIRED":"PREVIEW_EXECUTION_SCOPE_REQUIRED");
+ // Keep reviewer sessions isolated from strategy state in every mode. The
+ // execution scope is stable while execution flags are off, so a baseline
+ // created by read-only diagnostics is the same baseline execution later reads.
+ const oauthLedger=getOkxDemoExecutionLedgerStub(env,oauthScopeId);
+ const ledger=getOkxDemoExecutionLedgerStub(env,strategyScopeId);
  // Session inspection and protected-route denial must remain available in a
  // Preview that intentionally has no OAuth secrets. OAuth start/callback stay
  // closed until the complete client and reviewer allowlist are configured.
@@ -66,11 +72,11 @@ export async function createOkxDemoExecutionRuntime({
   ...env,GOOGLE_OAUTH_CLIENT_ID:"",GOOGLE_OAUTH_CLIENT_SECRET:""
  };
  const authenticateRequest=accessIdentity?createCloudflareAccessReviewerAuthenticator({
-  executionLedger:ledger,identity:accessIdentity,expectedEmail:env.OKX_DEMO_ACCESS_REVIEWER_EMAIL,
+  executionLedger:oauthLedger,identity:accessIdentity,expectedEmail:env.OKX_DEMO_ACCESS_REVIEWER_EMAIL,
   cryptoProvider,clock,subject:env.OKX_DEMO_ACCESS_REVIEWER_SUBJECT||"cloudflare-access-owner"
- }):createGoogleReviewerSessionAuthenticator({executionLedger:ledger,cryptoProvider,clock});
+ }):createGoogleReviewerSessionAuthenticator({executionLedger:oauthLedger,cryptoProvider,clock});
  const oauthHandler=createGoogleReviewerOAuthHandler({
-  env:oauthEnv,executionLedger:ledger,authenticateGoogle,fetchImpl,cryptoProvider,clock
+  env:oauthEnv,executionLedger:oauthLedger,authenticateGoogle,fetchImpl,cryptoProvider,clock
  });
  const sessionStatus=async request=>{
   const reviewer=await authenticateRequest(request);
@@ -161,6 +167,10 @@ export async function createOkxDemoExecutionRuntime({
      fetchImpl,timeoutMs:5000
     });
     const publicClient=createOkxPublicSwapClient({fetchImpl,timeoutMs:5000});
+    // Seed the immutable strategy baseline from a fresh, authenticated Demo
+    // USDT equity observation. This is a private REST GET only; never infer or
+    // accept a caller-supplied starting balance.
+    await syncOkxDemoEquitySnapshot({mode:"demo",accountClient,ledger,clock,maxExchangeSnapshotAgeMs:30000});
     const getRiskWindow=async()=>{
      const baseline=await ledger.getInitialEquityBaseline();
      if(!baseline||typeof baseline.equityUsdt!=="number"||baseline.equityUsdt<=0)fail("STRATEGY_EQUITY_BASELINE_REQUIRED");
