@@ -21,12 +21,13 @@ function trusted(page,instId){
 
 /** Bounded, read-only pagination for 5m backtest candles. */
 export async function loadOkxDemoHistoryCandles({
- mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=300,maxPages=30,minCandles=500,minRequestIntervalMs=150
+ mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=300,historyPageSize=100,maxPages=30,minCandles=500,minRequestIntervalMs=150
 }={}){
  if(mode!=="demo")fail("DEMO_MODE_REQUIRED");
  if(!ALLOWED.has(instrumentId)||!publicClient||
   !["getCandles","getHistoryCandles"].every(k=>typeof publicClient[k]==="function")||
   typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>300||
+  !Number.isSafeInteger(historyPageSize)||historyPageSize<30||historyPageSize>100||
   !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>40||
   !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages||
   !Number.isSafeInteger(minRequestIntervalMs)||minRequestIntervalMs<0||minRequestIntervalMs>2000)
@@ -46,14 +47,14 @@ export async function loadOkxDemoHistoryCandles({
  }
  add(first);
  let oldest=[...merged.keys()].sort()[0],pages=1;
- while(pages<maxPages&&merged.size<pageSize*maxPages){
-  const page=await pacedRequest(()=>publicClient.getHistoryCandles(instrumentId,"5m",pageSize,oldest),minRequestIntervalMs);
+ while(pages<maxPages){
+  const page=await pacedRequest(()=>publicClient.getHistoryCandles(instrumentId,"5m",historyPageSize,oldest),minRequestIntervalMs);
   pages++;
   if(!trusted(page,instrumentId))fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
   const added=add(page);
   const timestamps=[...merged.keys()].sort();
   const nextOldest=timestamps[0];
-  if(!added||nextOldest===oldest||page.data.length<pageSize)break;
+  if(!added||nextOldest===oldest||page.data.length<historyPageSize)break;
   oldest=nextOldest;
  }
  const rows=[...merged.entries()].sort((a,b)=>Number(a[0])-Number(b[0])).map(([,row])=>row);
