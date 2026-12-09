@@ -173,7 +173,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
 
   async function getHistoryCandles(instId, bar = "5m", limit = 300, after) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
-    if (bar !== "5m" || !Number.isSafeInteger(limit) || limit < 30 || limit > 300 ||
+    if (bar !== "5m" || !Number.isSafeInteger(limit) || limit < 30 || limit > 100 ||
         (after !== undefined && (typeof after !== "string" || !/^\d{13}$/.test(after)))) {
       fail("INVALID_HISTORY_CANDLE_QUERY");
     }

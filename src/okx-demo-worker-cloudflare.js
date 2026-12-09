@@ -2,12 +2,54 @@ import { DurableObject } from "cloudflare:workers";
 import worker from "./okx-demo-worker.js";
 import { createOkxDemoSnapshotLedgerRpcClass } from "./okx-demo-worker-durable-object.js";
 import { createOkxDemoExecutionLedgerRpcClass } from "./okx-demo-execution-durable-object.js";
+import { createOkxLiveReviewerLedgerRpcClass } from "./okx-live-reviewer-durable-object.js";
+import { createGoogleReviewerAuthenticator } from "./google-reviewer-authenticator.js";
+import { createGoogleReviewerOAuthHandler } from "./google-reviewer-oauth-handler.js";
 import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-session-authenticator.js";
 import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 import { createOkxLiveReadOnlyAccountHandler } from "./okx-live-readonly-handler.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
 export const OkxDemoExecutionLedger = createOkxDemoExecutionLedgerRpcClass(DurableObject);
+export const OkxLiveReviewerLedger = createOkxLiveReviewerLedgerRpcClass(DurableObject);
+
+async function handleLiveOAuth(request, env) {
+  try {
+    const ledger = getOkxLiveReviewerLedgerStub(env);
+    const subjects = typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
+      ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
+      : [];
+    if (!subjects.length || new Set(subjects).size !== subjects.length ||
+        typeof env?.GOOGLE_LIVE_OAUTH_CLIENT_ID !== "string" || typeof env?.GOOGLE_LIVE_OAUTH_CLIENT_SECRET !== "string") {
+      return new Response(JSON.stringify({ error: "LIVE_OAUTH_UNAVAILABLE" }), {
+        status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+      });
+    }
+    const authenticateGoogle = createGoogleReviewerAuthenticator({
+      clientId: env.GOOGLE_LIVE_OAUTH_CLIENT_ID, allowedSubjects: subjects,
+      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now()
+    });
+    const handler = createGoogleReviewerOAuthHandler({
+      env, executionLedger: ledger, authenticateGoogle, fetchImpl: globalThis.fetch,
+      cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+      routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+      clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID", clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET",
+      logoutPath: "/auth/google/live/logout",
+      diagnosticsEnabled: false,
+      cookieNames: {
+        transaction: "__Host-okx_live_oauth_tx",
+        subDiagnostic: "__Host-okx_live_sub_diagnostic_tx",
+        session: "__Host-okx_live_reviewer_session",
+        csrf: "__Host-okx_live_reviewer_csrf"
+      }
+    });
+    return await handler(request);
+  } catch {
+    return new Response(JSON.stringify({ error: "LIVE_OAUTH_UNAVAILABLE" }), {
+      status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+    });
+  }
+}
 
 async function handleLiveReadOnly(request, env) {
   try {
@@ -15,7 +57,7 @@ async function handleLiveReadOnly(request, env) {
     // Deliberately do not fall back to either Demo ledger or Demo OAuth scope.
     const ledger = getOkxLiveReviewerLedgerStub(env);
     const authenticateRequest = createGoogleReviewerSessionAuthenticator({
-      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now()
+      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(), cookieName: "__Host-okx_live_reviewer_session"
     });
     const handler = createOkxLiveReadOnlyAccountHandler({
       env, authenticateRequest, fetchImpl: globalThis.fetch,
@@ -32,7 +74,19 @@ async function handleLiveReadOnly(request, env) {
 const wrappedWorker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/auth/google/live/")) {
+      const response = await handleLiveOAuth(request, env);
+      if (response) return response;
+      return new Response(JSON.stringify({ error: "NOT_FOUND" }), {
+        status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+      });
+    }
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
+    if (url.pathname.startsWith("/api/live/")) {
+      return new Response(JSON.stringify({ error: "LIVE_ROUTE_NOT_ENABLED" }), {
+        status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+      });
+    }
     return worker.fetch(request, env, ctx);
   },
   async scheduled(event, env, ctx) {

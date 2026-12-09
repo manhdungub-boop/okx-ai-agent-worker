@@ -5,18 +5,18 @@ function trusted(page,instId){
   page.instrumentId===instId&&page.bar==="5m"&&Array.isArray(page.data);
 }
 
-/** Bounded, read-only pagination for contiguous 5m candles from the recent market endpoint. */
+/** Bounded, read-only pagination for 5m history candles (OKX limit: 100 per page). */
 export async function loadOkxDemoHistoryCandles({
- mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=300,maxPages=30,minCandles=500
+ mode,publicClient,instrumentId,clock=()=>Date.now(),pageSize=100,maxPages=6,minCandles=500
 }={}){
  if(mode!=="demo")fail("DEMO_MODE_REQUIRED");
  if(!ALLOWED.has(instrumentId)||!publicClient||
-  typeof publicClient.getCandles!=="function"||
-  typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>300||
+  typeof publicClient.getHistoryCandles!=="function"||
+  typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>100||
   !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>40||
   !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages)
   fail("INVALID_HISTORY_CANDLE_LOADER");
- const first=await publicClient.getCandles(instrumentId,"5m",pageSize);
+ const first=await publicClient.getHistoryCandles(instrumentId,"5m",pageSize);
  if(!trusted(first,instrumentId))fail("UNTRUSTED_LATEST_CANDLE_PAGE");
  const merged=new Map();
  function add(page,cursor){
@@ -35,9 +35,8 @@ export async function loadOkxDemoHistoryCandles({
  let oldest=[...merged.keys()].sort()[0],pages=1;
  while(pages<maxPages&&merged.size<pageSize*maxPages){
   const cursor=oldest;
-  const page=await publicClient.getCandles(instrumentId,"5m",pageSize,cursor);
+  const page=await publicClient.getHistoryCandles(instrumentId,"5m",pageSize,cursor);
   pages++;
-  if(!trusted(page,instrumentId))fail("UNTRUSTED_HISTORY_CANDLE_PAGE");
   const added=add(page,cursor);
   const nextOldest=[...merged.keys()].sort()[0];
   if(!added||nextOldest===oldest||page.data.length<pageSize)break;

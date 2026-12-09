@@ -8,6 +8,13 @@
   "workers_dev": true,
   "preview_urls": false,
   "previews": {
+    "durable_objects": {
+      "bindings": [
+        { "name": "OKX_DEMO_LEDGER", "class_name": "OkxDemoSnapshotLedger" },
+        { "name": "OKX_DEMO_EXECUTION_LEDGER", "class_name": "OkxDemoExecutionLedger" },
+        { "name": "OKX_LIVE_REVIEWER_LEDGER", "class_name": "OkxLiveReviewerLedger" }
+      ]
+    },
     "vars": {
       "OKX_DEMO_MODE": "demo",
       "OKX_DEMO_EXECUTION_ENABLED": "false",
@@ -15,8 +22,11 @@
       "OKX_DEMO_EXECUTION_SCOPE_ID": "okx-demo-preview-v1",
       "OKX_DEMO_OAUTH_SCOPE_ID": "okx-demo-preview-oauth-v1",
       "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
+      "GOOGLE_LIVE_REVIEWER_SUBJECTS": "113179886917161122091",
       "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
-      "OKX_DEMO_PREVIEW_ORIGIN": "https://preview-okx-agent-kit-compat-20261209-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
+      "OKX_DEMO_PREVIEW_ORIGIN": "https://preview-live-auth-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
+      "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
+      "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-live-auth-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
     }
   },
   "keep_vars": true,
@@ -27,29 +37,22 @@
     "OKX_DEMO_EXECUTION_SCOPE_ID": "okx-demo-preview-v1",
     "OKX_DEMO_OAUTH_SCOPE_ID": "okx-demo-preview-oauth-v1",
     "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
+    "GOOGLE_LIVE_REVIEWER_SUBJECTS": "113179886917161122091",
     "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
-    "OKX_DEMO_PREVIEW_ORIGIN": "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
+    "OKX_DEMO_PREVIEW_ORIGIN": "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
+    "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
+    "OKX_LIVE_PREVIEW_ORIGIN": "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
   },
   "durable_objects": {
     "bindings": [
-      {
-        "name": "OKX_DEMO_LEDGER",
-        "class_name": "OkxDemoSnapshotLedger"
-      },
-      {
-        "name": "OKX_DEMO_EXECUTION_LEDGER",
-        "class_name": "OkxDemoExecutionLedger"
-      }
+      { "name": "OKX_DEMO_LEDGER", "class_name": "OkxDemoSnapshotLedger" },
+      { "name": "OKX_DEMO_EXECUTION_LEDGER", "class_name": "OkxDemoExecutionLedger" },
+      { "name": "OKX_LIVE_REVIEWER_LEDGER", "class_name": "OkxLiveReviewerLedger" }
     ]
   },
   "exports": {
-    "OkxDemoSnapshotLedger": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    },
-    "OkxDemoExecutionLedger": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    }
+    "OkxDemoSnapshotLedger": { "type": "durable-object", "storage": "sqlite" },
+    "OkxDemoExecutionLedger": { "type": "durable-object", "storage": "sqlite" },
+    "OkxLiveReviewerLedger": { "type": "durable-object", "storage": "sqlite" }
   }
 }

@@ -1,12 +1,12 @@
 const __name = (fn) => fn;
-var SESSION_COOKIE2 = "__Host-okx_reviewer_session";
+var DEFAULT_SESSION_COOKIE2 = "__Host-okx_reviewer_session";
 var SESSION_IDLE_MS2 = 30 * 60 * 1e3;
-function readSessionSecret(request) {
+function readSessionSecret(request, cookieName = DEFAULT_SESSION_COOKIE2) {
   const header = request?.headers?.get?.("cookie") || "";
   if (header.length > 8192) return null;
-  const matches = header.split(";").map((part) => part.trim()).filter((part) => part.startsWith(SESSION_COOKIE2 + "="));
+  const matches = header.split(";").map((part) => part.trim()).filter((part) => part.startsWith(cookieName + "="));
   if (matches.length !== 1) return null;
-  const secret = matches[0].slice(SESSION_COOKIE2.length + 1);
+  const secret = matches[0].slice(cookieName.length + 1);
   return /^[A-Za-z0-9_-]{43}$/.test(secret) ? secret : null;
 }
 __name(readSessionSecret, "readSessionSecret");
@@ -21,13 +21,17 @@ __name(hashHex2, "hashHex");
 function createGoogleReviewerSessionAuthenticator({
   executionLedger,
   cryptoProvider = globalThis.crypto,
-  clock = /* @__PURE__ */ __name(() => Date.now(), "clock")
+  clock = /* @__PURE__ */ __name(() => Date.now(), "clock"),
+  cookieName = DEFAULT_SESSION_COOKIE2
 } = {}) {
+  if (typeof cookieName !== "string" || !/^__Host-[A-Za-z0-9_-]{1,100}$/.test(cookieName)) {
+    throw new Error("GOOGLE_REVIEWER_SESSION_CONFIGURATION_INVALID");
+  }
   if (!executionLedger || typeof executionLedger.resolveReviewerSession !== "function" || typeof executionLedger.touchReviewerSession !== "function" || !cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function" || typeof clock !== "function") {
     throw new Error("GOOGLE_REVIEWER_SESSION_CONFIGURATION_INVALID");
   }
   return /* @__PURE__ */ __name(async function authenticateGoogleReviewerSession(request) {
-    const sessionSecret = readSessionSecret(request);
+    const sessionSecret = readSessionSecret(request, cookieName);
     if (!sessionSecret) return null;
     const now = clock();
     if (!Number.isSafeInteger(now) || now <= 0) return null;
