@@ -22,9 +22,10 @@ function publicClient(){
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data:candleRows(300,300)};
   },
   async getHistoryCandles(instrumentId,bar,limit,after){
-   assert.equal(instrumentId,"BTC-USDT-SWAP");assert.equal(bar,"5m");assert.equal(limit,300);
+   assert.equal(instrumentId,"BTC-USDT-SWAP");assert.equal(bar,"5m");assert.equal(limit,100);
    assert.match(after,/^\d{13}$/);
-   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data:candleRows(0,300)};
+   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
+    data:candleRows(after===String(now-300*300000)?200:100,100)};
   }
  };
 }
@@ -48,15 +49,15 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
    publicClientFactory:()=>{dataCalls++;return publicClient();}}
  );
- assert.equal(response.status,200);
+ assert.equal(response.status,200,JSON.stringify(await response.clone().json()));
  const body=await response.json();
  assert.equal(body.mode,"demo");
  assert.equal(body.readOnly,true);
  assert.equal(body.ordersSubmitted,false);
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
- assert.equal(body.candleCount,600);
- assert.equal(body.historyPages,2);
+ assert.equal(body.candleCount,500);
+ assert.equal(body.historyPages,3);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
  assert.equal(body.inSample.trades,undefined);
@@ -64,9 +65,16 @@ test("reviewer strategy backtest uses bounded trusted history and returns metric
  assert.equal(dataCalls,1);
 });
 
-test("strategy backtest rejects unapproved instruments and extra query parameters",async()=>{
+test("strategy backtest accepts UTM attribution but rejects unknown query parameters",async()=>{
  let dataCalls=0;
  const authenticateRequest=async()=>({subject:"reviewer",roles:["reviewer"]});
+ const accepted=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&utm_source=chatgpt.com"),
+  {authenticateRequest,clock:()=>now,
+   publicClientFactory:()=>{dataCalls++;return publicClient();}}
+ );
+ assert.equal(accepted.status,200,JSON.stringify(await accepted.clone().json()));
+ assert.equal((await accepted.json()).instrumentId,"BTC-USDT-SWAP");
  for(const url of [
   "https://preview.invalid/api/demo/strategy/backtest?instrumentId=DOGE-USDT-SWAP",
   "https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP&limit=300"
@@ -78,5 +86,25 @@ test("strategy backtest rejects unapproved instruments and extra query parameter
   assert.equal(response.status,400);
   assert.deepEqual(await response.json(),{error:"INVALID_STRATEGY_INSTRUMENT"});
  }
- assert.equal(dataCalls,0);
+ assert.equal(dataCalls,1);
+});
+
+test("backtest failures expose only allowlisted diagnostic codes",async()=>{
+ const response=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+   publicClientFactory:()=>({getCandles:async()=>{throw new Error("INSUFFICIENT_HISTORY_FOR_BACKTEST");},getHistoryCandles:async()=>[]})}
+ );
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{
+  error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"INSUFFICIENT_HISTORY_FOR_BACKTEST"
+ });
+ const hidden=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+   publicClientFactory:()=>({getCandles:async()=>{throw new Error("secret-api-key-must-not-leak");},getHistoryCandles:async()=>[]})}
+ );
+ assert.deepEqual(await hidden.json(),{
+  error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"BACKTEST_HISTORY_LOADING_FAILED"
+ });
 });

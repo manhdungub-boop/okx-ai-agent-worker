@@ -33,29 +33,49 @@ function safeFailureCode(error) {
   if (/^OKX_PUBLIC_FETCH_FAILED_[A-Z0-9_]{1,100}$/.test(code)) return code;
   if (/^OKX_PUBLIC_HTTP_STATUS_[1-5][0-9]{2}_[A-Z0-9_]{1,64}$/.test(code)) return code;
   if (/^OKX_PUBLIC_REDIRECT_BLOCKED_[A-Z0-9_.-]{1,100}$/.test(code)) return code;
+  if (/^OKX_PUBLIC_(?:HTTP_STATUS_429_[A-Z0-9_]+_RETRY_AFTER_\d{1,3}|RATE_LIMIT_COOLDOWN_\d{1,3}_[A-Z0-9_]+)$/.test(code)) return code;
   return "UNKNOWN";
+}
+
+function retryAfterSeconds(response, now = Date.now()) {
+  const value = response?.headers?.get?.("retry-after");
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    return Math.max(1, Math.min(120, Number(value.trim())));
+  }
+  if (typeof value === "string") {
+    const at = Date.parse(value);
+    if (Number.isFinite(at)) return Math.max(1, Math.min(120, Math.ceil((at - now) / 1000)));
+  }
+  return 30;
+}
+
+function retryAfterFromCode(code) {
+  const match = typeof code === "string" ? code.match(/_(?:RETRY_AFTER|COOLDOWN)_(\d+)(?:_|$)/) : null;
+  return match ? Math.max(1, Math.min(120, Number(match[1]))) : 2;
 }
 
 function createSafePublicFetch(fetchImpl) {
   const throttle = fetchImpl === globalThis.fetch;
+  let publicCooldownUntil = 0;
+  let publicCooldownSeconds = 30;
   return async (input, init) => {
     let endpoint = "UNKNOWN";
     try {
       const url = new URL(typeof input === "string" ? input : input?.url);
-      endpoint = url.pathname.split("/api/v5/")[1]?.replaceAll("/", "_").toUpperCase() || "UNKNOWN";
+      endpoint = url.pathname.split("/api/v5/")[1]?.replaceAll("/", "_").replaceAll("-", "_").toUpperCase() || "UNKNOWN";
     } catch {}
 
     const performFetch = async () => {
       try {
+        if (Date.now() < publicCooldownUntil) {
+          throw new Error("OKX_PUBLIC_RATE_LIMIT_COOLDOWN_" + publicCooldownSeconds + "_" + endpoint);
+        }
         // Manual mode preserves the no-follow policy while allowing a sanitized redirect diagnosis.
-        let response = await fetchImpl(input, {...init, redirect:"manual"});
+        const response = await fetchImpl(input, {...init, redirect:"manual"});
         if (response?.status === 429) {
-          const retryAfter = Number(response.headers?.get?.("retry-after"));
-          const delayMs = Number.isFinite(retryAfter) && retryAfter >= 0
-            ? Math.min(10000, retryAfter * 1000)
-            : 5000;
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-          response = await fetchImpl(input, {...init, redirect:"manual"});
+          publicCooldownSeconds = retryAfterSeconds(response);
+          publicCooldownUntil = Date.now() + publicCooldownSeconds * 1000;
+          throw new Error("OKX_PUBLIC_HTTP_STATUS_429_" + endpoint + "_RETRY_AFTER_" + publicCooldownSeconds);
         }
         if (response && response.status >= 300 && response.status < 400) {
           let host = "UNKNOWN";
@@ -124,7 +144,8 @@ export async function handleOkxDemoStrategyScanRequest(request,fetchImpl=globalT
   const now=clock();
   if(cachedScanResult && now<cachedScanUntil) return jsonResponse(cachedScanResult,200);
   if(cachedScanFailure && now<cachedScanFailureUntil) {
-    const retryAfter=cachedScanFailure.includes("_429_") ? "5" : "2";
+    const retryAfter=String(cachedScanFailure.includes("_429_")||cachedScanFailure.includes("RATE_LIMIT_COOLDOWN")
+      ? retryAfterFromCode(cachedScanFailure) : 2);
     return jsonResponse({error:"STRATEGY_SCAN_UNAVAILABLE",reason:cachedScanFailure},503,{"retry-after":retryAfter});
   }
 
@@ -140,7 +161,8 @@ export async function handleOkxDemoStrategyScanRequest(request,fetchImpl=globalT
         })
         .catch(error=>{
           cachedScanFailure=safeFailureCode(error);
-          cachedScanFailureUntil=clock()+(cachedScanFailure.includes("_429_")?5000:2000);
+          cachedScanFailureUntil=clock()+(cachedScanFailure.includes("_429_")||cachedScanFailure.includes("RATE_LIMIT_COOLDOWN")
+            ? retryAfterFromCode(cachedScanFailure)*1000 : 2000);
           throw error;
         })
         .finally(()=>{scanInFlight=null;});
@@ -150,7 +172,8 @@ export async function handleOkxDemoStrategyScanRequest(request,fetchImpl=globalT
   } catch (error) {
     const reason=safeFailureCode(error);
     console.error("OKX_DEMO_STRATEGY_SCAN_FAILED",reason);
-    const retryAfter=reason.includes("_429_") ? "5" : "2";
+    const retryAfter=String(reason.includes("_429_")||reason.includes("RATE_LIMIT_COOLDOWN")
+      ? retryAfterFromCode(reason) : 2);
     return jsonResponse({error:"STRATEGY_SCAN_UNAVAILABLE",reason},503,{"retry-after":retryAfter});
   }
 }

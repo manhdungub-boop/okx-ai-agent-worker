@@ -33,10 +33,11 @@ test("fails closed when account leverage differs from configured position levera
  const p=createOkxDemoRiskStateProvider({mode:"demo",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>now});
  await assert.rejects(()=>p(),/LEVERAGE_CONFIGURATION_MISMATCH/);
 });
+// Empty accounts are a valid zero-exposure state; no instrument-specific lookups are needed.
 test("empty account positions do not trigger per-instrument market or leverage requests",async()=>{
  const c=clients({accountClient:{getAccountPositionRisk:async()=>({...accountPositionRisk,data:[{...accountPositionRisk.data[0],posData:[]}] }),getPositions:async()=>({...detailedPositions,data:[]})}});
  const p=createOkxDemoRiskStateProvider({mode:"demo",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>now});
- const s=await p();assert.equal(s.openPositions.length,0);assert.deepEqual(c.calls,[]);
+ const s=await p();assert.equal(s.mode,"demo");assert.equal(s.source,"OKX_DEMO_RECONCILIATION");assert.equal(s.equityUsdt,48.5);assert.equal(s.openPositions.length,0);assert.equal(s.positionRisk.length,0);assert.equal(s.totalExposureUsdt,0);assert.equal(s.usedMarginUsdt,0);assert.equal(s.accountSnapshotTimestamp,now-1000);assert.deepEqual(c.calls,[]);
 });
 test("rejects stale, future-dated and malformed account-position snapshots",async()=>{
  const stale=clients({accountClient:{getAccountPositionRisk:async()=>({...accountPositionRisk,data:[{...accountPositionRisk.data[0],ts:String(now-5001)}]})}});

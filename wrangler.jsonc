@@ -6,7 +6,7 @@
   "compatibility_flags": [],
   "account_id": "859ef7c124fc1dd9bdd0e38d70ee10c9",
   "workers_dev": true,
-  "preview_urls": false,
+  "preview_urls": true,
   "keep_vars": true,
   "vars": {
     "OKX_DEMO_MODE": "demo",
@@ -49,7 +49,7 @@
       "OKX_DEMO_OAUTH_SCOPE_ID": "okx-demo-strategy-backtest-oauth-v1",
       "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
       "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
-      "OKX_DEMO_PREVIEW_ORIGIN": ""
+      "OKX_DEMO_PREVIEW_ORIGIN": "https://pr-19-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev"
     },
     "durable_objects": {
       "bindings": [

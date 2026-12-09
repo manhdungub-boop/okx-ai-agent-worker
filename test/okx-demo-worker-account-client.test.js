@@ -27,7 +27,7 @@ function createClient(fetchImpl) {
 test("Workers account client reads only Demo balance and account-position-risk endpoints", async () => {
   const { calls, client } = createClient(async (url, init) => {
     assert.equal(init.method, "GET");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.equal(init.headers["x-simulated-trading"], "1");
     if (url.endsWith("/api/v5/account/balance")) {
       return response([{ details: [{ ccy: "USDT", cashBal: "50", uTime: "1800000000000" }] }]);
@@ -152,7 +152,7 @@ test("Workers account client rejects Live mode, invalid responses and non-JSON p
   const bad = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer, fetchImpl: async () => response([], { code: "500" })
   });
-  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_ERROR/);
+  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_CODE_UNKNOWN/);
   const html = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer,
     fetchImpl: async () => response([], { contentType: "text/html" })
@@ -165,6 +165,18 @@ test("Workers account client rejects Live mode, invalid responses and non-JSON p
   await assert.rejects(() => malformed.getBalance(), /OKX_DEMO_JSON_INVALID/);
 });
 
+
+test("Workers account client preserves non-200 status when the response body is HTML or malformed JSON",async()=>{
+ const signer={mode:"demo",readOnly:true,signGet:async()=>({})};
+ for(const [status,body,headers,expected] of [
+  [429,"<html>rate limited</html>",{"content-type":"text/html"},"OKX_DEMO_HTTP_STATUS_429_API_CODE_UNKNOWN"],
+  [503,"{",{"content-type":"application/json"},"OKX_DEMO_HTTP_STATUS_503_API_CODE_UNKNOWN"]
+ ]){
+  const client=createOkxDemoWorkerAccountClient({mode:"demo",readOnly:true,signer,
+   fetchImpl:async()=>new Response(body,{status,headers})});
+  await assert.rejects(()=>client.getBalance(),new RegExp(expected));
+ }
+});
 
 test("Workers account client rejects oversized responses before parsing", async () => {
   const signer = { mode: "demo", readOnly: true, signGet: async () => ({}) };
@@ -235,17 +247,59 @@ test("Workers account client enforces the byte limit when Content-Length is abse
   await assert.rejects(() => client.getBalance(), /OKX_DEMO_RESPONSE_TOO_LARGE/);
 });
 
-test("Workers account client rejects throttled and server-error HTTP responses", async () => {
+test("Workers account client preserves only allowlisted HTTP and OKX error codes", async () => {
   const signer = { mode: "demo", readOnly: true, signGet: async () => ({}) };
-  for (const status of [429, 500, 502, 503]) {
+  for (const [status, code] of [[429, "50011"], [500, "50000"], [502, "UNKNOWN"], [503, "UNKNOWN"]]) {
     const client = createOkxDemoWorkerAccountClient({
       mode: "demo", readOnly: true, signer,
-      fetchImpl: async () => new Response("{}", {
+      fetchImpl: async () => new Response(JSON.stringify({ code, data: [], msg: "private exchange detail" }), {
         status, headers: { "content-type": "application/json" }
       })
     });
-    await assert.rejects(() => client.getBalance(), /OKX_DEMO_HTTP_ERROR/);
+    await assert.rejects(() => client.getBalance(),
+      new RegExp("OKX_DEMO_HTTP_STATUS_" + status + "_API_CODE_" + code));
   }
+  const apiError = createOkxDemoWorkerAccountClient({
+    mode: "demo", readOnly: true, signer,
+    fetchImpl: async () => response([], { code: "50113" })
+  });
+  await assert.rejects(() => apiError.getBalance(), /OKX_DEMO_API_CODE_50113/);
+});
+
+test("Workers account client identifies official regional redirects without following or forwarding credentials", async () => {
+  const regional = createClient(async (_url, init) => {
+    assert.equal(init.redirect, "manual");
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://us.okx.com/api/v5/account/config?private=query" }
+    });
+  });
+  await assert.rejects(() => regional.client.getAccountConfig(),
+    /OKX_DEMO_REDIRECT_STATUS_302_HOST_us\.okx\.com/);
+
+  const external = createClient(async () => new Response(null, {
+    status: 302, headers: { location: "https://example.invalid/redirect" }
+  }));
+  await assert.rejects(() => external.client.getBalance(), /OKX_DEMO_REDIRECT_BLOCKED/);
+
+  const missing = createClient(async () => new Response(null, { status: 302 }));
+  await assert.rejects(() => missing.client.getBalance(), /OKX_DEMO_REDIRECT_LOCATION_MISSING/);
+});
+
+test("Workers account client distinguishes signer and transport failures without leaking raw errors", async () => {
+  const badSigner = createOkxDemoWorkerAccountClient({
+    mode: "demo", readOnly: true,
+    signer: { mode: "demo", readOnly: true, signGet: async () => { throw new Error("secret material"); } },
+    fetchImpl: async () => response([])
+  });
+  await assert.rejects(() => badSigner.getBalance(), /OKX_DEMO_SIGNING_FAILED/);
+
+  const badFetch = createOkxDemoWorkerAccountClient({
+    mode: "demo", readOnly: true,
+    signer: { mode: "demo", readOnly: true, signGet: async () => ({}) },
+    fetchImpl: async () => { throw new Error("private network detail"); }
+  });
+  await assert.rejects(() => badFetch.getBalance(), /OKX_DEMO_FETCH_FAILED/);
 });
 
 test("Workers account client rejects structurally invalid Demo balance and risk payloads", async () => {

@@ -97,11 +97,48 @@ export async function runOkxDemoScheduledTasks(env, {
   return Object.freeze({ snapshot, executionMonitor });
 }
 
-const PREVIEW_LANDING_PAGE = `<!doctype html>
+function previewLandingPage(nonce) {
+  return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>OKX AI Agent - Preview</title></head>
 <body><main><h1>OKX AI Agent - Preview</h1><p>Môi trường kiểm thử riêng. Chưa bật giao dịch.</p>
-<a href="/auth/google/start">Đăng nhập bằng Google</a></main></body></html>`;
+<p id="auth-status" role="status" aria-live="polite">Đang kiểm tra phiên đăng nhập Google…</p>
+<a id="google-login" href="/auth/google/start" hidden>Đăng nhập bằng Google</a>
+<section id="reviewer-tools" hidden>
+<p>Phiên Google đã được xác thực.</p>
+<a href="/api/demo/account/health">Kiểm tra tài khoản OKX Demo (chỉ đọc)</a>
+<p><a href="/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP">Kiểm tra chiến lược BTC-USDT-SWAP (backtest, không đặt lệnh)</a></p>
+<p><a href="/api/demo/risk/diagnostics">Chẩn đoán rủi ro tài khoản (chỉ đọc)</a></p>
+</section></main>
+<script nonce="${nonce}">
+(async () => {
+  const status = document.getElementById("auth-status");
+  const login = document.getElementById("google-login");
+  const tools = document.getElementById("reviewer-tools");
+  try {
+    const response = await fetch("/auth/session", {
+      method: "GET", credentials: "same-origin", cache: "no-store",
+      headers: { "accept": "application/json" }
+    });
+    if (!response.ok) throw new Error("SESSION_CHECK_FAILED");
+    const session = await response.json();
+    if (session && session.authenticated === true) {
+      status.textContent = "Đã đăng nhập Google thành công.";
+      tools.hidden = false;
+      login.hidden = true;
+    } else {
+      status.textContent = "Chưa đăng nhập Google.";
+      login.hidden = false;
+      tools.hidden = true;
+    }
+  } catch {
+    status.textContent = "Chưa xác minh được phiên đăng nhập. Vui lòng tải lại trang.";
+    login.hidden = false;
+    tools.hidden = true;
+  }
+})();
+</script></body></html>`;
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -109,9 +146,11 @@ export default {
     if(strategyScanResponse) return strategyScanResponse;
     const url=new URL(request.url);
     if(url.pathname==="/"&&request.method==="GET") {
-      return new Response(PREVIEW_LANDING_PAGE,{status:200,headers:{
+      const nonce=globalThis.crypto?.randomUUID?.().replaceAll("-","");
+      if(!nonce) return new Response("Preview unavailable",{status:503,headers:{"cache-control":"no-store"}});
+      return new Response(previewLandingPage(nonce),{status:200,headers:{
         "content-type":"text/html; charset=utf-8","cache-control":"no-store, max-age=0",
-        "content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "content-security-policy":`default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         "referrer-policy":"no-referrer","x-content-type-options":"nosniff"
       }});
     }
@@ -119,7 +158,7 @@ export default {
       request.method==="GET"&&["/auth/session","/auth/google/start","/auth/google/sub-diagnostic/start",
         "/auth/google/sub-diagnostic/connectivity","/auth/google/sub-diagnostic/jwks","/auth/google/callback"].includes(url.pathname)||
       request.method==="POST"&&url.pathname==="/auth/logout";
-    const readOnlyReviewerRoute=request.method==="GET"&&["/api/demo/account/health","/api/demo/strategy/backtest"].includes(url.pathname);
+    const readOnlyReviewerRoute=request.method==="GET"&&["/api/demo/account/health","/api/demo/strategy/backtest","/api/demo/risk/diagnostics"].includes(url.pathname);
     if(env?.OKX_DEMO_EXECUTION_ENABLED!=="true"&&!oauthRoute&&!readOnlyReviewerRoute) {
       return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
     }

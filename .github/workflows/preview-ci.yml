@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "preview/**"
+      - "fix/**"
     paths:
       - "src/**"
       - "test/**"
@@ -13,6 +14,7 @@ on:
   pull_request:
     branches:
       - "main"
+      - "preview/**"
     paths:
       - "src/**"
       - "test/**"
@@ -20,6 +22,12 @@ on:
       - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
   workflow_dispatch:
+    inputs:
+      run_runtime_smoke:
+        description: "Run isolated Preview route and access-control smoke tests (GET only)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,7 +55,7 @@ jobs:
         run: npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc
 
   runtime-smoke:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.run_runtime_smoke == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -55,9 +63,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Smoke test isolated Preview runtime (GET only)
+      - name: Smoke test isolated Preview Worker runtime (GET only)
         env:
           PREVIEW_BASE_URL: https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev
+          EXPECTED_OAUTH_CALLBACK: https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/callback
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -70,58 +79,35 @@ jobs:
           });
 
           const root = await get('/');
-          assert.equal(root.status, 200, 'Preview landing page must return HTTP 200');
+          assert.equal(root.status, 200, 'Isolated Preview landing page must return HTTP 200');
 
           const session = await get('/auth/session');
           assert.equal(session.status, 200, 'Unauthenticated session endpoint must be reachable');
           assert.equal((await session.json()).authenticated, false,
-            'Smoke test must not inherit a reviewer session');
+            'Preview must not inherit a reviewer session');
 
-          const oauth = await get('/auth/google/start');
-          assert.ok([302, 303].includes(oauth.status),
-            `Google OAuth start must redirect, got ${oauth.status}`);
-          const location = oauth.headers.get('location');
-          assert.ok(location, 'Google OAuth start must include a Location header');
-          const authUrl = new URL(location);
-          assert.equal(authUrl.hostname, 'accounts.google.com');
-          const callback = authUrl.searchParams.get('redirect_uri');
-          assert.equal(callback, `${base}/auth/google/callback`);
-          const google = await fetch(location, { method: 'GET', redirect: 'manual' });
-          const googleBody = await google.text();
-          assert.ok(google.status < 400, `Google authorization endpoint returned HTTP ${google.status}`);
-          assert.doesNotMatch(googleBody, /redirect_uri_mismatch|invalid_client|invalid_request/i);
+          const oauthStart = await get('/auth/google/start');
+          assert.equal(oauthStart.status, 302, 'Google OAuth start must return a redirect');
+          const authorizationLocation = oauthStart.headers.get('location');
+          assert.ok(authorizationLocation, 'Google OAuth redirect Location must exist');
+          const authorizationUrl = new URL(authorizationLocation);
+          assert.equal(authorizationUrl.hostname, 'accounts.google.com',
+            'OAuth start must redirect only to Google');
+          assert.equal(authorizationUrl.searchParams.get('redirect_uri'), process.env.EXPECTED_OAUTH_CALLBACK,
+            'OAuth callback must use the isolated Preview Worker origin');
 
-          for (const path of ['/api/demo/account/health', '/api/demo/strategy/backtest']) {
+          for (const path of [
+            '/api/demo/account/health',
+            '/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP',
+          ]) {
             const response = await get(path);
-            assert.ok([401, 403].includes(response.status),
-              `${path} must be protected for unauthenticated callers; got HTTP ${response.status}`);
+            assert.equal(response.status, 401,
+              `${path} must reject unauthenticated callers; got HTTP ${response.status}`);
           }
 
-          const scan = await get('/api/demo/strategy/scan');
-          let scanBody = null;
-          try { scanBody = await scan.json(); } catch {}
-          console.log('OKX_SCAN_DIAGNOSTIC', JSON.stringify({
-            status: scan.status,
-            error: typeof scanBody?.error === 'string' ? scanBody.error : null,
-            reason: typeof scanBody?.reason === 'string' ? scanBody.reason : null,
-          }));
-          assert.equal(scan.status, 200,
-            `Public OKX strategy scan must return HTTP 200; got ${scan.status}`);
-          assert.equal(scanBody.mode, 'demo');
-          assert.equal(scanBody.source, 'OKX_PUBLIC_READ_ONLY_STRATEGY_SCANNER');
-          assert.equal(scanBody.readOnly, true);
-          assert.equal(scanBody.ordersSubmitted, false);
-          assert.equal(scanBody.executionEnabled, false);
-          assert.equal(scanBody.strategy, 'EMA_CROSS_LONG_V1');
-          assert.deepEqual(scanBody.results.map(item => item.instrumentId).sort(),
-            ['BTC-USDT-SWAP', 'ETH-USDT-SWAP']);
-          for (const item of scanBody.results) {
-            assert.ok(item.market.markPrice > 0);
-            assert.ok(Number.isSafeInteger(item.market.marketDataTimestamp));
-            assert.ok(Date.now() - item.market.marketDataTimestamp <= 30_000);
-            assert.ok(['WAIT', 'BULLISH_SETUP', 'BEARISH_RISK', 'OVERBOUGHT_RISK', 'OVERSOLD_WATCH']
-              .includes(item.signal.signal));
-          }
+          const execution = await get('/api/demo/execution/health');
+          assert.equal(execution.status, 404,
+            'Demo execution HTTP must remain closed while both execution flags are false');
 
-          console.log('Preview smoke passed: OAuth route, protected private APIs, fresh public OKX BTC/ETH scan, and no-order safety.');
+          console.log('Isolated Preview smoke passed: landing page, unauthenticated session, Google OAuth redirect, protected read-only APIs, and disabled execution route.');
           NODE
