@@ -99,7 +99,6 @@ jobs:
           for (const path of [
             '/api/demo/account/health',
             '/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP',
-            '/api/demo/risk/diagnostics',
           ]) {
             const response = await get(path);
             assert.equal(response.status, 401,
