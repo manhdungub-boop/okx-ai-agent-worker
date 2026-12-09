@@ -100,7 +100,7 @@ test("backtest failures expose only allowlisted diagnostic codes",async()=>{
  });
  const hidden=await handleOkxDemoStrategyBacktestRequest(
   new Request("https://preview.invalid/api/demo/strategy/backtest?instrumentId=BTC-USDT-SWAP"),
-  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]),clock:()=>now,
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
    publicClientFactory:()=>({getCandles:async()=>{throw new Error("secret-api-key-must-not-leak");},getHistoryCandles:async()=>[]})}
  );
  assert.deepEqual(await hidden.json(),{
