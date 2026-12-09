@@ -42,12 +42,12 @@ test("Live OAuth selects a complete dedicated client pair or falls back to the s
     clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID",
     clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET"
   });
-  const { GOOGLE_LIVE_OAUTH_CLIENT_ID, GOOGLE_LIVE_OAUTH_CLIENT_SECRET, ...sharedOnly } = env;
+  const { GOOGLE_LIVE_OAUTH_CLIENT_ID: ignoredLiveIdForShared, GOOGLE_LIVE_OAUTH_CLIENT_SECRET: ignoredLiveSecretForShared, ...sharedOnly } = env;
   assert.deepEqual(resolveLiveOAuthClientEnvNames(sharedOnly), {
     clientIdEnvName: "GOOGLE_OAUTH_CLIENT_ID",
     clientSecretEnvName: "GOOGLE_OAUTH_CLIENT_SECRET"
   });
-  const { GOOGLE_LIVE_OAUTH_CLIENT_SECRET, ...partialDedicated } = env;
+  const { GOOGLE_LIVE_OAUTH_CLIENT_SECRET: ignoredLiveSecretForPartial, ...partialDedicated } = env;
   assert.deepEqual(resolveLiveOAuthClientEnvNames(partialDedicated), {
     clientIdEnvName: "GOOGLE_OAUTH_CLIENT_ID",
     clientSecretEnvName: "GOOGLE_OAUTH_CLIENT_SECRET"
