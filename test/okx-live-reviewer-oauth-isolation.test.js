@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { createGoogleReviewerOAuthHandler } from "../src/google-reviewer-oauth-handler.js";
 import { createGoogleReviewerSessionAuthenticator } from "../src/google-reviewer-session-authenticator.js";
+import { resolveLiveOAuthClientEnvNames } from "../src/okx-live-reviewer-oauth-config.js";
 
 const now = 1800000000000;
 const liveOrigin = "https://live-preview.example.test";
@@ -35,6 +36,45 @@ function makeLedger() {
     async touchReviewerSession(input) { calls.push(["touchSession", input]); return null; }
   };
 }
+
+test("Live OAuth selects a complete dedicated client pair or falls back to the shared Preview client", () => {
+  assert.deepEqual(resolveLiveOAuthClientEnvNames(env), {
+    clientIdEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_ID",
+    clientSecretEnvName: "GOOGLE_LIVE_OAUTH_CLIENT_SECRET"
+  });
+  const { GOOGLE_LIVE_OAUTH_CLIENT_ID, GOOGLE_LIVE_OAUTH_CLIENT_SECRET, ...sharedOnly } = env;
+  assert.deepEqual(resolveLiveOAuthClientEnvNames(sharedOnly), {
+    clientIdEnvName: "GOOGLE_OAUTH_CLIENT_ID",
+    clientSecretEnvName: "GOOGLE_OAUTH_CLIENT_SECRET"
+  });
+  const { GOOGLE_LIVE_OAUTH_CLIENT_SECRET, ...partialDedicated } = env;
+  assert.deepEqual(resolveLiveOAuthClientEnvNames(partialDedicated), {
+    clientIdEnvName: "GOOGLE_OAUTH_CLIENT_ID",
+    clientSecretEnvName: "GOOGLE_OAUTH_CLIENT_SECRET"
+  });
+});
+
+test("Live OAuth can use the shared Preview Google client without sharing its transaction cookie", async () => {
+  const { GOOGLE_LIVE_OAUTH_CLIENT_ID, GOOGLE_LIVE_OAUTH_CLIENT_SECRET, ...sharedEnv } = env;
+  const ledger = makeLedger();
+  const handler = createGoogleReviewerOAuthHandler({
+    env: sharedEnv, executionLedger: ledger, authenticateGoogle: async () => null,
+    fetchImpl: async () => { throw new Error("unexpected network"); },
+    cryptoProvider: webcrypto, clock: () => now,
+    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+    logoutPath: "/auth/google/live/logout", diagnosticsEnabled: false, cookieNames: cookies
+  });
+  const response = await handler(new Request(liveOrigin + "/auth/google/live/start", {
+    headers: { "cf-connecting-ip": "203.0.113.21" }
+  }));
+  assert.equal(response.status, 302);
+  const authorization = new URL(response.headers.get("location"));
+  assert.equal(authorization.searchParams.get("redirect_uri"), liveOrigin + "/auth/google/live/callback");
+  assert.equal(authorization.searchParams.get("client_id"), sharedEnv.GOOGLE_OAUTH_CLIENT_ID);
+  assert.match(response.headers.get("set-cookie"), /__Host-okx_live_oauth_tx=/);
+  assert.doesNotMatch(response.headers.get("set-cookie"), /__Host-okx_oauth_tx=/);
+  assert.equal(ledger.calls.filter(([name]) => name === "createTransaction").length, 1);
+});
 
 test("Live OAuth uses its own callback URI, transaction cookie and route prefix", async () => {
   const ledger = makeLedger();
