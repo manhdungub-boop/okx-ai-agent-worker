@@ -44,6 +44,7 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
     typeof clock!=="function"||typeof publicClientFactory!=="function"){
   return json({error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:"BACKTEST_CONFIGURATION_UNAVAILABLE"},503);
  }
+ let stage="AUTHENTICATION";
  try{
   const reviewer=await authenticateRequest(request);
   if(!reviewer||!Array.isArray(reviewer.roles)||!reviewer.roles.includes("reviewer")){
@@ -54,13 +55,17 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
    return json({error:"INVALID_STRATEGY_INSTRUMENT"},400);
   }
   const instrumentId=instrumentValues[0];
+  stage="PUBLIC_CLIENT_INITIALIZATION";
   const publicClient=publicClientFactory({fetchImpl,timeoutMs:5000});
+  stage="HISTORY_LOADING";
   const history=await loadOkxDemoHistoryCandles({
    mode:"demo",publicClient,instrumentId,clock,pageSize:300,maxPages:40,minCandles:500
   });
+  stage="STRATEGY_CALCULATION";
   const backtest=runOkxDemoStrategyBacktest({
    mode:"demo",instrumentId,payload:history,clock
   });
+  stage="RESPONSE_SERIALIZATION";
   return json({
    mode:"demo",source:"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST",
    readOnly:true,ordersSubmitted:false,proposalCreated:false,
@@ -73,6 +78,8 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
    researchGate:backtest.gate
   });
  }catch(error){
-  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:safeFailure(error)},503);
+  const diagnostic=safeFailure(error);
+  const stageFailure=({AUTHENTICATION:"BACKTEST_AUTHENTICATION_FAILED",PUBLIC_CLIENT_INITIALIZATION:"BACKTEST_PUBLIC_CLIENT_INITIALIZATION_FAILED",HISTORY_LOADING:"BACKTEST_HISTORY_LOADING_FAILED",STRATEGY_CALCULATION:"BACKTEST_STRATEGY_CALCULATION_FAILED",RESPONSE_SERIALIZATION:"BACKTEST_RESPONSE_SERIALIZATION_FAILED"})[stage];
+  return json({error:"STRATEGY_BACKTEST_UNAVAILABLE",diagnostic:diagnostic==="BACKTEST_PROCESSING_FAILED"?stageFailure:diagnostic},503);
  }
 }
