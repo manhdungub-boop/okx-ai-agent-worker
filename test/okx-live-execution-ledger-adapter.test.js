@@ -7,7 +7,7 @@ const methods = [
   "claimExecutionSubmission", "recordExecutionSubmissionOutcome", "recordExecutionReconciliation",
   "freezeExecutionScope", "deferExecutionReconciliation", "recoverAbandonedExecutionSubmissions",
   "listExecutionReconciliationCandidates", "getExecutionIntent", "getExecutionEvents",
-  "getExecutionReconciliations", "getExecutionFreeze", "getExecutionRiskMetrics",
+  "getExecutionReconciliations", "getExecutionFreeze", "activateExecutionOperatorKillSwitch", "getExecutionRiskMetrics",
   "getExecutionInitialEquityBaseline", "recordExecutionInitialEquityBaseline",
   "appendExecutionEquitySnapshot", "getExecutionLatestEquitySnapshotAt",
   "getExecutionNextReconciliationAt", "getExecutionImportCheckpoint",
@@ -27,7 +27,8 @@ test("Live ledger adapter maps all reviewer RPC methods without exposing Demo or
   assert.equal(await ledger.commitRealizedPnlImportPage({streamKey:"okx_live_fills:BTC-USDT-SWAP"}),"commitExecutionPnlImportPage");
   assert.equal(await ledger.getRiskMetrics({now:1}),"getExecutionRiskMetrics");
   assert.equal(await ledger.getFreeze(),"getExecutionFreeze");
-  assert.equal(calls.length,6);
+  assert.equal(await ledger.activateOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP",sessionSecret:"opaque"}),"activateExecutionOperatorKillSwitch");
+  assert.equal(calls.length,7);
   assert.equal("submitOrder" in ledger,false);
   assert.equal("cancelOrder" in ledger,false);
   assert.equal("execute" in ledger,false);

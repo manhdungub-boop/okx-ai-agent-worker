@@ -719,3 +719,17 @@ test("atomic Live submission claim counts pending-order exposure and requires co
   assert.throws(()=>ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{observedAt:now,equityUsdt:50,openPositions:[]},policy,now}),/INVALID_SUBMISSION_CLAIM/);
  } finally { db.close(); }
 });
+
+test("operator emergency STOP is authority-gated, durable across restart, and blocks new Live intents",async()=>{
+ const {db,ledger,authority,storage}=fixture();
+ try {
+  assert.throws(()=>ledger.activateOperatorKillSwitch({actor:"reviewer",now}),/OPERATOR_KILL_SWITCH_AUTHORITY_REQUIRED/);
+  const activated=ledger.activateOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP",actor:"reviewer",authority,now});
+  assert.deepEqual(activated,{active:true,reason:"OPERATOR_EMERGENCY_STOP",actor:"reviewer",activatedAt:now});
+  assert.deepEqual(ledger.getFreeze(),{frozen:true,reason:"OPERATOR_EMERGENCY_STOP"});
+  const restarted=new OkxLiveExecutionLedger({storage},{scopeId:"live-account-scope-1",cryptoProvider:globalThis.crypto,clock:()=>now,approvalAuthority:authority});
+  assert.deepEqual(restarted.getFreeze(),{frozen:true,reason:"OPERATOR_EMERGENCY_STOP"});
+  await assert.rejects(()=>prepared(restarted,{intentId:"blocked-after-stop",clientOrderId:"stop-cl",algoClientOrderId:"stop-algo"}),/ACCOUNT_SCOPE_FROZEN/);
+  assert.throws(()=>db.exec("DELETE FROM okx_live_operator_kill_switch"),/append-only/);
+ } finally {db.close();}
+});

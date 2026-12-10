@@ -213,6 +213,13 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     async getExecutionEvents(intentId) { return (await this.#getExecutionLedger()).getEvents(intentId); }
     async getExecutionReconciliations(intentId) { return (await this.#getExecutionLedger()).getReconciliations(intentId); }
     async getExecutionFreeze() { return (await this.#getExecutionLedger()).getFreeze(); }
+    async activateExecutionOperatorKillSwitch(input = {}) {
+      const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
+      const { sessionSecret, ...safeInput } = input;
+      return (await this.#getExecutionLedger()).activateOperatorKillSwitch({
+        ...safeInput, actor: reviewer, authority: this.executionApprovalAuthority
+      });
+    }
     async getExecutionRiskMetrics(input) { return (await this.#getExecutionLedger()).getRiskMetrics(input); }
     async getExecutionInitialEquityBaseline() { return (await this.#getExecutionLedger()).getInitialEquityBaseline(); }
     async getExecutionNextReconciliationAt() { return (await this.#getExecutionLedger()).getNextReconciliationAt(); }

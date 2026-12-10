@@ -41,18 +41,18 @@ This document records the isolated Live implementation state. It does not author
    - Live writes require an explicit `writeEnabled=true`, an explicit policy, a Live signer and signer authority; the default is disabled.
 
 5. **Validation evidence**
-   - Local Node test matrix: **160 passed, 0 failed** across 21 Live-focused test files.
+   - Local Node test matrix: **163 passed, 0 failed** across 21 Live-focused test files.
    - Includes SQLite ledger state transitions, reviewer RPC, PnL/equity gates, GET allowlists, pending-order exposure and margin checks, ambiguous POST outcome handling, reconciliation, risk state and coordinator default-off behavior.
    - This is local mocked validation, not a new Cloudflare Preview deployment or an exchange write test.
 
 ## Remaining release blockers
 
-- Deploy this exact branch to an isolated Cloudflare Preview and verify the reviewer-only accounting status/sync routes and bindings; do not change Production.
+- Deploy this exact branch to an isolated Cloudflare Preview and verify reviewer-only accounting status/sync and emergency STOP routes/bindings; do not change Production.
 - Run the new Live fills/funding importer against the intended Live account and prove all four streams complete, plus a valid USDT equity baseline and fresh risk metrics.
 - Confirm the OKX account's registration region before using private REST hostnames. The current client is limited to Global hosts (`openapi.okx.com`, `www.okx.com`); do not try alternate regions with private credentials.
 - Obtain an operator-approved risk policy and explicit calendar boundaries for daily/weekly loss windows. `EXAMPLE_LIVE_FUTURES_POLICY` is a test fixture only and must never be used as an operating policy.
-- Implement and review an operator-accessible persistent kill-switch control and scheduling/monitoring for PnL refresh and reconciliation.
-- Wire reviewer-authenticated Preview routes only after the above controls are complete. Keep the submit route disabled until a separate explicit authorization.
+- A persistent reviewer-authenticated emergency STOP is now implemented: `POST /api/live/execution/kill-switch/activate` requires the reviewer session cookie, same-origin and CSRF token, then re-verifies the session inside the Live Durable Object. Its SQLite latch is append-only, survives restart/reconciliation, blocks new intents and has no HTTP disable endpoint. Scheduling/monitoring for PnL refresh and reconciliation remains outstanding.
+- Reviewer-only accounting and emergency STOP routes are implemented in this branch; verify them on the isolated Preview. Keep the Live submit route disabled until a separate explicit authorization.
 - Complete independent security review, targeted CI and rollback planning. Keep PR #34 Draft; do not merge or deploy Production.
 
 ## Earlier verified read-only Preview

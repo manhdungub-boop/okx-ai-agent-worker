@@ -153,7 +153,7 @@ const wrappedWorker = {
     }
     if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
-    if (url.pathname === "/api/live/execution/accounting/status" || url.pathname === "/api/live/execution/accounting/sync") return handleLiveAccounting(request, env);
+    if (url.pathname === "/api/live/execution/accounting/status" || url.pathname === "/api/live/execution/accounting/sync" || url.pathname === "/api/live/execution/kill-switch/activate") return handleLiveAccounting(request, env);
     if (url.pathname.startsWith("/api/live/")) {
       return new Response(JSON.stringify({ error: "LIVE_ROUTE_NOT_ENABLED" }), {
         status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
