@@ -101,7 +101,27 @@ async function requestJson(fetchImpl, path, timeoutMs) {
     let total = 0;
     try {
       while (true) {
-        const { done, value } = await reader.read();
+        let chunk;
+        try {
+          chunk = await reader.read();
+        } catch (error) {
+          if (error?.name === "TypeError") {
+            const endpoint = path.startsWith("/api/v5/market/candles?")
+              ? "CANDLES"
+              : path.startsWith("/api/v5/market/ticker?")
+                ? "TICKER"
+                : path.startsWith("/api/v5/public/instruments?")
+                  ? "INSTRUMENTS"
+                  : path.startsWith("/api/v5/public/mark-price?")
+                    ? "MARK_PRICE"
+                    : path.startsWith("/api/v5/public/funding-rate?")
+                      ? "FUNDING_RATE"
+                      : "UNKNOWN";
+            fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
+          }
+          throw error;
+        }
+        const { done, value } = chunk;
         if (done) break;
         if (!(value instanceof Uint8Array)) fail("OKX_PUBLIC_BODY_INVALID");
         total += value.byteLength;
