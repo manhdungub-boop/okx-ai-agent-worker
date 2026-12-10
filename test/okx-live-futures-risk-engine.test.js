@@ -75,6 +75,12 @@ test("Live risk evaluator reserves modeled loss against remaining daily, weekly 
     { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, strategyDrawdownUsdt: EXAMPLE_LIVE_FUTURES_POLICY.maxDrawdownUsdt - modeledLoss / 2 }, EXAMPLE_LIVE_FUTURES_POLICY, now),
     { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: EXAMPLE_LIVE_FUTURES_POLICY.dailyLossLimitUsdt - modeledLoss }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["DAILY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, weeklyRealizedLossUsdt: EXAMPLE_LIVE_FUTURES_POLICY.weeklyLossLimitUsdt - modeledLoss }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, strategyDrawdownUsdt: EXAMPLE_LIVE_FUTURES_POLICY.maxDrawdownUsdt - modeledLoss }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
 });
 
 test("Live risk evaluator blocks duplicate instruments and excessive aggregate exposure", () => {
