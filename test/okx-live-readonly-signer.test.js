@@ -25,3 +25,17 @@ test("Live signer marks production mode and signs only its fixed account GET all
   await assert.rejects(() => signer.signGet("/api/v5/trade/order"), /OKX_LIVE_GET_PATH_NOT_ALLOWED/);
   await assert.rejects(() => signer.signGet("/api/v5/account/balance?ccy=USDT"), /OKX_LIVE_GET_PATH_NOT_ALLOWED/);
 });
+
+
+test("Live read-only signer permits only validated order-detail GET lookups", async () => {
+  const signer=createOkxLiveReadOnlySigner({mode:"live",readOnly:true,...credentials,cryptoProvider:webcrypto,clock:()=>1800000000000});
+  await assert.doesNotReject(()=>signer.signGet("/api/v5/trade/order?instId=BTC-USDT-SWAP&clOrdId=LiveOrder0001"));
+  await assert.doesNotReject(()=>signer.signGet("/api/v5/trade/order-algo?algoClOrdId=LiveProtect0001"));
+  for (const path of [
+    "/api/v5/trade/order?instId=BTC-USDT-SWAP&clOrdId=LiveOrder0001&ordId=123",
+    "/api/v5/trade/order?instId=DOGE-USDT-SWAP&clOrdId=LiveOrder0001",
+    "/api/v5/trade/order-algo?algoClOrdId=LiveProtect0001&algoId=123",
+    "/api/v5/trade/cancel-order?instId=BTC-USDT-SWAP&ordId=123",
+    "/api/v5/trade/order-algo?algoClOrdId=Live%2FProtect0001"
+  ]) await assert.rejects(signer.signGet(path),/OKX_LIVE_GET_PATH_NOT_ALLOWED/);
+});

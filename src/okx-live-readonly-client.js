@@ -131,6 +131,16 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
     getAccountConfig: () => get("/api/v5/account/config"),
     getAccountPositionRisk: () => get("/api/v5/account/account-position-risk?instType=SWAP"),
     // OKX accepts one instId per request. Omitting instId returns all SWAP positions.
-    getPositions: () => get("/api/v5/account/positions?instType=SWAP")
+    getPositions: () => get("/api/v5/account/positions?instType=SWAP"),
+    getOrderByClientId: (instId, clOrdId) => {
+      if (!new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]).has(instId) || typeof clOrdId !== "string" || !/^[A-Za-z0-9]{1,32}$/.test(clOrdId)) fail("INVALID_LIVE_ORDER_LOOKUP");
+      const query = new URLSearchParams({ instId, clOrdId });
+      return get("/api/v5/trade/order?" + query.toString());
+    },
+    getAlgoOrderByClientId: algoClOrdId => {
+      if (typeof algoClOrdId !== "string" || !/^[A-Za-z0-9]{1,32}$/.test(algoClOrdId)) fail("INVALID_LIVE_ALGO_LOOKUP");
+      const query = new URLSearchParams({ algoClOrdId });
+      return get("/api/v5/trade/order-algo?" + query.toString());
+    }
   });
 }
