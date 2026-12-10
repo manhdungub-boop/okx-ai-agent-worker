@@ -50,7 +50,7 @@ function mapOrderState(state) {
   if(state==="order_failed") return "REJECTED";
   fail("UNKNOWN_EXCHANGE_ORDER_STATE");
 }
-function protectionMatches(algo,proposal,positionContracts) {
+function protectionMatches(algo,proposal,positionContracts,childOrders=[]) {
   if(!algo || !["live","effective"].includes(algo.state) ||
       algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
@@ -60,7 +60,18 @@ function protectionMatches(algo,proposal,positionContracts) {
       algo.tpTriggerPxType!=="mark" || algo.slTriggerPxType!=="mark" ||
       algo.tpOrdPx!=="-1" || algo.slOrdPx!=="-1" ||
       typeof algo.sz!=="string") return false;
-  return compareDecimal(algo.sz,positionContracts)===0;
+  if(algo.state==="live") return compareDecimal(algo.sz,positionContracts)===0;
+  if(!Array.isArray(algo.ordIdList)||!algo.ordIdList.length||!Array.isArray(childOrders)) return false;
+  const expectedSide=proposal.direction==="long"?"sell":"buy";
+  const expectedPosSide=proposal.posSide||(proposal.positionMode==="long_short_mode"?proposal.direction:"net");
+  return childOrders.some(child=>{
+    if(!child||!algo.ordIdList.includes(child.ordId)||child.instId!==proposal.instrumentId||child.tdMode!=="isolated"||
+       child.side!==expectedSide||!(child.reduceOnly===true||child.reduceOnly==="true")||child.posSide!==expectedPosSide||
+       !["live","partially_filled"].includes(child.state)||typeof child.sz!=="string"||!DECIMAL.test(child.sz)) return false;
+    const filled=child.accFillSz??"0";
+    if(typeof filled!=="string"||!DECIMAL.test(filled)) return false;
+    try{return compareDecimal(subtractDecimal(child.sz,filled),positionContracts)===0;}catch{return false;}
+  });
 }
 
 /**
@@ -163,11 +174,18 @@ export function createOkxLiveOrderReconciler({
       }
       const reconciledFilledNotionalUsdt=positionReconciled ? cumulativeFilledNotionalUsdt : 0;
       const algo=algoResult.data[0]||null;
-      const protectionVerified=hasFills && positionReconciled &&
-        protectionMatches(algo,proposal,positionContracts);
+      let childOrders=[];
+      if(algo?.state==="effective"&&Array.isArray(algo.ordIdList)&&algo.ordIdList.length&&typeof accountClient.getOrderById==="function"){
+        childOrders=await Promise.all(algo.ordIdList.map(async ordId=>{
+          const result=await accountClient.getOrderById(proposal.instrumentId,ordId);
+          if(!trusted(result,"OKX_LIVE_PRIVATE_READ")||result.data.length!==1) fail("UNTRUSTED_PROTECTIVE_CHILD_ORDER");
+          return result.data[0];
+        }));
+      }
+      const protectionVerified=hasFills && positionReconciled && protectionMatches(algo,proposal,positionContracts,childOrders);
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
-        filledSize,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
+        filledSize,remainingSize:remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
       const recorded=await ledger.recordReconciliation({intentId,observation,now});

@@ -40,6 +40,25 @@ const moneyUnits = value => {
   if (!Number.isSafeInteger(units) || Math.abs(value - units / 100000000) > 1e-10) return null;
   return units;
 };
+const moneyUnitsDown = value => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  const scaled=value*100000000,tolerance=Number.EPSILON*Math.max(1,Math.abs(scaled))*4;
+  const units=Math.floor(scaled+tolerance);return Number.isSafeInteger(units)?units:null;
+};
+const moneyUnitsUp = value => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  const scaled=value*100000000,tolerance=Number.EPSILON*Math.max(1,Math.abs(scaled))*4;
+  const units=Math.ceil(scaled-tolerance);return Number.isSafeInteger(units)?units:null;
+};
+function subtractDecimalStrings(a,b) {
+  if(!nonNegativeDecimalString(a)||!nonNegativeDecimalString(b)) fail("INVALID_DECIMAL_STRING");
+  const [aw,af=""]=a.split("."),[bw,bf=""]=b.split("."),scale=Math.max(af.length,bf.length);
+  const left=BigInt(aw+af)*(10n**BigInt(scale-af.length)),right=BigInt(bw+bf)*(10n**BigInt(scale-bf.length));
+  if(left<right) fail("FILLED_SIZE_EXCEEDS_ORDER_SIZE");
+  const units=left-right,base=10n**BigInt(scale),whole=units/base;
+  const fraction=(units%base).toString().padStart(scale,"0").replace(/0+$/,"");
+  return fraction?whole.toString()+"."+fraction:whole.toString();
+}
 const integer = value => Number.isSafeInteger(value) && value > 0;
 function fail(code) { throw new Error(code); }
 function deepFreeze(value) {
@@ -223,7 +242,7 @@ export class OkxLiveExecutionLedger {
   async createIntent({ intentId, proposal, riskDecision, now = this.clock(), expiresAt } = {}) {
     if (!text(intentId) || intentId.length > 128 || !integer(now) || !integer(expiresAt) || expiresAt <= now) fail("INVALID_EXECUTION_INTENT");
     if (!riskDecision || riskDecision.approved !== true || !riskDecision.policy || !riskDecision.snapshot) fail("RISK_APPROVAL_REQUIRED");
-    const canonical = canonicalize(proposal);
+    const canonical = canonicalize({...proposal,modeledLossUsdt:riskDecision.metrics?.modeledLossUsdt??riskDecision.policy?.maxLossPerTradeUsdt});
     if (canonical.mode !== "live" || canonical.product !== "SWAP" || canonical.marginMode !== "isolated" ||
         canonical.orderType !== "limit" || canonical.accountScopeId !== this.scopeId ||
         !text(canonical.instrumentId) || !text(canonical.clientOrderId) ||
@@ -338,6 +357,8 @@ export class OkxLiveExecutionLedger {
     if (!text(intentId) || !/^[a-f0-9]{64}$/.test(fingerprint || "") || !integer(now) ||
         !reconciledState || !policy || !integer(reconciledState.observedAt) ||
         !Array.isArray(reconciledState.openPositions) || !Array.isArray(reconciledState.openOrders) || !positive(reconciledState.equityUsdt) || !positive(policy.capitalUsdt) || !positive(policy.maxAggregateExposureUsdt) ||
+        !positive(policy.dailyLossLimitUsdt) || !positive(policy.weeklyLossLimitUsdt) || !positive(policy.maxDrawdownUsdt) ||
+        !positiveOrZeroMoney(reconciledState.dailyRealizedLossUsdt) || !positiveOrZeroMoney(reconciledState.weeklyRealizedLossUsdt) || !positiveOrZeroMoney(reconciledState.strategyDrawdownUsdt) ||
         !integer(policy.maxConcurrentPositions) || !Number.isSafeInteger(policy.maxSnapshotAgeMs) ||
         policy.maxSnapshotAgeMs < 1) fail("INVALID_SUBMISSION_CLAIM");
     return this.#tx(sql => {
@@ -360,10 +381,19 @@ export class OkxLiveExecutionLedger {
       if (JSON.stringify(canonicalize(policy)) !== JSON.stringify(approvedPolicy)) {
         fail("RISK_POLICY_CHANGED_AFTER_APPROVAL");
       }
+      let rowProposal;
+      try { rowProposal = JSON.parse(row.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
+      const modeledLossUnits=moneyUnitsUp(rowProposal.modeledLossUsdt),dailyLossUnits=moneyUnitsUp(reconciledState.dailyRealizedLossUsdt);
+      const weeklyLossUnits=moneyUnitsUp(reconciledState.weeklyRealizedLossUsdt),drawdownUnits=moneyUnitsUp(reconciledState.strategyDrawdownUsdt);
+      const dailyLimitUnits=moneyUnitsDown(policy.dailyLossLimitUsdt),weeklyLimitUnits=moneyUnitsDown(policy.weeklyLossLimitUsdt),drawdownLimitUnits=moneyUnitsDown(policy.maxDrawdownUsdt);
+      if([modeledLossUnits,dailyLossUnits,weeklyLossUnits,drawdownUnits,dailyLimitUnits,weeklyLimitUnits,drawdownLimitUnits].some(value=>value===null)) fail("INVALID_ATOMIC_LOSS_BUDGET");
+      if(dailyLossUnits+modeledLossUnits>=dailyLimitUnits) fail("DAILY_LOSS_BUDGET_EXCEEDED");
+      if(weeklyLossUnits+modeledLossUnits>=weeklyLimitUnits) fail("WEEKLY_LOSS_BUDGET_EXCEEDED");
+      if(drawdownUnits+modeledLossUnits>=drawdownLimitUnits) fail("DRAWDOWN_BUDGET_EXCEEDED");
       let exposureUnits = 0, usedMarginUnits = 0;
       const instruments = new Set();
       for (const p of reconciledState.openPositions) {
-        const positionUnits = moneyUnits(p?.notionalUsdt), marginUnits = moneyUnits(p?.marginUsdt);
+        const positionUnits = moneyUnitsUp(p?.notionalUsdt), marginUnits = moneyUnitsUp(p?.marginUsdt);
         if (!p || !text(p.instrumentId) || positionUnits === null || positionUnits <= 0 || marginUnits === null || marginUnits <= 0) fail("INVALID_RECONCILED_POSITION");
         if (instruments.has(p.instrumentId)) fail("DUPLICATE_RECONCILED_POSITION");
         instruments.add(p.instrumentId); exposureUnits += positionUnits; usedMarginUnits += marginUnits;
@@ -371,7 +401,7 @@ export class OkxLiveExecutionLedger {
       for (const order of reconciledState.openOrders) {
         if (!order || !text(order.instrumentId) || typeof order.reduceOnly !== "boolean") fail("INVALID_RECONCILED_OPEN_ORDER");
         if (order.reduceOnly) continue;
-        const orderUnits = moneyUnits(order.notionalUsdt), orderMarginUnits = moneyUnits(order.marginUsdt);
+        const orderUnits = moneyUnitsUp(order.notionalUsdt), orderMarginUnits = moneyUnitsUp(order.marginUsdt);
         if (orderUnits === null || orderUnits <= 0 || orderMarginUnits === null || orderMarginUnits <= 0) fail("INVALID_RECONCILED_OPEN_ORDER");
         if (order.instrumentId === row.instrument_id) fail("DUPLICATE_OPEN_INSTRUMENT");
         instruments.add(order.instrumentId);
@@ -386,24 +416,28 @@ export class OkxLiveExecutionLedger {
         if (r.intent_id === intentId) continue;
         if (reservedInstruments.has(r.instrument_id)) fail("DUPLICATE_RESERVED_INSTRUMENT");
         reservedInstruments.add(r.instrument_id);
-        const reservedUnits = moneyUnits(r.reserved_notional_usdt);
+        const reservedUnits = moneyUnitsUp(r.reserved_notional_usdt);
         let reservedProposal;
         try { reservedProposal = JSON.parse(r.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
         const reservedLeverage = Number(reservedProposal?.leverage);
-        const reservedMarginUnits = Number.isFinite(reservedLeverage) && reservedLeverage > 0
-          ? moneyUnits(Number(r.reserved_notional_usdt) / reservedLeverage) : null;
+        const reservedMarginUnits = Number.isFinite(reservedLeverage) && reservedLeverage > 0 ? moneyUnitsUp(Number(r.reserved_notional_usdt) / reservedLeverage) : null;
         if (reservedUnits === null || reservedMarginUnits === null || reservedMarginUnits <= 0) fail("INVALID_STORED_RESERVATION");
+        reservedInstruments.add(r.instrument_id);
+        const reflected=reconciledState.openOrders.filter(order=>(text(reservedProposal.clientOrderId)&&order.clientOrderId===reservedProposal.clientOrderId)||(text(reservedProposal.exchangeOrderId)&&order.orderId===reservedProposal.exchangeOrderId));
+        if(reflected.length>1) fail("AMBIGUOUS_REFLECTED_ORDER_RESERVATION");
+        if(reflected.length===1){
+          const order=reflected[0],orderUnits=moneyUnitsUp(order.notionalUsdt),orderMarginUnits=moneyUnitsUp(order.marginUsdt);
+          if(order.instrumentId!==r.instrument_id||orderUnits===null||orderMarginUnits===null||Math.abs(orderUnits-reservedUnits)>1||Math.abs(orderMarginUnits-reservedMarginUnits)>1) fail("REFLECTED_ORDER_RESERVATION_MISMATCH");
+          continue;
+        }
         instruments.add(r.instrument_id); exposureUnits += reservedUnits; usedMarginUnits += reservedMarginUnits;
       }
       if (instruments.has(row.instrument_id)) fail("DUPLICATE_OPEN_INSTRUMENT");
       if (instruments.size >= policy.maxConcurrentPositions) fail("CONCURRENT_POSITION_LIMIT");
-      const rowUnits = moneyUnits(row.notional_usdt), maxExposureUnits = moneyUnits(policy.maxAggregateExposureUsdt);
-      let rowProposal;
-      try { rowProposal = JSON.parse(row.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
+      const rowUnits = moneyUnitsUp(row.notional_usdt), maxExposureUnits = moneyUnitsDown(policy.maxAggregateExposureUsdt);
       const rowLeverage = Number(rowProposal?.leverage);
-      const rowMarginUnits = Number.isFinite(rowLeverage) && rowLeverage > 0
-        ? moneyUnits(Number(row.notional_usdt) / rowLeverage) : null;
-      const equityUnits = moneyUnits(reconciledState.equityUsdt), capitalUnits = moneyUnits(policy.capitalUsdt);
+      const rowMarginUnits = Number.isFinite(rowLeverage) && rowLeverage > 0 ? moneyUnitsUp(Number(row.notional_usdt) / rowLeverage) : null;
+      const equityUnits = moneyUnitsDown(reconciledState.equityUsdt), capitalUnits = moneyUnitsDown(policy.capitalUsdt);
       if (rowUnits === null || maxExposureUnits === null || exposureUnits + rowUnits > maxExposureUnits) fail("AGGREGATE_EXPOSURE_LIMIT");
       if (rowMarginUnits === null || rowMarginUnits <= 0 || equityUnits === null || capitalUnits === null || usedMarginUnits + rowMarginUnits > Math.min(equityUnits, capitalUnits)) fail("INSUFFICIENT_LIVE_MARGIN");
       sql.exec("UPDATE okx_live_execution_intents SET state=?,submission_claimed_at=?,next_reconcile_at=? WHERE intent_id=? AND state=? AND fingerprint=?",
@@ -617,9 +651,12 @@ export class OkxLiveExecutionLedger {
           fail("RECONCILIATION_EXPOSURE_REGRESSION");
         }
       }
-      const approvedUnits = moneyUnits(row.notional_usdt);
+      const approvedUnits = moneyUnits(row.notional_usdt),approvedProposal=JSON.parse(row.proposal_json||"{}");
+      const expectedRemainingSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
+      const remainingSize=observation.remainingSize??expectedRemainingSize;
+      if(!nonNegativeDecimalString(remainingSize)||compareDecimalStrings(remainingSize,expectedRemainingSize)!==0) fail("RECONCILIATION_SIZE_MISMATCH");
       if (cumulativeUnits === null || remainingUnits === null || positionUnits === null || reconciledFilledUnits === null || approvedUnits === null ||
-          cumulativeUnits + remainingUnits > approvedUnits ||
+          remainingUnits > approvedUnits ||
           reconciledFilledUnits > cumulativeUnits ||
           observation.positionReconciled === true && reconciledFilledUnits !== cumulativeUnits) fail("RECONCILIATION_NOTIONAL_MISMATCH");
       const cumulativeFilled = cumulativeUnits / 100000000;

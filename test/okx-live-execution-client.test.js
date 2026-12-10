@@ -41,7 +41,7 @@ function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult}
  }};
  const client=createOkxLiveExecutionClient({
   mode:"live",writeEnabled:true,signer,signerAuthority,ledger,
-  getReconciledState:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[]}),
+  getReconciledState:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0}),
   getLeverageInfo:async instId=>leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]}),
   policy,maxSnapshotAgeMs:5000,
   fetchImpl:async(url,options)=>{calls.requests.push({url,options});return fetchImpl?fetchImpl(url,options):{

@@ -138,6 +138,11 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
       const query = new URLSearchParams({ instId, clOrdId });
       return get("/api/v5/trade/order?" + query.toString());
     },
+    getOrderById: (instId, ordId) => {
+      if (!new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]).has(instId) || typeof ordId !== "string" || !/^\d{1,24}$/.test(ordId)) fail("INVALID_LIVE_ORDER_LOOKUP");
+      const query = new URLSearchParams({ instId, ordId });
+      return get("/api/v5/trade/order?" + query.toString());
+    },
     getAlgoOrderByClientId: algoClOrdId => {
       if (typeof algoClOrdId !== "string" || !/^[A-Za-z0-9]{1,32}$/.test(algoClOrdId)) fail("INVALID_LIVE_ALGO_LOOKUP");
       const query = new URLSearchParams({ algoClOrdId });

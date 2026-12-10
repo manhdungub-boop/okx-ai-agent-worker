@@ -2,7 +2,7 @@ import { createOkxLiveReadOnlySigner } from "./okx-live-readonly-signer.js";
 import { createOkxLiveReadOnlyClient } from "./okx-live-readonly-client.js";
 import { createOkxLiveExecutionLedgerAdapter } from "./okx-live-execution-ledger-adapter.js";
 import { syncOkxLiveEquitySnapshot } from "./okx-live-equity-snapshot.js";
-import { syncOkxLivePnlHistory } from "./okx-live-history-importer.js";
+import { syncOkxLivePnlHistory, syncOkxLivePnlHistoryIncremental } from "./okx-live-history-importer.js";
 import { loadOkxLivePreviewRiskPolicy } from "./okx-live-preview-risk-policy.js";
 
 const HEADERS=Object.freeze({"content-type":"application/json; charset=utf-8","cache-control":"no-store, max-age=0",pragma:"no-cache","x-content-type-options":"nosniff","referrer-policy":"no-referrer",vary:"cookie"});
@@ -12,7 +12,7 @@ function json(status,body){return new Response(JSON.stringify(body),{status,head
 function sameSecret(left,right){if(typeof left!=="string"||typeof right!=="string"||left.length!==right.length)return false;let diff=0;for(let i=0;i<left.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);return diff===0;}
 function safeCode(error){const code=error&&typeof error.message==="string"?error.message:"";return /^[A-Z0-9_]{1,64}$/.test(code)?code:"LIVE_ACCOUNTING_SYNC_FAILED";}
 function reviewerCookie(request){const raw=request.headers.get("cookie")||"";for(const part of raw.split(";")){const item=part.trim();const i=item.indexOf("=");if(i>0&&item.slice(0,i)==="__Host-okx_live_reviewer_session")return item.slice(i+1);}return null;}
-function summarizeStreams(streams){if(!Array.isArray(streams))return [];return streams.map(item=>({streamKey:typeof item?.streamKey==="string"?item.streamKey:null,complete:item?.complete===true,status:typeof item?.status==="string"?item.status:null,rowsCommitted:Number.isSafeInteger(item?.rowsCommitted)?item.rowsCommitted:Number.isSafeInteger(item?.appendedThisRun)?item.appendedThisRun:null,pagesCommitted:Number.isSafeInteger(item?.pagesCommitted)?item.pagesCommitted:Number.isSafeInteger(item?.pagesThisRun)?item.pagesThisRun:null}));}
+function summarizeStreams(streams){if(!Array.isArray(streams))return [];return streams.map(item=>({streamKey:typeof item?.streamKey==="string"?item.streamKey:null,complete:item?.complete===true||item?.status==="COMPLETE",status:typeof item?.status==="string"?item.status:null,rowsCommitted:Number.isSafeInteger(item?.rowsCommitted)?item.rowsCommitted:Number.isSafeInteger(item?.appendedThisRun)?item.appendedThisRun:null,pagesCommitted:Number.isSafeInteger(item?.pagesCommitted)?item.pagesCommitted:Number.isSafeInteger(item?.pagesThisRun)?item.pagesThisRun:null}));}
 
 /**
  * Reviewer-only accounting sync. Exchange access is GET-only; POST writes only
@@ -24,9 +24,9 @@ export function createOkxLiveExecutionAccountingHandler({
   cryptoProvider=globalThis.crypto,clock=()=>Date.now(),
   signerFactory=createOkxLiveReadOnlySigner,clientFactory=createOkxLiveReadOnlyClient,
   equitySync=syncOkxLiveEquitySnapshot,pnlSync=syncOkxLivePnlHistory,
-  maxPagesPerStream=2
+  incrementalPnlSync=syncOkxLivePnlHistoryIncremental,maxPagesPerStream=2
 }={}){
- if(typeof authenticateRequest!=="function"||typeof ledgerStubFactory!=="function"||typeof fetchImpl!=="function"||typeof clock!=="function"||typeof signerFactory!=="function"||typeof clientFactory!=="function"||typeof equitySync!=="function"||typeof pnlSync!=="function"||!Number.isSafeInteger(maxPagesPerStream)||maxPagesPerStream<1||maxPagesPerStream>10)fail("LIVE_ACCOUNTING_HANDLER_CONFIGURATION_INVALID");
+ if(typeof authenticateRequest!=="function"||typeof ledgerStubFactory!=="function"||typeof fetchImpl!=="function"||typeof clock!=="function"||typeof signerFactory!=="function"||typeof clientFactory!=="function"||typeof equitySync!=="function"||typeof pnlSync!=="function"||typeof incrementalPnlSync!=="function"||!Number.isSafeInteger(maxPagesPerStream)||maxPagesPerStream<1||maxPagesPerStream>10)fail("LIVE_ACCOUNTING_HANDLER_CONFIGURATION_INVALID");
  return async function handleLiveAccounting(request){
   const url=new URL(request.url);
   if(!["/api/live/execution/accounting/status","/api/live/execution/accounting/sync","/api/live/execution/kill-switch/activate"].includes(url.pathname))return json(404,{error:"NOT_FOUND"});
@@ -69,10 +69,15 @@ export function createOkxLiveExecutionAccountingHandler({
    const signer=signerFactory({mode:"live",readOnly:true,apiKey:env.OKX_LIVE_API_KEY,secretKey:env.OKX_LIVE_SECRET_KEY,passphrase:env.OKX_LIVE_PASSPHRASE,cryptoProvider,clock});
    const accountClient=clientFactory({mode:"live",readOnly:true,signer,fetchImpl,timeoutMs:5000});
    const equity=await equitySync({mode:"live",accountClient,ledger,clock});
-   const pnl=await pnlSync({mode:"live",accountClient,ledger,now:clock(),maxPagesPerStream});
+   const priorStreams=await ledger.getStrategyImportStreams();
+   const requiredStreams=["okx_live_fills:BTC-USDT-SWAP","okx_live_fills:ETH-USDT-SWAP","okx_live_funding:BTC-USDT-SWAP","okx_live_funding:ETH-USDT-SWAP"];
+   const initialHistoryComplete=requiredStreams.every(key=>priorStreams.some(item=>item.streamKey===key&&item.complete===true));
+   const pnl=initialHistoryComplete
+     ? await incrementalPnlSync({mode:"live",accountClient,ledger,clock,maxPagesPerStream})
+     : await pnlSync({mode:"live",accountClient,ledger,clock,maxPagesPerStream});
    const [baseline,latest,streams]=await Promise.all([ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()]);
    const summary=summarizeStreams(streams);
-   return json(pnl.complete?200:202,{status:pnl.complete?"ACCOUNTING_SYNC_COMPLETE":"MORE_HISTORY_PAGES_REQUIRED",mode:"live",readOnly:true,writeEnabled:false,exchangeOrderWrites:false,orderExecution:false,equitySnapshotRecorded:equity?.inserted===true,equitySnapshotDuplicate:equity?.inserted===false,equityBaseline:baseline?{equityUsdt:baseline.equityUsdt,occurredAt:baseline.occurredAt}:null,latestEquitySnapshotAt:latest??null,pnlHistory:{complete:pnl.complete,streams:summarizeStreams(pnl.streams)},pnlImportStreams:summary,completedPnlStreams:summary.filter(x=>x.complete).length});
+   return json(pnl.complete?200:202,{status:pnl.complete?"ACCOUNTING_SYNC_COMPLETE":"MORE_HISTORY_PAGES_REQUIRED",mode:"live",readOnly:true,writeEnabled:false,exchangeOrderWrites:false,orderExecution:false,equitySnapshotRecorded:equity?.appended===true,equitySnapshotDuplicate:equity?.duplicate===true,equityBaseline:baseline?{equityUsdt:baseline.equityUsdt,occurredAt:baseline.occurredAt}:null,latestEquitySnapshotAt:latest??null,pnlHistory:{complete:pnl.complete,streams:summarizeStreams(pnl.streams)},pnlImportStreams:summary,completedPnlStreams:summary.filter(x=>x.complete).length});
   }catch(error){return json(503,{error:"LIVE_ACCOUNTING_SYNC_FAILED",diagnosticCode:safeCode(error)});}
  };
 }
