@@ -26,7 +26,7 @@ async function readJson(response) {
  */
 export function createOkxLiveExecutionClient({
   mode, writeEnabled, signer, signerAuthority, ledger, getReconciledState, getLeverageInfo,
-  policy, fetchImpl = globalThis.fetch, timeoutMs = 8000,
+  policy, maxSnapshotAgeMs = 5000, fetchImpl = globalThis.fetch, timeoutMs = 8000,
   clock = () => Date.now()
 } = {}) {
   if (mode !== "live") fail("LIVE_MODE_REQUIRED");
@@ -37,6 +37,7 @@ export function createOkxLiveExecutionClient({
       !ledger || !["getIntent","claimSubmission","recordSubmissionOutcome"].every(k => typeof ledger[k] === "function") ||
       typeof getReconciledState !== "function" || typeof getLeverageInfo !== "function" || !policy ||
       typeof fetchImpl !== "function" || typeof clock !== "function" ||
+      !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 30000) {
     fail("INVALID_OKX_LIVE_EXECUTION_CLIENT");
   }
@@ -79,10 +80,12 @@ export function createOkxLiveExecutionClient({
         proposal.marketDataTimestamp > now || now - proposal.marketDataTimestamp > policy.maxMarketDataAgeMs) {
       fail("APPROVED_MARKET_DATA_STALE");
     }
+    // Match the exact snapshot-age limit persisted with the approved proposal.
+    const submissionPolicy = Object.freeze({ ...policy, maxSnapshotAgeMs });
     const claim = await ledger.claimSubmission({
       intentId, fingerprint,
       reconciledState:{observedAt:state.accountSnapshotTimestamp,equityUsdt:state.equityUsdt,openPositions:state.openPositions,openOrders:state.openOrders},
-      policy, now
+      policy:submissionPolicy, now
     });
     if (!claim?.claimed || claim.state !== "SUBMITTING" || claim.clOrdId !== proposal.clientOrderId) {
       return Object.freeze({submitted:false,status:claim?.reason || "SUBMISSION_CLAIM_REJECTED"});
