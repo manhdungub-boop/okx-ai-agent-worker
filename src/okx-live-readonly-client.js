@@ -3,6 +3,34 @@ const API_HOSTS = new Set(["openapi.okx.com", "www.okx.com"]);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_RESPONSE_BYTES = 256 * 1024;
 function fail(code) { throw new Error(code); }
+async function readBoundedBytes(response) {
+  const reader = response?.body?.getReader?.();
+  if (!reader) return new Uint8Array(0);
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      total += chunk.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        try { await reader.cancel(); } catch { /* Preserve the size-limit failure. */ }
+        fail("OKX_LIVE_RESPONSE_TOO_LARGE");
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* A cancelled stream may already be released. */ }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
 async function readJson(response) {
   if (!response || response.status !== 200 || response.ok !== true) {
     const status = Number(response?.status);
@@ -13,7 +41,7 @@ async function readJson(response) {
       (Number.isSafeInteger(Number(errorLength)) && Number(errorLength) >= 0 && Number(errorLength) <= MAX_RESPONSE_BYTES);
     if (boundedLength && /^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(errorType)) {
       try {
-        const errorBytes = new Uint8Array(await response.arrayBuffer());
+        const errorBytes = await readBoundedBytes(response);
         if (errorBytes.byteLength <= MAX_RESPONSE_BYTES) {
           const errorBody = JSON.parse(new TextDecoder().decode(errorBytes));
           if (typeof errorBody?.code === "string" && /^[0-9]{5}$/.test(errorBody.code)) upstreamCode = errorBody.code;
@@ -27,8 +55,7 @@ async function readJson(response) {
   if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
   const length = response.headers?.get?.("content-length");
   if (length !== null && length !== undefined && (!Number.isSafeInteger(Number(length)) || Number(length) < 0 || Number(length) > MAX_RESPONSE_BYTES)) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
+  const bytes = await readBoundedBytes(response);
   let body;
   try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { fail("OKX_LIVE_JSON_INVALID"); }
   if (!body || typeof body.code !== "string" || !Array.isArray(body.data)) fail("OKX_LIVE_RESPONSE_SHAPE_INVALID");
