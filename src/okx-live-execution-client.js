@@ -84,7 +84,7 @@ export function createOkxLiveExecutionClient({
     const submissionPolicy = Object.freeze({ ...policy, maxSnapshotAgeMs });
     const claim = await ledger.claimSubmission({
       intentId, fingerprint,
-      reconciledState:{observedAt:state.accountSnapshotTimestamp,equityUsdt:state.equityUsdt,openPositions:state.openPositions,openOrders:state.openOrders},
+      reconciledState:{observedAt:state.accountSnapshotTimestamp,equityUsdt:state.equityUsdt,openPositions:state.openPositions,openOrders:state.openOrders,dailyRealizedLossUsdt:state.dailyRealizedLossUsdt,weeklyRealizedLossUsdt:state.weeklyRealizedLossUsdt,strategyDrawdownUsdt:state.strategyDrawdownUsdt},
       policy:submissionPolicy, now
     });
     if (!claim?.claimed || claim.state !== "SUBMITTING" || claim.clOrdId !== proposal.clientOrderId) {

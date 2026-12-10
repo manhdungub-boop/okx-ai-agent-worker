@@ -77,7 +77,7 @@ export async function createOkxLiveExecutionProposal({
     direction:proposal.direction, positionMode:riskState.positionMode, posSide:built.body.posSide ?? "net",
     side:riskProposal.side,
     marginMode:"isolated", orderType:"limit", leverage:proposal.leverage,
-    notionalUsdt:built.checks.notionalUsdt, contractValue:instrument.ctVal,
+    notionalUsdt:built.checks.notionalUsdt, modeledLossUsdt:risk.metrics.modeledLossUsdt, contractValue:instrument.ctVal,
     clientOrderId:built.body.clOrdId,
     algoClientOrderId:algo.attachAlgoClOrdId,
     sz:built.body.sz, px:built.body.px,

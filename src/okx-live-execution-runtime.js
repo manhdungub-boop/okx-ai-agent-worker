@@ -63,10 +63,10 @@ export function createOkxLiveExecutionRuntime({
     return syncOkxLiveEquitySnapshot({ mode: "live", accountClient, ledger, clock });
   }
   async function syncPnlHistory(options = {}) {
-    return syncOkxLivePnlHistory({ ...options, mode: "live", accountClient, ledger, now: clock(), maxPagesPerStream: historyMaxPagesPerStream });
+    return syncOkxLivePnlHistory({ ...options, mode: "live", accountClient, ledger, clock, maxPagesPerStream: historyMaxPagesPerStream });
   }
   async function syncPnlHistoryIncremental(options = {}) {
-    return syncOkxLivePnlHistoryIncremental({ ...options, mode: "live", accountClient, ledger, now: clock(), maxPagesPerStream: historyMaxPagesPerStream });
+    return syncOkxLivePnlHistoryIncremental({ ...options, mode: "live", accountClient, ledger, clock, maxPagesPerStream: historyMaxPagesPerStream });
   }
   async function getStatus() {
     const freeze = await ledger.getFreeze();
