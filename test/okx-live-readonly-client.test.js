@@ -85,3 +85,16 @@ test("Live client rejects malformed or non-OKX API responses", async () => {
   });
   await assert.rejects(() => client.getBalance(), /OKX_LIVE_API_ERROR/);
 });
+test("Live client exposes only a sanitized upstream code for non-200 JSON errors", async () => {
+  const client = createOkxLiveReadOnlyClient({
+    mode: "live", readOnly: true, signer,
+    fetchImpl: async () => new Response(JSON.stringify({ code: "50119", msg: "do not expose upstream message" }), {
+      status: 401, headers: { "content-type": "application/json" }
+    })
+  });
+  await assert.rejects(client.getBalance(), error => {
+    assert.equal(error.message, "OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50119");
+    assert.equal(error.message.includes("do not expose"), false);
+    return true;
+  });
+});
