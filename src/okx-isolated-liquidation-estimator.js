@@ -32,7 +32,7 @@ export function estimateOkxIsolatedUsdtSwapLiquidation({
       typeof feeRate !== "number" || !Number.isFinite(feeRate) || feeRate < 0 || feeRate > 0.01) {
     fail("LIQUIDATION_LEVERAGE_OR_FEE_INVALID");
   }
-  if (!tiers || tiers.mode !== "demo" || tiers.readOnly !== true ||
+  if (!tiers || !["demo", "live"].includes(tiers.mode) || tiers.readOnly !== true ||
       tiers.source !== "OKX_PUBLIC_REST" || tiers.authenticated !== false ||
       tiers.instrumentId !== instrumentId || !Array.isArray(tiers.data) || !tiers.data.length) {
     fail("TRUSTED_POSITION_TIERS_REQUIRED");

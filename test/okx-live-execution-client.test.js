@@ -41,8 +41,8 @@ function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult}
  }};
  const client=createOkxLiveExecutionClient({
   mode:"live",writeEnabled:true,signer,signerAuthority,ledger,
-  getReconciledState:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",accountSnapshotTimestamp:now,openPositions:[]}),
-  getLeverageInfo:async instId=>leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_REST",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]}),
+  getReconciledState:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[]}),
+  getLeverageInfo:async instId=>leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]}),
   policy,
   fetchImpl:async(url,options)=>{calls.requests.push({url,options});return fetchImpl?fetchImpl(url,options):{
    status:200,ok:true,headers:{get:name=>name==="content-type"?"application/json":null},
@@ -74,7 +74,7 @@ test("stale approved market data is rejected before the durable submission claim
 });
 
 test("rejects actual isolated leverage mismatch before claiming or submitting",async()=>{
- const {client,calls}=setup({leverageResult:{mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_REST",
+ const {client,calls}=setup({leverageResult:{mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",
   data:[{instId:"BTC-USDT-SWAP",mgnMode:"isolated",posSide:"net",lever:"3"}]}});
  await assert.rejects(()=>client.submitApprovedIntent({intentId:"intent-leverage",fingerprint:"a".repeat(64)}),/APPROVED_LEVERAGE_MISMATCH/);
  assert.equal(calls.claims.length,0);

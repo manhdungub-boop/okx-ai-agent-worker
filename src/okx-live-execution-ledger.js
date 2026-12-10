@@ -116,7 +116,7 @@ export class OkxLiveExecutionLedger {
       "CREATE TRIGGER IF NOT EXISTS okx_live_strategy_risk_events_no_update BEFORE UPDATE ON okx_live_strategy_risk_events BEGIN SELECT RAISE(ABORT,'strategy risk ledger is append-only'); END",
       "CREATE TRIGGER IF NOT EXISTS okx_live_strategy_risk_events_no_delete BEFORE DELETE ON okx_live_strategy_risk_events BEGIN SELECT RAISE(ABORT,'strategy risk ledger is append-only'); END",
       "CREATE TABLE IF NOT EXISTS okx_live_strategy_import_streams (scope_id TEXT NOT NULL, stream_key TEXT NOT NULL, cursor_bill_id TEXT, complete INTEGER NOT NULL CHECK(complete IN (0,1)), updated_at INTEGER NOT NULL, pages_committed INTEGER NOT NULL DEFAULT 0, rows_committed INTEGER NOT NULL DEFAULT 0, baseline_high_water_bill_id TEXT, PRIMARY KEY(scope_id,stream_key))",
-      "CREATE TABLE IF NOT EXISTS okx_live_strategy_equity_baseline (scope_id TEXT PRIMARY KEY, baseline_id TEXT NOT NULL UNIQUE, occurred_at INTEGER NOT NULL, equity_usdt REAL NOT NULL CHECK(equity_usdt>0), source TEXT NOT NULL CHECK(source='OKX_LIVE_PRIVATE_REST'), source_ref TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS okx_live_strategy_equity_baseline (scope_id TEXT PRIMARY KEY, baseline_id TEXT NOT NULL UNIQUE, occurred_at INTEGER NOT NULL, equity_usdt REAL NOT NULL CHECK(equity_usdt>0), source TEXT NOT NULL CHECK(source='OKX_LIVE_PRIVATE_READ'), source_ref TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS okx_live_strategy_import_baseline_backfill_audit (audit_id INTEGER PRIMARY KEY AUTOINCREMENT,scope_id TEXT NOT NULL,stream_key TEXT NOT NULL,previous_baseline_high_water_bill_id TEXT,recovered_baseline_high_water_bill_id TEXT NOT NULL,source_cursor_bill_id TEXT,committed_at INTEGER NOT NULL CHECK(committed_at>=0))",
       "CREATE INDEX IF NOT EXISTS idx_okx_live_baseline_backfill_audit_stream ON okx_live_strategy_import_baseline_backfill_audit(scope_id,stream_key,audit_id)",
       "CREATE TRIGGER IF NOT EXISTS okx_live_baseline_backfill_audit_no_update BEFORE UPDATE ON okx_live_strategy_import_baseline_backfill_audit BEGIN SELECT RAISE(ABORT,'baseline backfill audit is append-only'); END",
@@ -332,7 +332,7 @@ export class OkxLiveExecutionLedger {
   claimSubmission({ intentId, fingerprint, reconciledState, policy, now = this.clock() } = {}) {
     if (!text(intentId) || !/^[a-f0-9]{64}$/.test(fingerprint || "") || !integer(now) ||
         !reconciledState || !policy || !integer(reconciledState.observedAt) ||
-        !Array.isArray(reconciledState.openPositions) || !positive(policy.maxAggregateExposureUsdt) ||
+        !Array.isArray(reconciledState.openPositions) || !Array.isArray(reconciledState.openOrders) || !positive(reconciledState.equityUsdt) || !positive(policy.capitalUsdt) || !positive(policy.maxAggregateExposureUsdt) ||
         !integer(policy.maxConcurrentPositions) || !Number.isSafeInteger(policy.maxSnapshotAgeMs) ||
         policy.maxSnapshotAgeMs < 1) fail("INVALID_SUBMISSION_CLAIM");
     return this.#tx(sql => {
@@ -355,16 +355,25 @@ export class OkxLiveExecutionLedger {
       if (JSON.stringify(canonicalize(policy)) !== JSON.stringify(approvedPolicy)) {
         fail("RISK_POLICY_CHANGED_AFTER_APPROVAL");
       }
-      let exposureUnits = 0;
+      let exposureUnits = 0, usedMarginUnits = 0;
       const instruments = new Set();
       for (const p of reconciledState.openPositions) {
-        const positionUnits = moneyUnits(p?.notionalUsdt);
-        if (!p || !text(p.instrumentId) || positionUnits === null || positionUnits <= 0) fail("INVALID_RECONCILED_POSITION");
+        const positionUnits = moneyUnits(p?.notionalUsdt), marginUnits = moneyUnits(p?.marginUsdt);
+        if (!p || !text(p.instrumentId) || positionUnits === null || positionUnits <= 0 || marginUnits === null || marginUnits <= 0) fail("INVALID_RECONCILED_POSITION");
         if (instruments.has(p.instrumentId)) fail("DUPLICATE_RECONCILED_POSITION");
-        instruments.add(p.instrumentId); exposureUnits += positionUnits;
+        instruments.add(p.instrumentId); exposureUnits += positionUnits; usedMarginUnits += marginUnits;
+      }
+      for (const order of reconciledState.openOrders) {
+        if (!order || !text(order.instrumentId) || typeof order.reduceOnly !== "boolean") fail("INVALID_RECONCILED_OPEN_ORDER");
+        if (order.reduceOnly) continue;
+        const orderUnits = moneyUnits(order.notionalUsdt), orderMarginUnits = moneyUnits(order.marginUsdt);
+        if (orderUnits === null || orderUnits <= 0 || orderMarginUnits === null || orderMarginUnits <= 0) fail("INVALID_RECONCILED_OPEN_ORDER");
+        if (order.instrumentId === row.instrument_id) fail("DUPLICATE_OPEN_INSTRUMENT");
+        instruments.add(order.instrumentId);
+        exposureUnits += orderUnits; usedMarginUnits += orderMarginUnits;
       }
       const active = rows(sql.exec(
-        "SELECT intent_id,instrument_id,reserved_notional_usdt FROM okx_live_execution_intents WHERE scope_id=? AND state IN (" + RESERVED.map(()=>"?").join(",") + ") AND reserved_notional_usdt>0",
+        "SELECT intent_id,instrument_id,reserved_notional_usdt,proposal_json FROM okx_live_execution_intents WHERE scope_id=? AND state IN (" + RESERVED.map(()=>"?").join(",") + ") AND reserved_notional_usdt>0",
         this.scopeId, ...RESERVED
       ));
       const reservedInstruments = new Set();
@@ -373,13 +382,25 @@ export class OkxLiveExecutionLedger {
         if (reservedInstruments.has(r.instrument_id)) fail("DUPLICATE_RESERVED_INSTRUMENT");
         reservedInstruments.add(r.instrument_id);
         const reservedUnits = moneyUnits(r.reserved_notional_usdt);
-        if (reservedUnits === null) fail("INVALID_STORED_RESERVATION");
-        instruments.add(r.instrument_id); exposureUnits += reservedUnits;
+        let reservedProposal;
+        try { reservedProposal = JSON.parse(r.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
+        const reservedLeverage = Number(reservedProposal?.leverage);
+        const reservedMarginUnits = Number.isFinite(reservedLeverage) && reservedLeverage > 0
+          ? moneyUnits(Number(r.reserved_notional_usdt) / reservedLeverage) : null;
+        if (reservedUnits === null || reservedMarginUnits === null || reservedMarginUnits <= 0) fail("INVALID_STORED_RESERVATION");
+        instruments.add(r.instrument_id); exposureUnits += reservedUnits; usedMarginUnits += reservedMarginUnits;
       }
       if (instruments.has(row.instrument_id)) fail("DUPLICATE_OPEN_INSTRUMENT");
       if (instruments.size >= policy.maxConcurrentPositions) fail("CONCURRENT_POSITION_LIMIT");
       const rowUnits = moneyUnits(row.notional_usdt), maxExposureUnits = moneyUnits(policy.maxAggregateExposureUsdt);
+      let rowProposal;
+      try { rowProposal = JSON.parse(row.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
+      const rowLeverage = Number(rowProposal?.leverage);
+      const rowMarginUnits = Number.isFinite(rowLeverage) && rowLeverage > 0
+        ? moneyUnits(Number(row.notional_usdt) / rowLeverage) : null;
+      const equityUnits = moneyUnits(reconciledState.equityUsdt), capitalUnits = moneyUnits(policy.capitalUsdt);
       if (rowUnits === null || maxExposureUnits === null || exposureUnits + rowUnits > maxExposureUnits) fail("AGGREGATE_EXPOSURE_LIMIT");
+      if (rowMarginUnits === null || rowMarginUnits <= 0 || equityUnits === null || capitalUnits === null || usedMarginUnits + rowMarginUnits > Math.min(equityUnits, capitalUnits)) fail("INSUFFICIENT_LIVE_MARGIN");
       sql.exec("UPDATE okx_live_execution_intents SET state=?,submission_claimed_at=?,next_reconcile_at=? WHERE intent_id=? AND state=? AND fingerprint=?",
         STATES.SUBMITTING,now,now+15000,intentId,STATES.APPROVED,fingerprint);
       this.#event(sql,{intentId,type:"SUBMITTING",now,actor:"execution-coordinator",fingerprint,
@@ -810,9 +831,9 @@ export class OkxLiveExecutionLedger {
     });
   }
 
-  recordInitialEquityBaseline({baselineId,occurredAt,equityUsdt,source="OKX_LIVE_PRIVATE_REST",sourceRef}={}) {
+  recordInitialEquityBaseline({baselineId,occurredAt,equityUsdt,source="OKX_LIVE_PRIVATE_READ",sourceRef}={}) {
     if(!text(baselineId)||!integer(occurredAt)||typeof equityUsdt!=="number"||!Number.isFinite(equityUsdt)||equityUsdt<=0||
-      source!=="OKX_LIVE_PRIVATE_REST"||!text(sourceRef)) fail("INVALID_STRATEGY_EQUITY_BASELINE");
+      source!=="OKX_LIVE_PRIVATE_READ"||!text(sourceRef)) fail("INVALID_STRATEGY_EQUITY_BASELINE");
     return this.#tx(sql=>{
       const prior=rows(sql.exec("SELECT baseline_id,occurred_at,equity_usdt,source_ref FROM okx_live_strategy_equity_baseline WHERE scope_id=?",this.scopeId))[0];
       if(prior){

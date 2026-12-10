@@ -1,0 +1,56 @@
+const REQUIRED = [
+  "createExecutionIntent", "approveExecutionIntent", "rejectExecutionIntent",
+  "claimExecutionSubmission", "recordExecutionSubmissionOutcome", "recordExecutionReconciliation",
+  "freezeExecutionScope", "deferExecutionReconciliation", "recoverAbandonedExecutionSubmissions",
+  "listExecutionReconciliationCandidates", "getExecutionIntent", "getExecutionEvents",
+  "getExecutionReconciliations", "getExecutionFreeze", "getExecutionRiskMetrics",
+  "getExecutionInitialEquityBaseline", "recordExecutionInitialEquityBaseline",
+  "appendExecutionEquitySnapshot", "getExecutionLatestEquitySnapshotAt",
+  "getExecutionNextReconciliationAt", "getExecutionImportCheckpoint",
+  "commitExecutionPnlImportPage", "backfillExecutionImportBaselineHighWater",
+  "getExecutionImportBaselineBackfillAudit", "getExecutionStrategyImportStreams",
+  "getExecutionIncrementalRefreshState", "beginExecutionIncrementalRefresh",
+  "commitExecutionIncrementalPnlRefreshPage"
+];
+function fail(code) { throw new Error(code); }
+
+/**
+ * Maps the Live reviewer Durable Object RPC into the stable ledger interface
+ * consumed by the Live importer, equity snapshot, risk metrics and reconciler.
+ * The adapter intentionally exposes no raw SQL and no exchange write client.
+ */
+export function createOkxLiveExecutionLedgerAdapter(stub) {
+  if (!stub || REQUIRED.some(name => typeof stub[name] !== "function")) {
+    fail("LIVE_EXECUTION_LEDGER_RPC_REQUIRED");
+  }
+  return Object.freeze({
+    createIntent: input => stub.createExecutionIntent(input),
+    approveIntent: input => stub.approveExecutionIntent(input),
+    rejectIntent: input => stub.rejectExecutionIntent(input),
+    claimSubmission: input => stub.claimExecutionSubmission(input),
+    recordSubmissionOutcome: input => stub.recordExecutionSubmissionOutcome(input),
+    recordReconciliation: input => stub.recordExecutionReconciliation(input),
+    freezeScope: input => stub.freezeExecutionScope(input),
+    deferReconciliation: input => stub.deferExecutionReconciliation(input),
+    recoverAbandonedSubmissions: input => stub.recoverAbandonedExecutionSubmissions(input),
+    listReconciliationCandidates: input => stub.listExecutionReconciliationCandidates(input),
+    getIntent: intentId => stub.getExecutionIntent(intentId),
+    getEvents: intentId => stub.getExecutionEvents(intentId),
+    getReconciliations: intentId => stub.getExecutionReconciliations(intentId),
+    getFreeze: () => stub.getExecutionFreeze(),
+    getRiskMetrics: input => stub.getExecutionRiskMetrics(input),
+    getInitialEquityBaseline: () => stub.getExecutionInitialEquityBaseline(),
+    recordInitialEquityBaseline: input => stub.recordExecutionInitialEquityBaseline(input),
+    appendEquitySnapshot: input => stub.appendExecutionEquitySnapshot(input),
+    getLatestEquitySnapshotAt: () => stub.getExecutionLatestEquitySnapshotAt(),
+    getNextReconciliationAt: () => stub.getExecutionNextReconciliationAt(),
+    getImportCheckpoint: streamKey => stub.getExecutionImportCheckpoint(streamKey),
+    commitRealizedPnlImportPage: input => stub.commitExecutionPnlImportPage(input),
+    backfillImportBaselineHighWater: (streamKey, committedAt) => stub.backfillExecutionImportBaselineHighWater(streamKey, committedAt),
+    getImportBaselineBackfillAudit: streamKey => stub.getExecutionImportBaselineBackfillAudit(streamKey),
+    getStrategyImportStreams: () => stub.getExecutionStrategyImportStreams(),
+    getIncrementalRefreshState: streamKey => stub.getExecutionIncrementalRefreshState(streamKey),
+    beginIncrementalRefresh: (streamKey, startedAt) => stub.beginExecutionIncrementalRefresh(streamKey, startedAt),
+    commitIncrementalPnlRefreshPage: input => stub.commitExecutionIncrementalPnlRefreshPage(input)
+  });
+}

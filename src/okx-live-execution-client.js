@@ -59,11 +59,11 @@ export function createOkxLiveExecutionClient({
       getReconciledState(),getLeverageInfo(proposal.instrumentId)
     ]);
     if (!state || state.mode !== "live" || state.readOnly !== true ||
-        state.source !== "OKX_LIVE_RECONCILIATION" ||
+        state.source !== "OKX_LIVE_RECONCILIATION" || state.reconciled !== true ||
         !Number.isSafeInteger(state.accountSnapshotTimestamp) ||
-        !Array.isArray(state.openPositions)) fail("FRESH_LIVE_RISK_STATE_REQUIRED");
+        !Array.isArray(state.openPositions) || !Array.isArray(state.openOrders) || !Number.isFinite(state.equityUsdt)) fail("FRESH_LIVE_RISK_STATE_REQUIRED");
     if (!leverageResult || leverageResult.mode !== "live" || leverageResult.readOnly !== true ||
-        leverageResult.source !== "OKX_LIVE_PRIVATE_REST" || !Array.isArray(leverageResult.data) ||
+        leverageResult.source !== "OKX_LIVE_PRIVATE_READ" || !Array.isArray(leverageResult.data) ||
         !Number.isFinite(proposal.leverage) || proposal.leverage <= 0) fail("TRUSTED_ISOLATED_LEVERAGE_REQUIRED");
     const expectedPosSide = proposal.positionMode === "net_mode" ? "net" :
       proposal.positionMode === "long_short_mode" ? proposal.direction : null;
@@ -81,7 +81,7 @@ export function createOkxLiveExecutionClient({
     }
     const claim = await ledger.claimSubmission({
       intentId, fingerprint,
-      reconciledState:{observedAt:state.accountSnapshotTimestamp,openPositions:state.openPositions},
+      reconciledState:{observedAt:state.accountSnapshotTimestamp,equityUsdt:state.equityUsdt,openPositions:state.openPositions,openOrders:state.openOrders},
       policy, now
     });
     if (!claim?.claimed || claim.state !== "SUBMITTING" || claim.clOrdId !== proposal.clientOrderId) {

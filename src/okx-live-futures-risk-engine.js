@@ -109,8 +109,11 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
   // A missing position snapshot is not equivalent to a verified flat account.
   // Fail closed: only an explicit reconciled array can establish current exposure.
   if (!Array.isArray(s.openPositions)) return deny("INVALID_LIVE_POSITION_STATE");
+  if (!Array.isArray(s.openOrders)) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
   const positions = s.openPositions;
-  if (positions.length >= policy.maxConcurrentPositions) return deny("CONCURRENT_POSITION_LIMIT");
+  const openOrders = s.openOrders;
+  if (openOrders.some(order => !order || typeof order.reduceOnly !== "boolean")) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
+  const exposureInstruments = new Set(positions.map(position => position?.instrumentId));
   let exposure = 0, usedMargin = 0;
   for (const position of positions) {
     if (!position || typeof position.instrumentId !== "string" ||
@@ -120,6 +123,16 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
     usedMargin += position.marginUsdt;
     if (!Number.isFinite(exposure) || !Number.isFinite(usedMargin)) return deny("INVALID_LIVE_POSITION_STATE");
   }
+  for (const order of openOrders) {
+    if (order.reduceOnly) continue;
+    if (typeof order.instrumentId !== "string" || !positive(order.notionalUsdt) || !positive(order.marginUsdt)) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
+    if (order.instrumentId === p.instrumentId) return deny("DUPLICATE_OPEN_INSTRUMENT");
+    exposure += order.notionalUsdt;
+    usedMargin += order.marginUsdt;
+    exposureInstruments.add(order.instrumentId);
+    if (!Number.isFinite(exposure) || !Number.isFinite(usedMargin)) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
+  }
+  if (exposureInstruments.size >= policy.maxConcurrentPositions) return deny("CONCURRENT_POSITION_LIMIT");
   if (exposure + notional > policy.maxAggregateExposureUsdt) return deny("AGGREGATE_EXPOSURE_LIMIT");
   if (usedMargin + marginRequired > riskCapitalUsdt) return deny("INSUFFICIENT_LIVE_MARGIN");
   if (!Number.isFinite(rewardRisk) || rewardRisk < policy.minRewardRisk) return deny("REWARD_RISK_TOO_LOW");

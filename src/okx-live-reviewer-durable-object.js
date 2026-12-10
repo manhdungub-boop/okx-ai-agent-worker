@@ -216,5 +216,16 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     async getExecutionRiskMetrics(input) { return (await this.#getExecutionLedger()).getRiskMetrics(input); }
     async getExecutionInitialEquityBaseline() { return (await this.#getExecutionLedger()).getInitialEquityBaseline(); }
     async getExecutionNextReconciliationAt() { return (await this.#getExecutionLedger()).getNextReconciliationAt(); }
+    async recordExecutionInitialEquityBaseline(input) { return (await this.#getExecutionLedger()).recordInitialEquityBaseline(input); }
+    async appendExecutionEquitySnapshot(input) { return (await this.#getExecutionLedger()).appendEquitySnapshot(input); }
+    async getExecutionImportCheckpoint(streamKey) { return (await this.#getExecutionLedger()).getImportCheckpoint(streamKey); }
+    async commitExecutionPnlImportPage(input) { return (await this.#getExecutionLedger()).commitRealizedPnlImportPage(input); }
+    async backfillExecutionImportBaselineHighWater(streamKey, committedAt) { return (await this.#getExecutionLedger()).backfillImportBaselineHighWater(streamKey, committedAt); }
+    async getExecutionImportBaselineBackfillAudit(streamKey) { return (await this.#getExecutionLedger()).getImportBaselineBackfillAudit(streamKey); }
+    async getExecutionLatestEquitySnapshotAt() { return (await this.#getExecutionLedger()).getLatestEquitySnapshotAt(); }
+    async getExecutionStrategyImportStreams() { return (await this.#getExecutionLedger()).getStrategyImportStreams(); }
+    async getExecutionIncrementalRefreshState(streamKey) { return (await this.#getExecutionLedger()).getIncrementalRefreshState(streamKey); }
+    async beginExecutionIncrementalRefresh(streamKey, committedAt) { return (await this.#getExecutionLedger()).beginIncrementalRefresh(streamKey, committedAt); }
+    async commitExecutionIncrementalPnlRefreshPage(input) { return (await this.#getExecutionLedger()).commitIncrementalPnlRefreshPage(input); }
   };
 }

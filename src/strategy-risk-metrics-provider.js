@@ -10,7 +10,7 @@ export function createStrategyRiskMetricsProvider({ledger,getRiskWindow}={}){
   if(!window||typeof window!=="object")throw new Error("RISK_WINDOW_INVALID");
   const metrics=await ledger.getRiskMetrics(window);
   if(!metrics||typeof metrics!=="object"||metrics.readOnly!==true||
-      !["SQLITE_STRATEGY_LEDGER","OKX_DEMO_DURABLE_STRATEGY_LEDGER"].includes(metrics.source)||
+      !["SQLITE_STRATEGY_LEDGER","OKX_DEMO_DURABLE_STRATEGY_LEDGER","OKX_LIVE_DURABLE_STRATEGY_LEDGER"].includes(metrics.source)||
       typeof metrics.currentEquityUsdt!=="number"||!Number.isFinite(metrics.currentEquityUsdt)||metrics.currentEquityUsdt<=0||
       !Number.isSafeInteger(metrics.equitySnapshotAt)||metrics.equitySnapshotAt<=0) {
    throw new Error("STRATEGY_RISK_METRICS_INVALID");
