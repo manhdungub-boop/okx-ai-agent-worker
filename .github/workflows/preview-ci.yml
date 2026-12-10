@@ -43,11 +43,11 @@ jobs:
       - name: Unit tests
         run: npm test
       - name: Build complete Wrangler bundle (dry-run only)
-        run: npx --yes wrangler@4 deploy --dry-run --outdir .wrangler-preview-build --config wrangler.jsonc
+        run: npx --yes wrangler@4 deploy --dry-run --outdir dist/worker-bundle --config wrangler.jsonc
       - name: Upload Preview bundle artifact
         uses: actions/upload-artifact@v4
         with:
           name: okx-ai-agent-preview-bundle-${{ github.sha }}
-          path: .wrangler-preview-build/
+          path: dist/worker-bundle/
           if-no-files-found: error
           retention-days: 3
