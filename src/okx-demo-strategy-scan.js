@@ -44,11 +44,9 @@ export async function handleOkxDemoStrategyScanRequest(request,fetchImpl=globalT
     ]);
     const diagnosticCode = allowed.has(candidate)
       ? candidate
-      : error?.name === "TypeError"
-        ? "OKX_PUBLIC_NETWORK_ERROR"
-        : error?.name === "AbortError"
-          ? "OKX_PUBLIC_REQUEST_ABORTED"
-          : "OKX_PUBLIC_FETCH_OR_SCAN_FAILED";
+      : error?.name === "AbortError"
+        ? "OKX_PUBLIC_REQUEST_ABORTED"
+        : "OKX_PUBLIC_FETCH_OR_SCAN_FAILED";
     return new Response(JSON.stringify({error:"STRATEGY_SCAN_UNAVAILABLE",diagnosticCode}),{
       status:503,headers:{
         "content-type":"application/json; charset=utf-8",
