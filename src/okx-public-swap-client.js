@@ -44,12 +44,19 @@ async function fetchPublicResponse(fetchImpl, initialUrl, path, controller) {
         target.hash) {
       fail("OKX_PUBLIC_REDIRECT_REJECTED");
     }
-    response = await fetchImpl(target.href, {
-      method: "GET",
-      headers: { accept: "application/json" },
-      redirect: "manual",
-      signal: controller.signal
-    });
+    try {
+      response = await fetchImpl(target.href, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        redirect: "manual",
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error?.name === "TypeError") {
+        return { response: null, lastNetworkError: error };
+      }
+      throw error;
+    }
     if (REDIRECT_STATUSES.has(response.status)) fail("OKX_PUBLIC_REDIRECT_LIMIT");
   }
   return { response, lastNetworkError };
