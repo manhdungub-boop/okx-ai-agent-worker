@@ -13,12 +13,31 @@ async function requestJson(fetchImpl, path, timeoutMs) {
   const controller = new AbortController();
   let timer;
   const operation = (async () => {
-    const response = await fetchImpl(API_BASE + path, {
-      method: "GET",
-      headers: { accept: "application/json" },
-      redirect: "error",
-      signal: controller.signal
-    });
+    let response;
+    try {
+      response = await fetchImpl(API_BASE + path, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        redirect: "error",
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error?.name === "TypeError") {
+        const endpoint = path.startsWith("/api/v5/market/candles?")
+          ? "CANDLES"
+          : path.startsWith("/api/v5/market/ticker?")
+            ? "TICKER"
+            : path.startsWith("/api/v5/public/instruments?")
+              ? "INSTRUMENTS"
+              : path.startsWith("/api/v5/public/mark-price?")
+                ? "MARK_PRICE"
+                : path.startsWith("/api/v5/public/funding-rate?")
+                  ? "FUNDING_RATE"
+                  : "UNKNOWN";
+        fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
+      }
+      throw error;
+    }
     if (!response || response.status !== 200 || response.ok !== true) fail("OKX_PUBLIC_HTTP_ERROR");
     const declared = response.headers?.get?.("content-length");
     if (declared !== null && declared !== undefined) {
