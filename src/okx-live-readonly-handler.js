@@ -64,12 +64,35 @@ export function createOkxLiveReadOnlyAccountHandler({
         cryptoProvider, clock
       });
       const client = clientFactory({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
-      const [config, balance, positions, risk] = await Promise.all([
-        readStep("ACCOUNT_CONFIG", client.getAccountConfig()),
-        readStep("BALANCE", client.getBalance()),
-        readStep("POSITIONS", client.getPositions()),
-        readStep("POSITION_RISK", client.getAccountPositionRisk())
-      ]);
+      // Read every fixed GET endpoint and retain only sanitized per-endpoint
+      // diagnostics. Promise.all previously exposed only the first rejection,
+      // hiding whether other independently signed reads succeeded.
+      const reads = [
+        ["ACCOUNT_CONFIG", () => client.getAccountConfig()],
+        ["BALANCE", () => client.getBalance()],
+        ["POSITIONS", () => client.getPositions()],
+        ["POSITION_RISK", () => client.getAccountPositionRisk()]
+      ];
+      const settled = await Promise.all(reads.map(async ([name, read]) => {
+        try { return { name, status: "fulfilled", value: await readStep(name, read()) }; }
+        catch (error) { return { name, status: "rejected", diagnosticCode: safeCode(error) }; }
+      }));
+      const failures = Object.fromEntries(settled
+        .filter(item => item.status === "rejected")
+        .map(item => [item.name, item.diagnosticCode]));
+      if (Object.keys(failures).length) {
+        const firstFailure = reads.map(([name]) => name).find(name => failures[name]);
+        return json(503, {
+          error: "LIVE_ACCOUNT_READ_UNAVAILABLE",
+          diagnosticCode: failures[firstFailure],
+          endpointDiagnostics: failures
+        });
+      }
+      const values = Object.fromEntries(settled.map(item => [item.name, item.value]));
+      const config = values.ACCOUNT_CONFIG;
+      const balance = values.BALANCE;
+      const positions = values.POSITIONS;
+      const risk = values.POSITION_RISK;
       const valid = value => value?.source === "OKX_LIVE_PRIVATE_READ" &&
         value.mode === "live" && value.readOnly === true && Array.isArray(value.data);
       if (!valid(config) || !valid(balance) || !valid(positions) || !valid(risk) ||
