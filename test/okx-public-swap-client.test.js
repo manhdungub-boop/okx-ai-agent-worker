@@ -45,7 +45,7 @@ test("reads only allowlisted USDT linear SWAP public endpoints without credentia
   for (const call of calls) {
     assert.equal(new URL(call.url).origin, "https://openapi.okx.com");
     assert.equal(call.options.method, "GET");
-    assert.equal(call.options.redirect, "follow");
+    assert.equal(call.options.redirect, "manual");
     assert.equal("authorization" in call.options.headers, false);
     assert.equal("OK-ACCESS-KEY" in call.options.headers, false);
   }
@@ -65,9 +65,43 @@ test("falls back to the documented OKX global REST hostname after a network fail
   assert.equal(new URL(calls[1].url).origin, "https://www.okx.com");
   for (const call of calls) {
     assert.equal(call.options.method, "GET");
-    assert.equal(call.options.redirect, "follow");
+    assert.equal(call.options.redirect, "manual");
     assert.equal("authorization" in call.options.headers, false);
   }
+});
+
+test("follows one same-path redirect only to an approved HTTPS OKX REST host", async () => {
+  const calls = [];
+  const client = createOkxPublicSwapClient({ fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (calls.length === 1) return new Response(null, {
+      status: 307,
+      headers: { location: "https://www.okx.com" + new URL(url).pathname + new URL(url).search }
+    });
+    return response([instrument]);
+  }});
+  const result = await client.getInstrument(instId);
+  assert.equal(result.instrumentId, instId);
+  assert.equal(calls.length, 2);
+  assert.equal(new URL(calls[1].url).origin, "https://www.okx.com");
+  assert.ok(calls.every(call => call.options.redirect === "manual"));
+});
+
+test("rejects external, changed-path, and chained public API redirects", async () => {
+  const external = createOkxPublicSwapClient({ fetchImpl: async () => new Response(null, {
+    status: 302, headers: { location: "https://attacker.example/collect" }
+  }) });
+  await assert.rejects(() => external.getInstrument(instId), /OKX_PUBLIC_REDIRECT_REJECTED/);
+
+  const changedPath = createOkxPublicSwapClient({ fetchImpl: async url => new Response(null, {
+    status: 302, headers: { location: "https://www.okx.com/api/v5/trade/order" }
+  }) });
+  await assert.rejects(() => changedPath.getInstrument(instId), /OKX_PUBLIC_REDIRECT_REJECTED/);
+
+  const chained = createOkxPublicSwapClient({ fetchImpl: async () => new Response(null, {
+    status: 302, headers: { location: "https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=BTC-USDT-SWAP" }
+  }) });
+  await assert.rejects(() => chained.getInstrument(instId), /OKX_PUBLIC_REDIRECT_LIMIT/);
 });
 
 test("rejects instruments outside the explicit BTC/ETH USDT-SWAP allowlist", async () => {
@@ -215,15 +249,22 @@ test("rejects recent candle cursor pages containing non-older records",async()=>
 });
 
 
-test("rejects streamed public API bodies above the byte ceiling without Content-Length",async()=>{
- const client=createOkxPublicSwapClient({fetchImpl:async()=>new Response(
-  new ReadableStream({start(controller){
-   controller.enqueue(new Uint8Array(256*1024+1));
-   controller.close();
-  }}),
-  {status:200,headers:{"content-type":"application/json"}}
- )});
- await assert.rejects(()=>client.getInstrument(instId),/OKX_PUBLIC_RESPONSE_TOO_LARGE/);
+test("cancels the public response stream immediately after crossing the byte ceiling", async () => {
+ let pulls = 0;
+ let cancelled = false;
+ const body = new ReadableStream({
+  pull(controller) {
+   pulls += 1;
+   controller.enqueue(new Uint8Array(128 * 1024));
+  },
+  cancel() { cancelled = true; }
+ });
+ const client = createOkxPublicSwapClient({ fetchImpl: async () => new Response(body, {
+  status: 200, headers: { "content-type": "application/json" }
+ }) });
+ await assert.rejects(() => client.getInstrument(instId), /OKX_PUBLIC_RESPONSE_TOO_LARGE/);
+ assert.equal(cancelled, true);
+ assert.ok(pulls <= 4, "the reader must stop pulling after the byte ceiling is crossed");
 });
 
 test("applies the request timeout while consuming the response body",async()=>{
