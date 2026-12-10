@@ -98,3 +98,31 @@ test("Live client exposes only a sanitized upstream code for non-200 JSON errors
     return true;
   });
 });
+
+function oversizedStreamResponse(status, content) {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(content));
+      controller.close();
+    }
+  });
+  return new Response(body, { status, headers: { "content-type": "application/json" } });
+}
+
+test("Live client enforces the response byte cap while streaming without Content-Length", async () => {
+  const tooLargeSuccess = createOkxLiveReadOnlyClient({
+    mode: "live", readOnly: true, signer,
+    fetchImpl: async () => oversizedStreamResponse(200, JSON.stringify({ code: "0", data: [] }) + " ".repeat(256 * 1024))
+  });
+  await assert.rejects(() => tooLargeSuccess.getBalance(), /OKX_LIVE_RESPONSE_TOO_LARGE/);
+
+  const tooLargeError = createOkxLiveReadOnlyClient({
+    mode: "live", readOnly: true, signer,
+    fetchImpl: async () => oversizedStreamResponse(401, JSON.stringify({ code: "50119", msg: "x".repeat(256 * 1024) }))
+  });
+  await assert.rejects(() => tooLargeError.getBalance(), error => {
+    assert.equal(error.message, "OKX_LIVE_HTTP_ERROR_401");
+    assert.equal(error.message.includes("50119"), false);
+    return true;
+  });
+});
