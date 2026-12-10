@@ -1,74 +1,49 @@
-# OKX Live Execution Readiness — Architecture Gate
+# OKX Live execution readiness
 
-Status: **NOT APPROVED FOR REAL-MONEY ORDERS**
+## Safety boundary
 
-This document records the isolated Live implementation state. It does not authorize trading or Production deployment.
+This branch builds a Live execution foundation but deliberately does not enable real-money order submission. The runtime factory and coordinator default to `writeEnabled=false`. There is no Live submit/cancel/transfer/withdraw HTTP route. The isolated Preview uses its own Live reviewer Durable Object namespace and reviewer OAuth/session scope.
 
-## Current safety boundary
+No Production Worker, route, DNS, D1, secret or live configuration was changed. No Live order or exchange write was sent.
 
-- Work branch: `preview/live-execution-runtime-v1-20261210`.
-- Review: PR #34 remains Draft and stacked on the separate read-only Preview diagnostics PR.
-- The new branch has **not** been deployed to Cloudflare Preview. The successful Live account read-only smoke test belongs to the earlier diagnostic Preview revision, not this new runtime branch. The accounting status/sync routes are committed but not yet live on any Preview host.
-- No Live order, cancellation, transfer or withdrawal request has been submitted.
-- No Production Worker, route, DNS, D1, secret or configuration has been changed.
-- `writeEnabled` defaults to `false` in the Live runtime factory and coordinator. The one-shot Live order client is not wired to any HTTP route.
+## Implemented
 
-## Implemented on the isolated branch
+- Separate durable Live execution ledger and reviewer-session-bound intent/approval flow.
+- Live read-only signer/client with strict GET allowlists for account, positions, leverage, pending orders, order/algo detail, fills history and three-month funding bills archive.
+- Live equity baseline/snapshots and four-stream PnL import with durable cursors; incomplete streams block risk metrics.
+- Live risk-state provider cross-checks account-position-risk, detailed positions, isolated leverage, public market data and pending SWAP orders. Unsupported, cross-margin or incomplete snapshots fail closed.
+- Live-only SWAP limit payload with attached mark-price TP/SL, independent risk engine, proposal service, coordinator and read-only reconciler.
+- Reviewer-only `GET /api/live/execution/accounting/status`, CSRF-protected `POST /api/live/execution/accounting/sync`, and reviewer/CSRF/session-cookie-protected `POST /api/live/execution/kill-switch/activate`. STOP is append-only and cannot be cleared over HTTP.
+- Runtime factory/coordinator `writeEnabled=false` by default.
+- Dedicated Live Durable Object namespace/binding and Live secret bindings are present by name only; secret values are not read.
+- Live reviewer OAuth is configured on the exact isolated Preview origin.
 
-1. **Separate durable Live execution ledger**
-   - Independent `okx_live_execution_*` SQLite tables.
-   - Reviewer-session-bound intent creation, approval and rejection.
-   - Immutable order fingerprints, one-time atomic submission claims and append-only audit events.
-   - Ambiguous `UNKNOWN` outcomes freeze the account scope; the claim path refuses further submissions while frozen.
+## Verified Preview
 
-2. **Live read-only account and order transport**
-   - Dedicated Live read-only signer/client; no Demo simulated-trading header.
-   - Strict GET allowlist for account config, balance, positions, account-position-risk, isolated leverage, order detail, algo-order detail, pending SWAP orders, fills history and three-month bills archive.
-   - Instrument and query constraints are limited to BTC-USDT-SWAP and ETH-USDT-SWAP.
+- Stable Preview URL: `https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev`.
+- Current validated commit: `583fdea0458797dd69cfe98011060a109639288e` (the next scheduler commit remains to be CI-validated and deployed).
+- `GET /api/live/account/health`: HTTP 200, `status=OK`, `mode=live`, `readOnly=true`, `exchangeOrderWrites=false`, six balance assets, zero positions and zero risk positions.
+- `GET /api/live/execution/accounting/status`: HTTP 200, `writeEnabled=false`, `orderRoutesEnabled=false`, credentials present and equity baseline recorded.
+- Read-only accounting sync: HTTP 200; USDT equity baseline approximately `100.0000008967`, snapshot recorded.
+- Four PnL streams complete: BTC/ETH fills and BTC/ETH funding; each currently imported zero rows over one page. Import completion does not imply historical trade rows exist.
+- Emergency STOP endpoint rejects invalid CSRF with HTTP 403 `CSRF_TOKEN_INVALID`; STOP was not activated.
+- `/api/live/order`, `/api/live/orders`, `/api/live/positions`, `/api/live/execution/submit` all return HTTP 404 `LIVE_ROUTE_NOT_ENABLED`.
+- Exact commit `583fdea0458797dd69cfe98011060a109639288e` CI passed, including syntax, tests, Wrangler bundle dry-run and artifact upload.
 
-3. **Accounting and risk state**
-   - USDT equity baseline and timestamped equity snapshots.
-   - Four independent PnL history streams: BTC/ETH fills and BTC/ETH funding bills.
-   - Bounded pagination and durable cursors; an incomplete stream remains incomplete and blocks risk metrics.
-   - Live risk state cross-checks the atomic account-position-risk snapshot against detailed positions, account mode, isolated leverage, public market data and all pending SWAP orders. Non-reduce-only pending orders contribute remaining notional and margin; unsupported, cross-margin or unpaginated full-page states fail closed.
-   - The risk engine requires complete, fresh Live realized-loss and drawdown metrics.
+## Risk gates still required before any Live order
 
-4. **Proposal and execution orchestration**
-   - Live-only SWAP limit payload builder with attached mark-price TP/SL.
-   - Independent Live risk evaluator and isolated liquidation estimate.
-   - Reviewer-bound proposal/approval flow, read-only reconciler and one-shot order client.
-   - Runtime assembly exposes sync, risk, proposal, approval and reconciliation functions. The Worker now wires only reviewer-authenticated `GET /api/live/execution/accounting/status` and CSRF-protected `POST /api/live/execution/accounting/sync`; both are accounting-only. There is no Live submit/order route.
-   - Live writes require an explicit `writeEnabled=true`, an explicit policy, a Live signer and signer authority; the default is disabled.
+1. Define and explicitly approve the actual Live risk policy (per-trade risk, daily/weekly loss stops, leverage/notional limits, max positions and allowed instruments).
+2. Set and verify the risk-window timezone and daily/weekly reset boundaries.
+3. Confirm the OKX account registration region/private REST hostname before expanding endpoint coverage.
+4. Add scheduled PnL refresh and reconciliation monitoring with fail-closed stale-data behavior.
+5. Complete independent security review and rollback plan.
+6. Only after all gates, separately authorize a reviewer-authenticated Live submit route; keep it disabled until then.
 
-5. **Validation evidence**
-   - Local Node test matrix: **163 passed, 0 failed** across 21 Live-focused test files.
-   - Includes SQLite ledger state transitions, reviewer RPC, PnL/equity gates, GET allowlists, pending-order exposure and margin checks, ambiguous POST outcome handling, reconciliation, risk state and coordinator default-off behavior.
-   - This is local mocked validation, not a new Cloudflare Preview deployment or an exchange write test.
+Keep PR Draft. No merge, Production deployment or actual trading.
 
-## Remaining release blockers
-
-- Deploy this exact branch to an isolated Cloudflare Preview and verify reviewer-only accounting status/sync and emergency STOP routes/bindings; do not change Production.
-- Run the new Live fills/funding importer against the intended Live account and prove all four streams complete, plus a valid USDT equity baseline and fresh risk metrics.
-- Confirm the OKX account's registration region before using private REST hostnames. The current client is limited to Global hosts (`openapi.okx.com`, `www.okx.com`); do not try alternate regions with private credentials.
-- Obtain an operator-approved risk policy and explicit calendar boundaries for daily/weekly loss windows. `EXAMPLE_LIVE_FUTURES_POLICY` is a test fixture only and must never be used as an operating policy.
-- A persistent reviewer-authenticated emergency STOP is now implemented: `POST /api/live/execution/kill-switch/activate` requires the reviewer session cookie, same-origin and CSRF token, then re-verifies the session inside the Live Durable Object. Its SQLite latch is append-only, survives restart/reconciliation, blocks new intents and has no HTTP disable endpoint. Scheduling/monitoring for PnL refresh and reconciliation remains outstanding.
-- Reviewer-only accounting and emergency STOP routes are implemented in this branch; verify them on the isolated Preview. Keep the Live submit route disabled until a separate explicit authorization.
-- Complete independent security review, targeted CI and rollback planning. Keep PR #34 Draft; do not merge or deploy Production.
-
-## Earlier verified read-only Preview
-
-On the earlier diagnostic Preview revision, the authenticated Live account health endpoint returned HTTP 200 with `mode=live`, `readOnly=true`, and `exchangeOrderWrites=false`. Live credentials with `x-simulated-trading: 0` succeeded; Demo credentials with `x-simulated-trading: 1` succeeded; using the Live credentials with the Demo header was rejected as expected. The order, orders and positions HTTP routes remained `LIVE_ROUTE_NOT_ENABLED` at that time. These results do not certify the newer runtime branch.
-
-## Acceptance checklist
-
-- [x] Separate Live ledger and reviewer-bound approval RPC.
-- [x] Live-only read-only signer/client and constrained order-detail/history GETs.
-- [x] Live PnL/equity accounting gates and risk-state builder.
-- [x] Live proposal, coordinator, runtime assembly and read-only reconciler modules.
-- [x] Local Live-focused test matrix passes (140/140).
-- [ ] New runtime branch deployed to isolated Preview and read-only smoke-tested.
-- [ ] Four Live PnL streams and USDT equity baseline verified against OKX.
-- [ ] Operator-approved risk policy and daily/weekly time boundaries.
-- [ ] Persistent kill switch, scheduler and monitoring verified.
-- [ ] Verify reviewer-authenticated accounting-only Preview routes; any future order-write route requires a separate explicit authorization.
-- [ ] Independent security review, CI and rollback plan.
+### Scheduled accounting refresh implementation (Preview branch)
+- Added `runOkxLiveAccountingCron` as an internal-only scheduled handler. It is disabled by default and requires `OKX_LIVE_ACCOUNTING_CRON_ENABLED=true`, the exact isolated Live execution scope and the dedicated Live reviewer ledger.
+- When enabled, it reuses the existing reviewer accounting handler and its GET-only Live signer/importer; writes are limited to idempotent equity/PnL records in the isolated Live Durable Object.
+- The Worker scheduled handler records concise health status and never logs credentials or account payloads.
+- **Cloudflare Worker Previews do not receive Cron events.** Therefore no Cron trigger is attached to this Preview. Scheduler code is covered by tests; an actual schedule must be enabled only on a separately named, non-production Worker environment after its separate bindings/secrets are provisioned. Do not add top-level `triggers.crons`, because that would target Production.
+- Live order reconciliation remains dormant while no Live submit route exists and there are no Live order intents; the reconciler is read-only and has no order-write path.

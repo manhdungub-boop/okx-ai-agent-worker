@@ -10,6 +10,7 @@ import { createOkxLivePreviewHomeHandler } from "./okx-live-preview-home.js";
 import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "./okx-live-readonly-handler.js";
 import { createOkxLiveExecutionAccountingHandler } from "./okx-live-execution-accounting-handler.js";
+import { runOkxLiveAccountingCron } from "./okx-live-accounting-cron.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
@@ -162,7 +163,16 @@ const wrappedWorker = {
     return worker.fetch(request, env, ctx);
   },
   async scheduled(event, env, ctx) {
-    if (typeof worker.scheduled === "function") return worker.scheduled(event, env, ctx);
+    const jobs = [];
+    if (env?.OKX_LIVE_ACCOUNTING_CRON_ENABLED === "true") {
+      jobs.push(runOkxLiveAccountingCron(env).then(result => {
+        if (result.status === "FAILED" || result.status === "INCOMPLETE") console.error("LIVE_ACCOUNTING_CRON_NOT_HEALTHY", { status: result.status, error: result.error, diagnosticCode: result.diagnosticCode, completedPnlStreams: result.completedPnlStreams });
+        else console.log("LIVE_ACCOUNTING_CRON_OK", { status: result.status, completedPnlStreams: result.completedPnlStreams });
+        return result;
+      }).catch(error => { console.error("LIVE_ACCOUNTING_CRON_FAILED", { code: /^[A-Z0-9_]{1,64}$/.test(error?.message || "") ? error.message : "LIVE_ACCOUNTING_CRON_FAILED" }); throw error; }));
+    }
+    if (typeof worker.scheduled === "function") jobs.push(Promise.resolve(worker.scheduled(event, env, ctx)));
+    if (jobs.length) await Promise.all(jobs);
   }
 };
 export default wrappedWorker;

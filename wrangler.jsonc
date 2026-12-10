@@ -33,10 +33,11 @@
       "GOOGLE_REVIEWER_SUBJECTS": "113179886917161122091",
       "GOOGLE_LIVE_REVIEWER_SUBJECTS": "113179886917161122091",
       "GOOGLE_REVIEWER_SUB_DIAGNOSTIC_ENABLED": "false",
-      "OKX_DEMO_PREVIEW_ORIGIN": "https://preview-fix-public-redirect-safety-2026121-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
+      "OKX_DEMO_PREVIEW_ORIGIN": "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
-      "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-fix-public-redirect-safety-2026121-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
-      "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1"
+      "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
+      "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
+      "OKX_LIVE_ACCOUNTING_CRON_ENABLED": "false"
     }
   },
   "keep_vars": true,
