@@ -11,6 +11,7 @@ import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding
 import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "./okx-live-readonly-handler.js";
 import { createOkxLiveExecutionAccountingHandler } from "./okx-live-execution-accounting-handler.js";
 import { runOkxLiveAccountingCron } from "./okx-live-accounting-cron.js";
+import { createOkxLiveAccountingCronAuthHandler } from "./okx-live-accounting-cron-auth.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
@@ -138,6 +139,8 @@ async function handleLiveAccounting(request, env) {
   }
 }
 
+const handleInternalLiveAccountingCron = createOkxLiveAccountingCronAuthHandler({ runCron: runOkxLiveAccountingCron });
+
 const wrappedWorker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -152,6 +155,7 @@ const wrappedWorker = {
         status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
       });
     }
+    if (url.pathname === "/api/internal/live/accounting/cron") return handleInternalLiveAccountingCron(request, env);
     if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
     if (url.pathname === "/api/live/execution/accounting/status" || url.pathname === "/api/live/execution/accounting/sync" || url.pathname === "/api/live/execution/kill-switch/activate") return handleLiveAccounting(request, env);
