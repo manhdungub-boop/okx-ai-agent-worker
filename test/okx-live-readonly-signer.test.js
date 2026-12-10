@@ -10,7 +10,7 @@ test("Live signer requires explicit live read-only mode", () => {
   assert.throws(() => createOkxLiveReadOnlySigner({ mode: "live", readOnly: false, ...credentials }), /READ_ONLY_MODE_REQUIRED/);
 });
 
-test("Live signer signs only its fixed account GET allowlist", async () => {
+test("Live signer marks production mode and signs only its fixed account GET allowlist", async () => {
   const signer = createOkxLiveReadOnlySigner({
     mode: "live", readOnly: true, ...credentials,
     cryptoProvider: webcrypto, clock: () => 1800000000000
@@ -19,6 +19,7 @@ test("Live signer signs only its fixed account GET allowlist", async () => {
   assert.equal(headers["OK-ACCESS-KEY"], credentials.apiKey);
   assert.equal(headers["OK-ACCESS-PASSPHRASE"], credentials.passphrase);
   assert.equal(headers["OK-ACCESS-TIMESTAMP"], new Date(1800000000000).toISOString());
+  assert.equal(headers["x-simulated-trading"], "0");
   assert.match(headers["OK-ACCESS-SIGN"], /^[A-Za-z0-9+/]+=*$/);
   await assert.doesNotReject(() => signer.signGet("/api/v5/account/positions?instType=SWAP"));
   await assert.rejects(() => signer.signGet("/api/v5/trade/order"), /OKX_LIVE_GET_PATH_NOT_ALLOWED/);

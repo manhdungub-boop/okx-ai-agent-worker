@@ -9,7 +9,7 @@ function fail(code) { throw new Error(code); }
 function validSecret(value) { return typeof value === "string" && value.trim().length > 0; }
 function toBase64(bytes) { let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
 
-/** Separate Live-account GET signer. No simulated-trading header and no write signer. */
+/** Separate Live-account GET signer. Explicitly marks requests as production (0); no write signer. */
 export function createOkxLiveReadOnlySigner({
   mode, readOnly, apiKey, secretKey, passphrase,
   cryptoProvider = globalThis.crypto, clock = () => Date.now()
@@ -41,6 +41,7 @@ export function createOkxLiveReadOnlySigner({
       "OK-ACCESS-SIGN": toBase64(new Uint8Array(signature)),
       "OK-ACCESS-TIMESTAMP": timestamp,
       "OK-ACCESS-PASSPHRASE": passphrase,
+      "x-simulated-trading": "0",
       accept: "application/json"
     });
   }
