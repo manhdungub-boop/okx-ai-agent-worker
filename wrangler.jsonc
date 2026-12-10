@@ -10,9 +10,18 @@
   "previews": {
     "durable_objects": {
       "bindings": [
-        { "name": "OKX_DEMO_LEDGER", "class_name": "OkxDemoSnapshotLedger" },
-        { "name": "OKX_DEMO_EXECUTION_LEDGER", "class_name": "OkxDemoExecutionLedger" },
-        { "name": "OKX_LIVE_REVIEWER_LEDGER", "class_name": "OkxLiveReviewerLedger" }
+        {
+          "name": "OKX_DEMO_LEDGER",
+          "class_name": "OkxDemoSnapshotLedger"
+        },
+        {
+          "name": "OKX_DEMO_EXECUTION_LEDGER",
+          "class_name": "OkxDemoExecutionLedger"
+        },
+        {
+          "name": "OKX_LIVE_REVIEWER_LEDGER",
+          "class_name": "OkxLiveReviewerLedger"
+        }
       ]
     },
     "vars": {
@@ -29,7 +38,8 @@
       "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
       "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
       "OKX_LIVE_ACCOUNTING_CRON_ENABLED": "true",
-      "OKX_LIVE_RISK_WINDOW_TIMEZONE": "Asia/Ho_Chi_Minh"
+      "OKX_LIVE_RISK_WINDOW_TIMEZONE": "Asia/Ho_Chi_Minh",
+      "OKX_LIVE_RISK_POLICY_JSON": "{\"schemaVersion\":1,\"status\":\"APPROVED_FOR_PREVIEW_VALIDATION\",\"enabled\":false,\"approved\":true,\"approvalRequired\":false,\"notForExecution\":true,\"scope\":\"okx-live-execution-preview-v1\",\"accountingCurrency\":\"USDT\",\"calendar\":{\"timezone\":\"Asia/Ho_Chi_Minh\",\"dailyReset\":\"00:00\",\"weeklyReset\":\"Monday 00:00\"},\"policy\":{\"capitalUsdt\":100,\"maxLossPerTradeUsdt\":0.25,\"dailyLossLimitUsdt\":1,\"weeklyLossLimitUsdt\":2.5,\"maxDrawdownUsdt\":2.5,\"maxConcurrentPositions\":1,\"maxPositionNotionalUsdt\":25,\"maxAggregateExposureUsdt\":25,\"allowedInstruments\":[\"BTC-USDT-SWAP\",\"ETH-USDT-SWAP\"],\"allowedSides\":[\"long\",\"short\"],\"allowedOrderTypes\":[\"limit\"],\"allowedMarginModes\":[\"isolated\"],\"maxLeverage\":2,\"minRewardRisk\":1.5,\"maxMarketDataAgeMs\":30000,\"minLiquidationBufferPct\":0.02,\"roundTripFeeReserveRate\":0.001,\"fundingReserveRate\":0.001},\"approval\":{\"approvedBy\":\"operator_chat_confirmation\",\"approvedAt\":\"2026-12-10T16:45:00Z\",\"changeControl\":\"Approved only to configure and test the risk evaluator on isolated Preview. This approval is not authorization to enable Live order execution, expose order routes, merge, or deploy Production.\"},\"safety\":[\"Operator approved the stated risk limits for isolated Preview validation only.\",\"The policy is loaded only for read-only status and risk-engine unit validation; it is not wired to a Live order submission route.\",\"enabled must remain false and notForExecution must remain true; the loader rejects any attempt to change either value.\",\"Live runtime remains writeEnabled=false and order routes remain disabled.\",\"Any missing or incomplete equity, PnL, position, order, market-data or risk snapshot must fail closed.\",\"No market orders, cross margin, withdrawals, transfers, or automatic policy activation are permitted.\"]}"
     }
   },
   "keep_vars": true,
@@ -48,14 +58,32 @@
   },
   "durable_objects": {
     "bindings": [
-      { "name": "OKX_DEMO_LEDGER", "class_name": "OkxDemoSnapshotLedger" },
-      { "name": "OKX_DEMO_EXECUTION_LEDGER", "class_name": "OkxDemoExecutionLedger" },
-      { "name": "OKX_LIVE_REVIEWER_LEDGER", "class_name": "OkxLiveReviewerLedger" }
+      {
+        "name": "OKX_DEMO_LEDGER",
+        "class_name": "OkxDemoSnapshotLedger"
+      },
+      {
+        "name": "OKX_DEMO_EXECUTION_LEDGER",
+        "class_name": "OkxDemoExecutionLedger"
+      },
+      {
+        "name": "OKX_LIVE_REVIEWER_LEDGER",
+        "class_name": "OkxLiveReviewerLedger"
+      }
     ]
   },
   "exports": {
-    "OkxDemoSnapshotLedger": { "type": "durable-object", "storage": "sqlite" },
-    "OkxDemoExecutionLedger": { "type": "durable-object", "storage": "sqlite" },
-    "OkxLiveReviewerLedger": { "type": "durable-object", "storage": "sqlite" }
+    "OkxDemoSnapshotLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "OkxDemoExecutionLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "OkxLiveReviewerLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
   }
 }

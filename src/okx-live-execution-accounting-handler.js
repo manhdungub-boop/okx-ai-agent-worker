@@ -3,6 +3,7 @@ import { createOkxLiveReadOnlyClient } from "./okx-live-readonly-client.js";
 import { createOkxLiveExecutionLedgerAdapter } from "./okx-live-execution-ledger-adapter.js";
 import { syncOkxLiveEquitySnapshot } from "./okx-live-equity-snapshot.js";
 import { syncOkxLivePnlHistory } from "./okx-live-history-importer.js";
+import { loadOkxLivePreviewRiskPolicy } from "./okx-live-preview-risk-policy.js";
 
 const HEADERS=Object.freeze({"content-type":"application/json; charset=utf-8","cache-control":"no-store, max-age=0",pragma:"no-cache","x-content-type-options":"nosniff","referrer-policy":"no-referrer",vary:"cookie"});
 const text=value=>typeof value==="string"&&value.trim().length>0;
@@ -37,8 +38,9 @@ export function createOkxLiveExecutionAccountingHandler({
    try{
     const [freeze,baseline,latest,streams]=await Promise.all([ledger.getFreeze(),ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()]);
     const credentialsPresent=[env?.OKX_LIVE_API_KEY,env?.OKX_LIVE_SECRET_KEY,env?.OKX_LIVE_PASSPHRASE].every(text);
+    const riskPolicy=loadOkxLivePreviewRiskPolicy(env?.OKX_LIVE_RISK_POLICY_JSON);
     const summary=summarizeStreams(streams);
-    return json(200,{status:"ACCOUNTING_STATUS",mode:"live",readOnly:true,writeEnabled:false,exchangeOrderWrites:false,orderRoutesEnabled:false,credentialsPresent,riskPolicyConfigured:text(env?.OKX_LIVE_RISK_POLICY_JSON),riskWindowTimezoneConfigured:text(env?.OKX_LIVE_RISK_WINDOW_TIMEZONE),frozen:freeze?.frozen!==false,equityBaseline:baseline?{equityUsdt:baseline.equityUsdt,occurredAt:baseline.occurredAt}:null,latestEquitySnapshotAt:latest??null,pnlImportStreams:summary,completedPnlStreams:summary.filter(x=>x.complete).length,csrfToken:reviewer.csrfToken});
+    return json(200,{status:"ACCOUNTING_STATUS",mode:"live",readOnly:true,writeEnabled:false,exchangeOrderWrites:false,orderRoutesEnabled:false,credentialsPresent,riskPolicyConfigured:riskPolicy.valid,riskPolicyStatus:riskPolicy.valid?riskPolicy.status:"NOT_CONFIGURED_OR_INVALID",riskPolicyExecutable:false,riskPolicySummary:riskPolicy.valid?riskPolicy.summary:null,riskPolicyDiagnostic:riskPolicy.valid?null:riskPolicy.code,riskWindowTimezoneConfigured:text(env?.OKX_LIVE_RISK_WINDOW_TIMEZONE),frozen:freeze?.frozen!==false,equityBaseline:baseline?{equityUsdt:baseline.equityUsdt,occurredAt:baseline.occurredAt}:null,latestEquitySnapshotAt:latest??null,pnlImportStreams:summary,completedPnlStreams:summary.filter(x=>x.complete).length,csrfToken:reviewer.csrfToken});
    }catch(error){return json(503,{error:"LIVE_ACCOUNTING_STATUS_UNAVAILABLE",diagnosticCode:safeCode(error)});}
   }
   if(request.method!=="POST")return json(405,{error:"METHOD_NOT_ALLOWED"});

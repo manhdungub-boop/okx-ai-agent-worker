@@ -29,3 +29,21 @@
 
 - This scheduler refreshes accounting only; it does not generate trading signals, create intents, approve proposals, submit/cancel orders, transfer funds, or withdraw.
 - Live order routes remain disabled until the operator risk policy is explicitly approved and independent security/release gates are complete.
+
+
+## Approved Preview risk policy (2026-12-10)
+
+The operator explicitly approved these limits for isolated Preview validation only:
+
+- Modeled loss cap per proposal: 0.25 USDT.
+- Daily realized-loss stop: 1 USDT.
+- Weekly realized-loss stop: 2.5 USDT.
+- Maximum concurrent positions: 1.
+- Instruments: BTC-USDT-SWAP and ETH-USDT-SWAP only.
+- Margin mode: isolated only; leverage at most 2x.
+
+Additional conservative constraints retained from the draft are a 25 USDT per-position notional cap, 25 USDT aggregate exposure cap, 2.5 USDT drawdown cap, limit orders only, and minimum modeled reward/risk of 1.5. These are additional guardrails, not separate operator-authorized increases to trading scope.
+
+The approved policy document is bound only as a Preview variable. `src/okx-live-preview-risk-policy.js` validates the exact approved values and rejects any attempt to set `enabled=true`, clear `notForExecution`, widen instruments/margin/leverage, or increase the approved loss limits. The authenticated accounting status reports `riskPolicyConfigured=true`, `riskPolicyStatus=APPROVED_FOR_PREVIEW_VALIDATION`, and `riskPolicyExecutable=false` only when this validation passes. The policy is exercised by unit tests against the independent risk evaluator; it is not wired to a Live proposal HTTP route or order submit path.
+
+This approval does not authorize order routes, Live writes, Production changes, merge, or deployment.
