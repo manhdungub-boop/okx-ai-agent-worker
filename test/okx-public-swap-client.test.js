@@ -51,6 +51,25 @@ test("reads only allowlisted USDT linear SWAP public endpoints without credentia
   }
 });
 
+test("falls back to the documented OKX global REST hostname after a network failure", async () => {
+  const calls = [];
+  const client = createOkxPublicSwapClient({ fetchImpl: async (url, options) => {
+    calls.push({ url, options });
+    if (calls.length === 1) throw new TypeError("network unavailable");
+    return response([instrument]);
+  }});
+  const result = await client.getInstrument(instId);
+  assert.equal(result.instrumentId, instId);
+  assert.equal(calls.length, 2);
+  assert.equal(new URL(calls[0].url).origin, "https://openapi.okx.com");
+  assert.equal(new URL(calls[1].url).origin, "https://www.okx.com");
+  for (const call of calls) {
+    assert.equal(call.options.method, "GET");
+    assert.equal(call.options.redirect, "error");
+    assert.equal("authorization" in call.options.headers, false);
+  }
+});
+
 test("rejects instruments outside the explicit BTC/ETH USDT-SWAP allowlist", async () => {
   const client = createOkxPublicSwapClient({ fetchImpl: fakeFetch });
   await assert.rejects(() => client.getInstrument("BTC-USDT"), /INSTRUMENT_NOT_ALLOWED/);

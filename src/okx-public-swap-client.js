@@ -1,4 +1,4 @@
-const API_BASE = "https://openapi.okx.com";
+const API_BASES = Object.freeze(["https://openapi.okx.com", "https://www.okx.com"]);
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const ALLOWED_INSTRUMENTS = new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
 
@@ -14,29 +14,37 @@ async function requestJson(fetchImpl, path, timeoutMs) {
   let timer;
   const operation = (async () => {
     let response;
-    try {
-      response = await fetchImpl(API_BASE + path, {
-        method: "GET",
-        headers: { accept: "application/json" },
-        redirect: "error",
-        signal: controller.signal
-      });
-    } catch (error) {
-      if (error?.name === "TypeError") {
-        const endpoint = path.startsWith("/api/v5/market/candles?")
-          ? "CANDLES"
-          : path.startsWith("/api/v5/market/ticker?")
-            ? "TICKER"
-            : path.startsWith("/api/v5/public/instruments?")
-              ? "INSTRUMENTS"
-              : path.startsWith("/api/v5/public/mark-price?")
-                ? "MARK_PRICE"
-                : path.startsWith("/api/v5/public/funding-rate?")
-                  ? "FUNDING_RATE"
-                  : "UNKNOWN";
-        fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
+    let lastNetworkError;
+    for (const base of API_BASES) {
+      try {
+        response = await fetchImpl(base + path, {
+          method: "GET",
+          headers: { accept: "application/json" },
+          redirect: "error",
+          signal: controller.signal
+        });
+        break;
+      } catch (error) {
+        if (error?.name !== "TypeError") throw error;
+        // Some edge locations cannot establish a connection to the dedicated
+        // REST hostname. Retry the same fixed, public GET against OKX's
+        // documented legacy global hostname; never accept caller-supplied hosts.
+        lastNetworkError = error;
       }
-      throw error;
+    }
+    if (!response && lastNetworkError) {
+      const endpoint = path.startsWith("/api/v5/market/candles?")
+        ? "CANDLES"
+        : path.startsWith("/api/v5/market/ticker?")
+          ? "TICKER"
+          : path.startsWith("/api/v5/public/instruments?")
+            ? "INSTRUMENTS"
+            : path.startsWith("/api/v5/public/mark-price?")
+              ? "MARK_PRICE"
+              : path.startsWith("/api/v5/public/funding-rate?")
+                ? "FUNDING_RATE"
+                : "UNKNOWN";
+      fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
     }
     if (!response || response.status !== 200 || response.ok !== true) fail("OKX_PUBLIC_HTTP_ERROR");
     const declared = response.headers?.get?.("content-length");
