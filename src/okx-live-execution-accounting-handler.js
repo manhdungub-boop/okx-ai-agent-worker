@@ -1,0 +1,63 @@
+import { createOkxLiveReadOnlySigner } from "./okx-live-readonly-signer.js";
+import { createOkxLiveReadOnlyClient } from "./okx-live-readonly-client.js";
+import { createOkxLiveExecutionLedgerAdapter } from "./okx-live-execution-ledger-adapter.js";
+import { syncOkxLiveEquitySnapshot } from "./okx-live-equity-snapshot.js";
+import { syncOkxLivePnlHistory } from "./okx-live-history-importer.js";
+
+const HEADERS=Object.freeze({"content-type":"application/json; charset=utf-8","cache-control":"no-store, max-age=0",pragma:"no-cache","x-content-type-options":"nosniff","referrer-policy":"no-referrer",vary:"cookie"});
+const text=value=>typeof value==="string"&&value.trim().length>0;
+function fail(code){throw new Error(code);}
+function json(status,body){return new Response(JSON.stringify(body),{status,headers:HEADERS});}
+function sameSecret(left,right){if(typeof left!=="string"||typeof right!=="string"||left.length!==right.length)return false;let diff=0;for(let i=0;i<left.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);return diff===0;}
+function safeCode(error){const code=error&&typeof error.message==="string"?error.message:"";return /^[A-Z0-9_]{1,64}$/.test(code)?code:"LIVE_ACCOUNTING_SYNC_FAILED";}
+function summarizeStreams(streams){if(!Array.isArray(streams))return [];return streams.map(item=>({streamKey:typeof item?.streamKey==="string"?item.streamKey:null,complete:item?.complete===true,status:typeof item?.status==="string"?item.status:null,rowsCommitted:Number.isSafeInteger(item?.rowsCommitted)?item.rowsCommitted:Number.isSafeInteger(item?.appendedThisRun)?item.appendedThisRun:null,pagesCommitted:Number.isSafeInteger(item?.pagesCommitted)?item.pagesCommitted:Number.isSafeInteger(item?.pagesThisRun)?item.pagesThisRun:null}));}
+
+/**
+ * Reviewer-only accounting sync. Exchange access is GET-only; POST writes only
+ * to the isolated Live Durable Object ledger. There is deliberately no order
+ * submission/cancellation/transfer route in this handler.
+ */
+export function createOkxLiveExecutionAccountingHandler({
+  env,authenticateRequest,ledgerStubFactory,fetchImpl=globalThis.fetch,
+  cryptoProvider=globalThis.crypto,clock=()=>Date.now(),
+  signerFactory=createOkxLiveReadOnlySigner,clientFactory=createOkxLiveReadOnlyClient,
+  equitySync=syncOkxLiveEquitySnapshot,pnlSync=syncOkxLivePnlHistory,
+  maxPagesPerStream=2
+}={}){
+ if(typeof authenticateRequest!=="function"||typeof ledgerStubFactory!=="function"||typeof fetchImpl!=="function"||typeof clock!=="function"||typeof signerFactory!=="function"||typeof clientFactory!=="function"||typeof equitySync!=="function"||typeof pnlSync!=="function"||!Number.isSafeInteger(maxPagesPerStream)||maxPagesPerStream<1||maxPagesPerStream>10)fail("LIVE_ACCOUNTING_HANDLER_CONFIGURATION_INVALID");
+ return async function handleLiveAccounting(request){
+  const url=new URL(request.url);
+  if(!["/api/live/execution/accounting/status","/api/live/execution/accounting/sync"].includes(url.pathname))return json(404,{error:"NOT_FOUND"});
+  let reviewer=null;try{reviewer=await authenticateRequest(request);}catch{reviewer=null;}
+  if(!reviewer||!Array.isArray(reviewer.roles)||!reviewer.roles.includes("reviewer")||!text(reviewer.csrfToken))return json(401,{error:"REVIEWER_AUTHENTICATION_REQUIRED"});
+  let stub,ledger;
+  try{stub=ledgerStubFactory(env);ledger=createOkxLiveExecutionLedgerAdapter(stub);}catch(error){return json(503,{error:"LIVE_ACCOUNTING_UNAVAILABLE",diagnosticCode:safeCode(error)});}
+  if(request.method==="GET"&&url.pathname==="/api/live/execution/accounting/status"){
+   try{
+    const [freeze,baseline,latest,streams]=await Promise.all([ledger.getFreeze(),ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()]);
+    const credentialsPresent=[env?.OKX_LIVE_API_KEY,env?.OKX_LIVE_SECRET_KEY,env?.OKX_LIVE_PASSPHRASE].every(text);
+    const summary=summarizeStreams(streams);
+    return json(200,{status:"ACCOUNTING_STATUS",mode:"live",readOnly:true,writeEnabled:false,exchangeOrderWrites:false,orderRoutesEnabled:false,credentialsPresent,riskPolicyConfigured:text(env?.OKX_LIVE_RISK_POLICY_JSON),riskWindowTimezoneConfigured:text(env?.OKX_LIVE_RISK_WINDOW_TIMEZONE),frozen:freeze?.frozen!==false,equityBaseline:baseline?{equityUsdt:baseline.equityUsdt,occurredAt:baseline.occurredAt}:null,latestEquitySnapshotAt:latest??null,pnlImportStreams:summary,completedPnlStreams:summary.filter(x=>x.complete).length,csrfToken:reviewer.csrfToken});
+   }catch(error){return json(503,{error:"LIVE_ACCOUNTING_STATUS_UNAVAILABLE",diagnosticCode:safeCode(error)});}
+  }
+  if(request.method!=="POST"||url.pathname!=="/api/live/execution/accounting/sync")return json(405,{error:"METHOD_NOT_ALLOWED"});
+  const origin=request.headers.get("origin");if(origin!==url.origin)return json(403,{error:"CSRF_ORIGIN_REJECTED"});
+  if(!sameSecret(request.headers.get("x-csrf-token"),reviewer.csrfToken))return json(403,{error:"CSRF_TOKEN_INVALID"});
+  const contentType=request.headers.get("content-type")||"";if(!/^application\/json(?:\s*;|$)/i.test(contentType))return json(415,{error:"JSON_BODY_REQUIRED"});
+  const declared=Number(request.headers.get("content-length")||"0");if(Number.isFinite(declared)&&declared>1024)return json(413,{error:"REQUEST_BODY_TOO_LARGE"});
+  let body={};try{const raw=await request.text();if(raw.length>1024)return json(413,{error:"REQUEST_BODY_TOO_LARGE"});body=raw?JSON.parse(raw):{};}catch{return json(400,{error:"REQUEST_BODY_INVALID"});}
+  if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length!==0)return json(400,{error:"REQUEST_OPTIONS_NOT_SUPPORTED"});
+  const keys=["OKX_LIVE_API_KEY","OKX_LIVE_SECRET_KEY","OKX_LIVE_PASSPHRASE"];
+  if(!env||keys.some(key=>!text(env[key])))return json(503,{error:"LIVE_ACCOUNTING_UNAVAILABLE",diagnosticCode:"LIVE_CREDENTIALS_MISSING"});
+  const now=clock();if(!Number.isSafeInteger(now)||now<=0)return json(503,{error:"LIVE_ACCOUNTING_UNAVAILABLE",diagnosticCode:"CLOCK_INVALID"});
+  try{
+   const signer=signerFactory({mode:"live",readOnly:true,apiKey:env.OKX_LIVE_API_KEY,secretKey:env.OKX_LIVE_SECRET_KEY,passphrase:env.OKX_LIVE_PASSPHRASE,cryptoProvider,clock});
+   const accountClient=clientFactory({mode:"live",readOnly:true,signer,fetchImpl,timeoutMs:5000});
+   const equity=await equitySync({mode:"live",accountClient,ledger,clock});
+   const pnl=await pnlSync({mode:"live",accountClient,ledger,now:clock(),maxPagesPerStream});
+   const [baseline,latest,streams]=await Promise.all([ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()]);
+   const summary=summarizeStreams(streams);
+   return json(pnl.complete?200:202,{status:pnl.complete?"ACCOUNTING_SYNC_COMPLETE":"MORE_HISTORY_PAGES_REQUIRED",mode:"live",readOnly:true,writeEnabled:false,exchangeOrderWrites:false,orderExecution:false,equitySnapshotRecorded:equity?.inserted===true,equitySnapshotDuplicate:equity?.inserted===false,equityBaseline:baseline?{equityUsdt:baseline.equityUsdt,occurredAt:baseline.occurredAt}:null,latestEquitySnapshotAt:latest??null,pnlHistory:{complete:pnl.complete,streams:summarizeStreams(pnl.streams)},pnlImportStreams:summary,completedPnlStreams:summary.filter(x=>x.complete).length});
+  }catch(error){return json(503,{error:"LIVE_ACCOUNTING_SYNC_FAILED",diagnosticCode:safeCode(error)});}
+ };
+}
