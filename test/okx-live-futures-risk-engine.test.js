@@ -65,6 +65,18 @@ test("Live risk evaluator enforces leverage, per-trade loss and daily stop", () 
     { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
 });
 
+
+test("Live risk evaluator reserves modeled loss against remaining daily, weekly and drawdown budgets", () => {
+  const modeledLoss = evaluateLiveFuturesProposal(proposal, state, EXAMPLE_LIVE_FUTURES_POLICY, now).metrics.modeledLossUsdt;
+  assert.ok(modeledLoss > 0);
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: EXAMPLE_LIVE_FUTURES_POLICY.dailyLossLimitUsdt - modeledLoss / 2 }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["DAILY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, weeklyRealizedLossUsdt: EXAMPLE_LIVE_FUTURES_POLICY.weeklyLossLimitUsdt - modeledLoss / 2 }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, strategyDrawdownUsdt: EXAMPLE_LIVE_FUTURES_POLICY.maxDrawdownUsdt - modeledLoss / 2 }, EXAMPLE_LIVE_FUTURES_POLICY, now),
+    { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
+});
+
 test("Live risk evaluator blocks duplicate instruments and excessive aggregate exposure", () => {
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, {
     ...state, openPositions: [{ instrumentId: "BTC-USDT-SWAP", notionalUsdt: 5, marginUsdt: 2.5 }]

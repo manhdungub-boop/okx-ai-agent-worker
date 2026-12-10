@@ -102,9 +102,14 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
   const riskCapitalUsdt = Math.min(s.equityUsdt, policy.capitalUsdt);
   if (marginRequired > riskCapitalUsdt) return deny("INSUFFICIENT_LIVE_MARGIN");
 
+  // Reserve the proposed trade's modeled loss against every remaining loss budget.
+  // Checking only realized loss would allow a trade to cross a hard stop.
   if (s.dailyRealizedLossUsdt >= policy.dailyLossLimitUsdt) return deny("DAILY_LOSS_STOP");
+  if (s.dailyRealizedLossUsdt + modeledLoss > policy.dailyLossLimitUsdt) return deny("DAILY_LOSS_BUDGET_EXCEEDED");
   if (s.weeklyRealizedLossUsdt >= policy.weeklyLossLimitUsdt) return deny("WEEKLY_LOSS_STOP");
+  if (s.weeklyRealizedLossUsdt + modeledLoss > policy.weeklyLossLimitUsdt) return deny("WEEKLY_LOSS_BUDGET_EXCEEDED");
   if (s.strategyDrawdownUsdt >= policy.maxDrawdownUsdt) return deny("DRAWDOWN_STOP");
+  if (s.strategyDrawdownUsdt + modeledLoss > policy.maxDrawdownUsdt) return deny("DRAWDOWN_BUDGET_EXCEEDED");
 
   // A missing position snapshot is not equivalent to a verified flat account.
   // Fail closed: only an explicit reconciled array can establish current exposure.
