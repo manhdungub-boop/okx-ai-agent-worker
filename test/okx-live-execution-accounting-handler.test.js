@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createOkxLiveExecutionAccountingHandler } from "../src/okx-live-execution-accounting-handler.js";
 
 const now=1800000000000,csrf="a".repeat(64);
-function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},credentials=true}={}){
+const approvedRiskPolicyJson=await readFile(new URL("../docs/okx-live-risk-policy-proposal.json",import.meta.url),"utf8");
+function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},credentials=true,riskPolicy=approvedRiskPolicyJson}={}){
  const state={baseline:null,latest:null,streams:new Map(),calls:[],stopCalls:[]};
  const stub={
   createExecutionIntent:async()=>{},approveExecutionIntent:async()=>{},rejectExecutionIntent:async()=>{},claimExecutionSubmission:async()=>{},recordExecutionSubmissionOutcome:async()=>{},recordExecutionReconciliation:async()=>{},freezeExecutionScope:async()=>{},deferExecutionReconciliation:async()=>{},recoverAbandonedExecutionSubmissions:async()=>{},listExecutionReconciliationCandidates:async()=>{},getExecutionIntent:async()=>{},getExecutionEvents:async()=>{},getExecutionReconciliations:async()=>{},getExecutionFreeze:async()=>({frozen:false}),activateExecutionOperatorKillSwitch:async input=>{state.stopCalls.push(input);return {active:true,reason:input.reason,actor:"reviewer",activatedAt:now};},getExecutionRiskMetrics:async()=>{},getExecutionInitialEquityBaseline:async()=>state.baseline,recordExecutionInitialEquityBaseline:async input=>{state.baseline=input;return input;},appendExecutionEquitySnapshot:async input=>{state.latest=input.occurredAt;return {inserted:true};},getExecutionLatestEquitySnapshotAt:async()=>state.latest,getExecutionNextReconciliationAt:async()=>null,
@@ -13,6 +15,7 @@ function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},cr
  };
  const account={getAccountPositionRisk:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[{ts:String(now-1000),balData:[{ccy:"USDT",eq:"50"}],posData:[]}]}),getFillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]}),getFundingBillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]})};
  const env=credentials?{OKX_LIVE_API_KEY:"key",OKX_LIVE_SECRET_KEY:"secret",OKX_LIVE_PASSPHRASE:"pass"}:{};
+ if(riskPolicy!==null)env.OKX_LIVE_RISK_POLICY_JSON=riskPolicy;
  const handler=createOkxLiveExecutionAccountingHandler({env,authenticateRequest:async()=>auth,ledgerStubFactory:()=>stub,clock:()=>now,signerFactory:()=>({mode:"live",readOnly:true}),clientFactory:()=>account,
   equitySync:async({accountClient,ledger,clock})=>{const response=await accountClient.getAccountPositionRisk();const equityUsdt=Number(response.data[0].balData[0].eq);await ledger.recordInitialEquityBaseline({baselineId:"baseline",occurredAt:now,equityUsdt,source:"OKX_LIVE_PRIVATE_READ",sourceRef:String(now)});await ledger.appendEquitySnapshot({eventId:"equity",occurredAt:now,equityUsdt,source:"okx_live_account_position_risk",sourceRef:String(now)+":"+String(now),details:{currency:"USDT",accountingField:"balData.USDT.eq"}});return {inserted:true};},
   pnlSync:async({accountClient,ledger})=>{const streams=[];for(const instId of ["BTC-USDT-SWAP","ETH-USDT-SWAP"]){await accountClient.getFillsHistory({instId,limit:100});await accountClient.getFundingBillsHistory({instId,limit:100});for(const kind of ["fills","funding"]){const streamKey=`okx_live_${kind}:${instId}`;await ledger.commitRealizedPnlImportPage({streamKey,complete:true,page:{data:[]},events:[],cursorBillId:null,baselineHighWaterBillId:"0"});streams.push({streamKey,complete:true,pagesCommitted:1,rowsCommitted:0});}}return {complete:true,streams};}
@@ -21,8 +24,14 @@ function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},cr
 }
 
 test("Live accounting status requires reviewer and reports default-off without exposing credentials",async()=>{
- const {handler}=fixture();const r=await handler(new Request("https://preview.invalid/api/live/execution/accounting/status"));const body=await r.json();assert.equal(r.status,200);assert.equal(body.mode,"live");assert.equal(body.readOnly,true);assert.equal(body.writeEnabled,false);assert.equal(body.exchangeOrderWrites,false);assert.equal(body.orderRoutesEnabled,false);assert.equal(body.credentialsPresent,true);assert.equal(JSON.stringify(body).includes("secret"),false);
+ const {handler}=fixture();const r=await handler(new Request("https://preview.invalid/api/live/execution/accounting/status"));const body=await r.json();assert.equal(r.status,200);assert.equal(body.mode,"live");assert.equal(body.readOnly,true);assert.equal(body.writeEnabled,false);assert.equal(body.exchangeOrderWrites,false);assert.equal(body.orderRoutesEnabled,false);assert.equal(body.credentialsPresent,true);assert.equal(body.riskPolicyConfigured,true);assert.equal(body.riskPolicyStatus,"APPROVED_FOR_PREVIEW_VALIDATION");assert.equal(body.riskPolicyExecutable,false);assert.equal(body.riskPolicySummary.maxLossPerTradeUsdt,0.25);assert.equal(body.riskPolicySummary.dailyLossLimitUsdt,1);assert.equal(body.riskPolicySummary.weeklyLossLimitUsdt,2.5);assert.equal(body.riskPolicySummary.maxConcurrentPositions,1);assert.equal(body.riskPolicySummary.maxLeverage,2);assert.equal(JSON.stringify(body).includes("secret"),false);
  const unauth=fixture({auth:null});const denied=await unauth.handler(new Request("https://preview.invalid/api/live/execution/accounting/status"));assert.equal(denied.status,401);
+});
+
+
+test("Live accounting status fails closed when Preview risk policy is missing or altered",async()=>{
+ const missing=fixture({riskPolicy:null});const a=await missing.handler(new Request("https://preview.invalid/api/live/execution/accounting/status"));const ab=await a.json();assert.equal(ab.riskPolicyConfigured,false);assert.equal(ab.riskPolicyExecutable,false);
+ const altered=JSON.parse(approvedRiskPolicyJson);altered.enabled=true;const invalid=fixture({riskPolicy:JSON.stringify(altered)});const b=await invalid.handler(new Request("https://preview.invalid/api/live/execution/accounting/status"));const bb=await b.json();assert.equal(bb.riskPolicyConfigured,false);assert.equal(bb.riskPolicyDiagnostic,"RISK_POLICY_APPROVAL_OR_SCOPE_INVALID");
 });
 
 test("Live accounting sync rejects missing origin or CSRF before touching OKX",async()=>{

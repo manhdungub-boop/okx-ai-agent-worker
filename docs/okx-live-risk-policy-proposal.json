@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "status": "PROPOSED_NOT_APPROVED",
+  "status": "APPROVED_FOR_PREVIEW_VALIDATION",
   "enabled": false,
-  "approved": false,
-  "approvalRequired": true,
+  "approved": true,
+  "approvalRequired": false,
   "notForExecution": true,
   "scope": "okx-live-execution-preview-v1",
   "accountingCurrency": "USDT",
@@ -43,12 +43,14 @@
     "fundingReserveRate": 0.001
   },
   "approval": {
-    "approvedBy": null,
-    "approvedAt": null,
-    "changeControl": "Requires explicit operator approval before any runtime wiring."
+    "approvedBy": "operator_chat_confirmation",
+    "approvedAt": "2026-12-10T16:45:00Z",
+    "changeControl": "Approved only to configure and test the risk evaluator on isolated Preview. This approval is not authorization to enable Live order execution, expose order routes, merge, or deploy Production."
   },
   "safety": [
-    "This file is a proposal only; it is not imported by the Worker runtime.",
+    "Operator approved the stated risk limits for isolated Preview validation only.",
+    "The policy is loaded only for read-only status and risk-engine unit validation; it is not wired to a Live order submission route.",
+    "enabled must remain false and notForExecution must remain true; the loader rejects any attempt to change either value.",
     "Live runtime remains writeEnabled=false and order routes remain disabled.",
     "Any missing or incomplete equity, PnL, position, order, market-data or risk snapshot must fail closed.",
     "No market orders, cross margin, withdrawals, transfers, or automatic policy activation are permitted."
