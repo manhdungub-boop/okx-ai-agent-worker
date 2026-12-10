@@ -178,7 +178,7 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
   calls.push({path:parsed.pathname+parsed.search,method:init.method,headers:init.headers});
   assert.equal(parsed.origin,"https://openapi.okx.com");
   assert.equal(init.method,"GET");
-  assert.equal(init.redirect,"follow");
+  assert.equal(init.redirect,"manual");
   assert.equal("authorization" in init.headers,false);
   assert.equal("OK-ACCESS-KEY" in init.headers,false);
   assert.equal(parsed.pathname,"/api/v5/market/history-candles");
