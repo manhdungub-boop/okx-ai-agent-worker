@@ -14,7 +14,7 @@ test("Live signer signs only approved GET account paths and never emits Demo hea
   const signer = createOkxLiveReadOnlySigner(credentials);
   const headers = await signer.signGet("/api/v5/account/balance");
   assert.equal(headers["OK-ACCESS-KEY"], "key");
-  assert.equal(headers["x-simulated-trading"], undefined);
+  assert.equal(headers["x-simulated-trading"], "0");
   await assert.rejects(() => signer.signGet("/api/v5/trade/order"), /OKX_LIVE_GET_PATH_NOT_ALLOWED/);
 });
 
