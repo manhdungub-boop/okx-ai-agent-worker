@@ -17,7 +17,7 @@ function mockFetch(calls){
   if(u.pathname.endsWith("/market/candles")){
    const rows=Array.from({length:50},(_,i)=>{
     const close=50000+i*10,ts=String(now-300000*(50-i));
-    return [ts,String(close-5),String(close+10),String(close-10),String(close),"100","1","1","1"];
+    return [ts,String(close-5),String(close+10),String(close-10),String(close), "100","1","1","1"];
    });
    return response(rows);
   }
@@ -64,5 +64,8 @@ test("read-only strategy scan HTTP handler hides upstream errors",async()=>{
   async()=>{throw new Error("upstream detail must not escape");},()=>now
  );
  assert.equal(response.status,503);
- assert.deepEqual(await response.json(),{error:"STRATEGY_SCAN_UNAVAILABLE"});
+ assert.deepEqual(await response.json(),{
+  error:"STRATEGY_SCAN_UNAVAILABLE",
+  diagnosticCode:"OKX_PUBLIC_FETCH_OR_SCAN_FAILED"
+ });
 });
