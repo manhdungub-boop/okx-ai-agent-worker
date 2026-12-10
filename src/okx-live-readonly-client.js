@@ -1,4 +1,4 @@
-const API_BASE = "https://openapi.okx.com";
+const API_BASES = Object.freeze(["https://openapi.okx.com", "https://www.okx.com"]);
 const MAX_RESPONSE_BYTES = 256 * 1024;
 function fail(code) { throw new Error(code); }
 async function readJson(response) {
@@ -7,7 +7,7 @@ async function readJson(response) {
     fail(Number.isInteger(status) && status >= 100 && status <= 599 ? `OKX_LIVE_HTTP_ERROR_${status}` : "OKX_LIVE_HTTP_ERROR");
   }
   const type = response.headers?.get?.("content-type") ?? "";
-  if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
+  if (!/^application\\/(?:[a-z0-9.+-]*\\+)?json(?:\\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
   const length = response.headers?.get?.("content-length");
   if (length !== null && length !== undefined && (!Number.isSafeInteger(Number(length)) || Number(length) < 0 || Number(length) > MAX_RESPONSE_BYTES)) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -37,12 +37,16 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
       const timeout = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("OKX_REQUEST_TIMEOUT")); }, timeoutMs); });
       const request = (async () => {
         let response;
-        try {
-          response = await fetchImpl(API_BASE + path, { method: "GET", headers, redirect: "error", signal: controller.signal });
-        } catch (error) {
-          if (error?.name === "TypeError") fail("OKX_LIVE_FETCH_NETWORK_ERROR");
-          if (error?.name === "AbortError") fail("OKX_LIVE_FETCH_ABORTED");
-          fail("OKX_LIVE_FETCH_FAILED");
+        for (let index = 0; index < API_BASES.length; index += 1) {
+          try {
+            response = await fetchImpl(API_BASES[index] + path, { method: "GET", headers, redirect: "error", signal: controller.signal });
+            break;
+          } catch (error) {
+            if (error?.name === "TypeError" && index < API_BASES.length - 1) continue;
+            if (error?.name === "TypeError") fail("OKX_LIVE_FETCH_NETWORK_ERROR");
+            if (error?.name === "AbortError") fail("OKX_LIVE_FETCH_ABORTED");
+            fail("OKX_LIVE_FETCH_FAILED");
+          }
         }
         return await readJson(response);
       })();
