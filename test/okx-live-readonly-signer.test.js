@@ -20,6 +20,7 @@ test("Live signer signs only its fixed account GET allowlist", async () => {
   assert.equal(headers["OK-ACCESS-PASSPHRASE"], credentials.passphrase);
   assert.equal(headers["OK-ACCESS-TIMESTAMP"], new Date(1800000000000).toISOString());
   assert.match(headers["OK-ACCESS-SIGN"], /^[A-Za-z0-9+/]+=*$/);
+  await assert.doesNotReject(() => signer.signGet("/api/v5/account/positions?instType=SWAP"));
   await assert.rejects(() => signer.signGet("/api/v5/trade/order"), /OKX_LIVE_GET_PATH_NOT_ALLOWED/);
   await assert.rejects(() => signer.signGet("/api/v5/account/balance?ccy=USDT"), /OKX_LIVE_GET_PATH_NOT_ALLOWED/);
 });
