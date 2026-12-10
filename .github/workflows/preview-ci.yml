@@ -28,9 +28,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  test-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,5 +42,12 @@ jobs:
         run: npm run check
       - name: Unit tests
         run: npm test
-      - name: Validate Wrangler Preview configuration (dry run only)
-        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.jsonc
+      - name: Build complete Wrangler bundle (dry-run only)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir .wrangler-preview-build --config wrangler.jsonc
+      - name: Upload Preview bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: okx-ai-agent-preview-bundle-${{ github.sha }}
+          path: .wrangler-preview-build/
+          if-no-files-found: error
+          retention-days: 3
