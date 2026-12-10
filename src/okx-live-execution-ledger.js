@@ -110,6 +110,9 @@ export class OkxLiveExecutionLedger {
       "CREATE TRIGGER IF NOT EXISTS okx_live_execution_events_no_update BEFORE UPDATE ON okx_live_execution_events BEGIN SELECT RAISE(ABORT,'execution events are append-only'); END",
       "CREATE TRIGGER IF NOT EXISTS okx_live_execution_events_no_delete BEFORE DELETE ON okx_live_execution_events BEGIN SELECT RAISE(ABORT,'execution events are append-only'); END",
       "CREATE TABLE IF NOT EXISTS okx_live_execution_freeze (scope_id TEXT PRIMARY KEY, frozen INTEGER NOT NULL CHECK(frozen IN (0,1)), reason TEXT, updated_at INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS okx_live_operator_kill_switch (scope_id TEXT PRIMARY KEY, reason TEXT NOT NULL, actor TEXT NOT NULL, activated_at INTEGER NOT NULL)",
+      "CREATE TRIGGER IF NOT EXISTS okx_live_operator_kill_switch_no_update BEFORE UPDATE ON okx_live_operator_kill_switch BEGIN SELECT RAISE(ABORT,'operator kill switch is append-only'); END",
+      "CREATE TRIGGER IF NOT EXISTS okx_live_operator_kill_switch_no_delete BEFORE DELETE ON okx_live_operator_kill_switch BEGIN SELECT RAISE(ABORT,'operator kill switch is append-only'); END",
       "CREATE TABLE IF NOT EXISTS okx_live_execution_freeze_owners (scope_id TEXT NOT NULL, intent_id TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(scope_id,intent_id))",
       "CREATE TABLE IF NOT EXISTS okx_live_strategy_risk_events (event_id TEXT PRIMARY KEY, scope_id TEXT NOT NULL, event_type TEXT NOT NULL CHECK(event_type IN ('realized_pnl','equity_snapshot')), occurred_at INTEGER NOT NULL CHECK(occurred_at>=0), pnl_usdt REAL, equity_usdt REAL, source TEXT NOT NULL, source_ref TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', UNIQUE(scope_id,event_type,source,source_ref), CHECK((event_type='realized_pnl' AND pnl_usdt IS NOT NULL AND equity_usdt IS NULL) OR (event_type='equity_snapshot' AND pnl_usdt IS NULL AND equity_usdt>0)))",
       "CREATE INDEX IF NOT EXISTS idx_okx_live_strategy_risk_events_time ON okx_live_strategy_risk_events(scope_id,event_type,occurred_at)",
@@ -158,6 +161,8 @@ export class OkxLiveExecutionLedger {
     return rows(sql.exec("SELECT * FROM okx_live_execution_intents WHERE intent_id=? AND scope_id=?", intentId, this.scopeId))[0] || null;
   }
   #frozen(sql) {
+    const operatorStop=rows(sql.exec("SELECT reason FROM okx_live_operator_kill_switch WHERE scope_id=?",this.scopeId))[0];
+    if(operatorStop) return {frozen:1,reason:operatorStop.reason,operatorKillSwitch:true};
     return rows(sql.exec("SELECT frozen,reason FROM okx_live_execution_freeze WHERE scope_id=?", this.scopeId))[0];
   }
   #recoverAbandoned(sql, now, timeoutMs) {
@@ -756,6 +761,16 @@ export class OkxLiveExecutionLedger {
   getFreeze() {
     const row=this.#frozen(this.ctx.storage.sql);
     return Object.freeze({frozen:row?.frozen===1,reason:row?.reason ?? null});
+  }
+
+  activateOperatorKillSwitch({reason="OPERATOR_EMERGENCY_STOP",actor,authority,now=this.clock()}={}) {
+    if(authority!==this.#approvalAuthority) fail("OPERATOR_KILL_SWITCH_AUTHORITY_REQUIRED");
+    if(!text(actor)||actor.length>128||typeof reason!=="string"||!/^[A-Z0-9_]{1,64}$/.test(reason)||!integer(now)) fail("INVALID_OPERATOR_KILL_SWITCH_REQUEST");
+    return this.#tx(sql=>{
+      sql.exec("INSERT OR IGNORE INTO okx_live_operator_kill_switch(scope_id,reason,actor,activated_at) VALUES(?,?,?,?)",this.scopeId,reason,actor,now);
+      const row=rows(sql.exec("SELECT reason,actor,activated_at FROM okx_live_operator_kill_switch WHERE scope_id=?",this.scopeId))[0];
+      return Object.freeze({active:Boolean(row),reason:row?.reason??null,actor:row?.actor??null,activatedAt:row?.activated_at??null});
+    });
   }
 
   /**

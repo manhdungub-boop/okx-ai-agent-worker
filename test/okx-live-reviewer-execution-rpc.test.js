@@ -94,3 +94,14 @@ test("Live equity RPCs record USDT baseline/snapshots and keep risk blocked unti
     await assert.rejects(instance.getExecutionRiskMetrics({now,dayStart:now-86400000,weekStart:now-604800000,initialEquityUsdt:50}),/STRATEGY_PNL_IMPORT_INCOMPLETE/);
   } finally { db.close(); }
 });
+
+test("operator emergency STOP RPC requires a valid reviewer session and blocks Live intents",async()=>{
+ const {db,instance}=await makeReviewer();
+ try {
+  await assert.rejects(instance.activateExecutionOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP"}),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/);
+  const stop=await instance.activateExecutionOperatorKillSwitch({sessionSecret,reason:"OPERATOR_EMERGENCY_STOP",now});
+  assert.deepEqual(stop,{active:true,reason:"OPERATOR_EMERGENCY_STOP",actor:"reviewer-subject",activatedAt:now});
+  assert.deepEqual(await instance.getExecutionFreeze(),{frozen:true,reason:"OPERATOR_EMERGENCY_STOP"});
+  await assert.rejects(instance.createExecutionIntent({sessionSecret,intentId:"blocked-by-operator-stop",proposal:liveProposal(),riskDecision:riskDecision(),now,expiresAt:now+60000}),/ACCOUNT_SCOPE_FROZEN/);
+ } finally {db.close();}
+});
