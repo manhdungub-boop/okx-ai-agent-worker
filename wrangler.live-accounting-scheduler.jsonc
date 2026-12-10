@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "okx-live-accounting-scheduler",
+  "main": "src/okx-live-accounting-scheduler.js",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": ["*/30 * * * *"]
+  },
+  "vars": {
+    "PREVIEW_URL": "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron"
+  }
+}
