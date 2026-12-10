@@ -4,20 +4,20 @@ function fail(code) { throw new Error(code); }
 async function readJson(response) {
   if (!response || response.status !== 200 || response.ok !== true) {
     const status = Number(response?.status);
-    fail(Number.isInteger(status) && status >= 100 && status <= 599 ? `OKX_HTTP_${status}` : "OKX_HTTP_ERROR");
+    fail(Number.isInteger(status) && status >= 100 && status <= 599 ? `OKX_LIVE_HTTP_ERROR_${status}` : "OKX_LIVE_HTTP_ERROR");
   }
   const type = response.headers?.get?.("content-type") ?? "";
-  if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_CONTENT_TYPE_INVALID");
+  if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
   const length = response.headers?.get?.("content-length");
-  if (length !== null && length !== undefined && (!Number.isSafeInteger(Number(length)) || Number(length) < 0 || Number(length) > MAX_RESPONSE_BYTES)) fail("OKX_RESPONSE_TOO_LARGE");
+  if (length !== null && length !== undefined && (!Number.isSafeInteger(Number(length)) || Number(length) < 0 || Number(length) > MAX_RESPONSE_BYTES)) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_RESPONSE_TOO_LARGE");
+  if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
   let body;
-  try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { fail("OKX_JSON_INVALID"); }
-  if (!body || typeof body.code !== "string" || !Array.isArray(body.data)) fail("OKX_RESPONSE_SHAPE_INVALID");
+  try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { fail("OKX_LIVE_JSON_INVALID"); }
+  if (!body || typeof body.code !== "string" || !Array.isArray(body.data)) fail("OKX_LIVE_RESPONSE_SHAPE_INVALID");
   if (body.code !== "0") {
     const upstreamCode = /^[0-9]{5}$/.test(body.code) ? body.code : "UNKNOWN";
-    fail(`OKX_API_CODE_${upstreamCode}`);
+    fail(`OKX_LIVE_API_ERROR_${upstreamCode}`);
   }
   return body.data;
 }
