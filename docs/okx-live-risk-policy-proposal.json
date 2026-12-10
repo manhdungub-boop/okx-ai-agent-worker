@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "status": "PROPOSED_NOT_APPROVED",
+  "enabled": false,
+  "approved": false,
+  "approvalRequired": true,
+  "notForExecution": true,
+  "scope": "okx-live-execution-preview-v1",
+  "accountingCurrency": "USDT",
+  "calendar": {
+    "timezone": "Asia/Ho_Chi_Minh",
+    "dailyReset": "00:00",
+    "weeklyReset": "Monday 00:00"
+  },
+  "policy": {
+    "capitalUsdt": 100,
+    "maxLossPerTradeUsdt": 0.25,
+    "dailyLossLimitUsdt": 1,
+    "weeklyLossLimitUsdt": 2.5,
+    "maxDrawdownUsdt": 2.5,
+    "maxConcurrentPositions": 1,
+    "maxPositionNotionalUsdt": 25,
+    "maxAggregateExposureUsdt": 25,
+    "allowedInstruments": [
+      "BTC-USDT-SWAP",
+      "ETH-USDT-SWAP"
+    ],
+    "allowedSides": [
+      "long",
+      "short"
+    ],
+    "allowedOrderTypes": [
+      "limit"
+    ],
+    "allowedMarginModes": [
+      "isolated"
+    ],
+    "maxLeverage": 2,
+    "minRewardRisk": 1.5,
+    "maxMarketDataAgeMs": 30000,
+    "minLiquidationBufferPct": 0.02,
+    "roundTripFeeReserveRate": 0.001,
+    "fundingReserveRate": 0.001
+  },
+  "approval": {
+    "approvedBy": null,
+    "approvedAt": null,
+    "changeControl": "Requires explicit operator approval before any runtime wiring."
+  },
+  "safety": [
+    "This file is a proposal only; it is not imported by the Worker runtime.",
+    "Live runtime remains writeEnabled=false and order routes remain disabled.",
+    "Any missing or incomplete equity, PnL, position, order, market-data or risk snapshot must fail closed.",
+    "No market orders, cross margin, withdrawals, transfers, or automatic policy activation are permitted."
+  ]
+}
