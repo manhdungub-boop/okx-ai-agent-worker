@@ -69,3 +69,21 @@ test("read-only strategy scan HTTP handler hides upstream errors",async()=>{
   diagnosticCode:"OKX_PUBLIC_FETCH_OR_SCAN_FAILED"
  });
 });
+
+
+test("scanner TypeErrors are not mislabeled as network failures", async () => {
+ const responseWithNullInstrument = new Response(
+  JSON.stringify({code:"0",msg:"",data:[null]}),
+  {status:200,headers:{"content-type":"application/json"}}
+ );
+ const result = await handleOkxDemoStrategyScanRequest(
+  new Request("https://preview.example.test/api/demo/strategy/scan"),
+  async () => responseWithNullInstrument,
+  () => now
+ );
+ assert.equal(result.status,503);
+ assert.deepEqual(await result.json(),{
+  error:"STRATEGY_SCAN_UNAVAILABLE",
+  diagnosticCode:"OKX_PUBLIC_FETCH_OR_SCAN_FAILED"
+ });
+});
