@@ -28,7 +28,7 @@
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
       "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
       "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
-      "OKX_LIVE_ACCOUNTING_CRON_ENABLED": "false",
+      "OKX_LIVE_ACCOUNTING_CRON_ENABLED": "true",
       "OKX_LIVE_RISK_WINDOW_TIMEZONE": "Asia/Ho_Chi_Minh"
     }
   },
