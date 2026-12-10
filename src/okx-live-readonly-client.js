@@ -2,16 +2,23 @@ const API_BASE = "https://openapi.okx.com";
 const MAX_RESPONSE_BYTES = 256 * 1024;
 function fail(code) { throw new Error(code); }
 async function readJson(response) {
-  if (!response || response.status !== 200 || response.ok !== true) fail("OKX_LIVE_HTTP_ERROR");
+  if (!response || response.status !== 200 || response.ok !== true) {
+    const status = Number(response?.status);
+    fail(Number.isInteger(status) && status >= 100 && status <= 599 ? `OKX_HTTP_${status}` : "OKX_HTTP_ERROR");
+  }
   const type = response.headers?.get?.("content-type") ?? "";
-  if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
+  if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_CONTENT_TYPE_INVALID");
   const length = response.headers?.get?.("content-length");
-  if (length !== null && length !== undefined && (!Number.isSafeInteger(Number(length)) || Number(length) < 0 || Number(length) > MAX_RESPONSE_BYTES)) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
+  if (length !== null && length !== undefined && (!Number.isSafeInteger(Number(length)) || Number(length) < 0 || Number(length) > MAX_RESPONSE_BYTES)) fail("OKX_RESPONSE_TOO_LARGE");
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
+  if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_RESPONSE_TOO_LARGE");
   let body;
-  try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { fail("OKX_LIVE_JSON_INVALID"); }
-  if (!body || body.code !== "0" || !Array.isArray(body.data)) fail("OKX_LIVE_API_ERROR");
+  try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { fail("OKX_JSON_INVALID"); }
+  if (!body || typeof body.code !== "string" || !Array.isArray(body.data)) fail("OKX_RESPONSE_SHAPE_INVALID");
+  if (body.code !== "0") {
+    const upstreamCode = /^[0-9]{5}$/.test(body.code) ? body.code : "UNKNOWN";
+    fail(`OKX_API_CODE_${upstreamCode}`);
+  }
   return body.data;
 }
 
@@ -25,7 +32,7 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
     const controller = new AbortController();
     let timer;
     try {
-      const timeout = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("OKX_LIVE_REQUEST_TIMEOUT")); }, timeoutMs); });
+      const timeout = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("OKX_REQUEST_TIMEOUT")); }, timeoutMs); });
       const request = (async () => {
         const response = await fetchImpl(API_BASE + path, { method: "GET", headers, redirect: "error", signal: controller.signal });
         return await readJson(response);
@@ -38,6 +45,7 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
     getBalance: () => get("/api/v5/account/balance"),
     getAccountConfig: () => get("/api/v5/account/config"),
     getAccountPositionRisk: () => get("/api/v5/account/account-position-risk?instType=SWAP"),
-    getPositions: () => get("/api/v5/account/positions?instType=SWAP&instId=BTC-USDT-SWAP,ETH-USDT-SWAP")
+    // OKX accepts one instId per request. Omitting instId returns all SWAP positions.
+    getPositions: () => get("/api/v5/account/positions?instType=SWAP")
   });
 }
