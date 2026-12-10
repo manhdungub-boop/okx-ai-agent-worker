@@ -12,7 +12,7 @@ const proposal = {
 const state = {
   mode: "live", readOnly: true, source: "OKX_LIVE_RECONCILIATION", reconciled: true,
   equityUsdt: 100, dailyRealizedLossUsdt: 0, weeklyRealizedLossUsdt: 0,
-  strategyDrawdownUsdt: 0, openPositions: []
+  strategyDrawdownUsdt: 0, openPositions: [], openOrders: []
 };
 
 
@@ -72,4 +72,27 @@ test("Live risk evaluator blocks duplicate instruments and excessive aggregate e
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, {
     ...state, openPositions: [{ instrumentId: "ETH-USDT-SWAP", notionalUsdt: 50, marginUsdt: 10 }]
   }, EXAMPLE_LIVE_FUTURES_POLICY, now), { approved: false, reasons: ["AGGREGATE_EXPOSURE_LIMIT"] });
+});
+
+
+test("Live risk evaluator includes non-reduce-only pending orders in aggregate exposure", () => {
+  const withPending={...state,openOrders:[{instrumentId:"ETH-USDT-SWAP",reduceOnly:false,notionalUsdt:49,marginUsdt:24.5}]};
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,withPending,EXAMPLE_LIVE_FUTURES_POLICY,now),
+    {approved:false,reasons:["AGGREGATE_EXPOSURE_LIMIT"]});
+});
+
+test("Live risk evaluator blocks a pending order on the proposed instrument and ignores reduce-only orders", () => {
+  const sameInstrument={...state,openOrders:[{instrumentId:"BTC-USDT-SWAP",reduceOnly:false,notionalUsdt:1,marginUsdt:0.5}]};
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,sameInstrument,EXAMPLE_LIVE_FUTURES_POLICY,now),
+    {approved:false,reasons:["DUPLICATE_OPEN_INSTRUMENT"]});
+  const reduceOnly={...state,openOrders:[{instrumentId:"BTC-USDT-SWAP",reduceOnly:true,notionalUsdt:0,marginUsdt:0}]};
+  assert.equal(evaluateLiveFuturesProposal(proposal,reduceOnly,EXAMPLE_LIVE_FUTURES_POLICY,now).approved,true);
+});
+
+test("Live risk evaluator rejects missing or malformed pending-order snapshots", () => {
+  const {openOrders,...missing}=state;
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,missing,EXAMPLE_LIVE_FUTURES_POLICY,now),
+    {approved:false,reasons:["INVALID_LIVE_OPEN_ORDER_STATE"]});
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,{...state,openOrders:[{instrumentId:"ETH-USDT-SWAP",reduceOnly:false}]},EXAMPLE_LIVE_FUTURES_POLICY,now),
+    {approved:false,reasons:["INVALID_LIVE_OPEN_ORDER_STATE"]});
 });

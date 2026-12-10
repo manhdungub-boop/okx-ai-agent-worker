@@ -42,3 +42,11 @@ test("does not assume UTC or local calendar boundaries",async()=>{
  const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:w=>{assert.deepEqual(w,window);return metrics;}},getRiskWindow:()=>window});
  await provider();
 });
+
+
+test("accepts the separately namespaced Live durable strategy ledger source", async () => {
+  const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER"};
+  const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:async()=>live},getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:30000})});
+  const result=await provider();
+  assert.equal(result.source,"OKX_LIVE_DURABLE_STRATEGY_LEDGER");
+});

@@ -42,3 +42,10 @@ test("fails closed on untrusted, wrong instrument, incomplete or ambiguous tier 
  assert.throws(()=>estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:{...tiers,data:[]}}),/TRUSTED_POSITION_TIERS_REQUIRED/);
  assert.throws(()=>estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:{...tiers,data:[...tiers.data,...tiers.data]}}),/POSITION_TIER_TABLE_AMBIGUOUS/);
 });
+
+
+test("accepts separately tagged Live public position tiers", () => {
+  const liveTiers={...tiers,mode:"live"};
+  const result=estimateOkxIsolatedUsdtSwapLiquidation({...base,side:"long",tiers:liveTiers});
+  assert.ok(result.estimatedLiquidationPrice>0);
+});

@@ -132,6 +132,7 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
     getAccountPositionRisk: () => get("/api/v5/account/account-position-risk?instType=SWAP"),
     // OKX accepts one instId per request. Omitting instId returns all SWAP positions.
     getPositions: () => get("/api/v5/account/positions?instType=SWAP"),
+    getPendingOrders: () => get("/api/v5/trade/orders-pending?instType=SWAP"),
     getOrderByClientId: (instId, clOrdId) => {
       if (!new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]).has(instId) || typeof clOrdId !== "string" || !/^[A-Za-z0-9]{1,32}$/.test(clOrdId)) fail("INVALID_LIVE_ORDER_LOOKUP");
       const query = new URLSearchParams({ instId, clOrdId });
@@ -141,6 +142,25 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
       if (typeof algoClOrdId !== "string" || !/^[A-Za-z0-9]{1,32}$/.test(algoClOrdId)) fail("INVALID_LIVE_ALGO_LOOKUP");
       const query = new URLSearchParams({ algoClOrdId });
       return get("/api/v5/trade/order-algo?" + query.toString());
+    },
+    getLeverageInfo: instId => {
+      if (!new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]).has(instId)) fail("INVALID_LIVE_LEVERAGE_LOOKUP");
+      const query = new URLSearchParams({ instId, mgnMode: "isolated" });
+      return get("/api/v5/account/leverage-info?" + query.toString());
+    },
+    getFillsHistory: ({ instId, after, limit = 100 } = {}) => {
+      if (!new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]).has(instId) ||
+          !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+          (after !== undefined && (typeof after !== "string" || !/^\d{1,24}$/.test(after)))) fail("INVALID_LIVE_FILLS_HISTORY_QUERY");
+      const query = new URLSearchParams({ instType: "SWAP", instId, ...(after === undefined ? {} : { after }), limit: String(limit) });
+      return get("/api/v5/trade/fills-history?" + query.toString());
+    },
+    getFundingBillsHistory: ({ instId, after, limit = 100 } = {}) => {
+      if (!new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]).has(instId) ||
+          !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+          (after !== undefined && (typeof after !== "string" || !/^\d{1,24}$/.test(after)))) fail("INVALID_LIVE_FUNDING_HISTORY_QUERY");
+      const query = new URLSearchParams({ instType: "SWAP", instId, ccy: "USDT", mgnMode: "isolated", type: "8", ...(after === undefined ? {} : { after }), limit: String(limit) });
+      return get("/api/v5/account/bills-archive?" + query.toString());
     }
   });
 }

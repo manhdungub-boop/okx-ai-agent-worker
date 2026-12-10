@@ -170,3 +170,35 @@ test("Live read-only client signs exact GET order and algo lookups only", async 
   assert.throws(()=>client.getOrderByClientId("DOGE-USDT-SWAP","LiveOrder0001"),/INVALID_LIVE_ORDER_LOOKUP/);
   assert.throws(()=>client.getAlgoOrderByClientId("bad id"),/INVALID_LIVE_ALGO_LOOKUP/);
 });
+
+
+test("Live read-only client exposes only supported isolated leverage GET lookups", async () => {
+  const seen=[];
+  const client=createOkxLiveReadOnlyClient({mode:"live",readOnly:true,signer,fetchImpl:async(url,init)=>{seen.push({url:String(url),method:init.method});return jsonResponse([]);}});
+  const result=await client.getLeverageInfo("BTC-USDT-SWAP");
+  assert.equal(result.source,"OKX_LIVE_PRIVATE_READ");
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].method,"GET");
+  assert.ok(seen[0].url.endsWith("/api/v5/account/leverage-info?instId=BTC-USDT-SWAP&mgnMode=isolated"));
+  assert.throws(()=>client.getLeverageInfo("DOGE-USDT-SWAP"),/INVALID_LIVE_LEVERAGE_LOOKUP/);
+});
+
+
+test("Live read-only client exposes only bounded fills and funding history GETs", async () => {
+  const seen=[];
+  const client=createOkxLiveReadOnlyClient({mode:"live",readOnly:true,signer,fetchImpl:async(url,init)=>{seen.push({url:String(url),method:init.method});return jsonResponse([]);}});
+  const fills=await client.getFillsHistory({instId:"BTC-USDT-SWAP",after:"123456",limit:50});
+  const funding=await client.getFundingBillsHistory({instId:"ETH-USDT-SWAP",limit:100});
+  assert.equal(fills.source,"OKX_LIVE_PRIVATE_READ"); assert.equal(funding.source,"OKX_LIVE_PRIVATE_READ");
+  assert.equal(seen.length,2); assert.ok(seen.every(x=>x.method==="GET"));
+  assert.ok(seen[0].url.endsWith("/api/v5/trade/fills-history?instType=SWAP&instId=BTC-USDT-SWAP&after=123456&limit=50"));
+  assert.ok(seen[1].url.endsWith("/api/v5/account/bills-archive?instType=SWAP&instId=ETH-USDT-SWAP&ccy=USDT&mgnMode=isolated&type=8&limit=100"));
+  assert.throws(()=>client.getFillsHistory({instId:"DOGE-USDT-SWAP"}),/INVALID_LIVE_FILLS_HISTORY_QUERY/);
+  assert.throws(()=>client.getFundingBillsHistory({instId:"BTC-USDT-SWAP",after:"not-a-cursor"}),/INVALID_LIVE_FUNDING_HISTORY_QUERY/);
+});
+
+
+test("Live read-only client fetches pending SWAP orders only with GET",async()=>{
+ const seen=[];const client=createOkxLiveReadOnlyClient({mode:"live",readOnly:true,signer,fetchImpl:async(url,init)=>{seen.push({url:String(url),method:init.method});return jsonResponse([]);}});
+ const result=await client.getPendingOrders();assert.equal(result.source,"OKX_LIVE_PRIVATE_READ");assert.deepEqual(seen,[{url:"https://openapi.okx.com/api/v5/trade/orders-pending?instType=SWAP",method:"GET"}]);
+});
