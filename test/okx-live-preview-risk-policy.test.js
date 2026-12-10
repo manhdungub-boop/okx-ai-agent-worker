@@ -20,9 +20,30 @@ test("Preview policy loader rejects any attempt to enable execution or remove pr
  for (const patch of [{enabled:true},{notForExecution:false},{approved:false},{scope:"production"}]) { const doc={...approved,...patch}; assert.equal(loadOkxLivePreviewRiskPolicy(doc).valid,false); }
 });
 
-test("Preview policy loader rejects changed operator-approved risk limits",()=>{
- for (const patch of [{maxLossPerTradeUsdt:0.5},{dailyLossLimitUsdt:2},{weeklyLossLimitUsdt:5},{maxConcurrentPositions:2},{maxLeverage:3},{allowedInstruments:["BTC-USDT-SWAP","DOGE-USDT-SWAP"]},{allowedMarginModes:["cross"]}]) {
-  const doc=structuredClone(approved); doc.policy={...doc.policy,...patch}; assert.equal(loadOkxLivePreviewRiskPolicy(doc).valid,false);
+test("Preview policy loader rejects every changed fixed risk-policy constraint",()=>{
+ const patches = [
+  {capitalUsdt:99},
+  {maxLossPerTradeUsdt:0.5},
+  {dailyLossLimitUsdt:2},
+  {weeklyLossLimitUsdt:5},
+  {maxDrawdownUsdt:3},
+  {maxConcurrentPositions:2},
+  {maxPositionNotionalUsdt:26},
+  {maxAggregateExposureUsdt:26},
+  {maxLeverage:3},
+  {allowedInstruments:["BTC-USDT-SWAP","DOGE-USDT-SWAP"]},
+  {allowedMarginModes:["cross"]},
+  {minRewardRisk:1.4},
+  {maxMarketDataAgeMs:30001},
+  {minLiquidationBufferPct:0.01},
+  {roundTripFeeReserveRate:0},
+  {fundingReserveRate:0},
+  {allowedSides:["long"]},
+  {allowedOrderTypes:["market"]}
+ ];
+ for (const patch of patches) {
+  const doc=structuredClone(approved); doc.policy={...doc.policy,...patch};
+  assert.equal(loadOkxLivePreviewRiskPolicy(doc).valid,false,JSON.stringify(patch));
  }
 });
 

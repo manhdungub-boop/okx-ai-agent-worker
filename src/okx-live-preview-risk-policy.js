@@ -1,17 +1,29 @@
 const EXPECTED = Object.freeze({
   scope: "okx-live-execution-preview-v1",
+  accountingCurrency: "USDT",
+  timezone: "Asia/Ho_Chi_Minh",
+  capitalUsdt: 100,
   maxLossPerTradeUsdt: 0.25,
   dailyLossLimitUsdt: 1,
   weeklyLossLimitUsdt: 2.5,
+  maxDrawdownUsdt: 2.5,
   maxConcurrentPositions: 1,
+  maxPositionNotionalUsdt: 25,
+  maxAggregateExposureUsdt: 25,
   allowedInstruments: ["BTC-USDT-SWAP", "ETH-USDT-SWAP"],
   allowedMarginModes: ["isolated"],
-  maxLeverage: 2
+  maxLeverage: 2,
+  minRewardRisk: 1.5,
+  maxMarketDataAgeMs: 30000,
+  minLiquidationBufferPct: 0.02,
+  roundTripFeeReserveRate: 0.001,
+  fundingReserveRate: 0.001,
+  allowedSides: ["long", "short"],
+  allowedOrderTypes: ["limit"]
 });
-const positive = n => typeof n === "number" && Number.isFinite(n) && n > 0;
 const sameArray = (a,b) => Array.isArray(a) && a.length === b.length && a.every((v,i) => v === b[i]);
 
-/** Parse and validate the operator-approved policy for isolated Preview validation only. */
+/** Parse and validate the exact operator-approved policy for isolated Preview validation only. */
 export function loadOkxLivePreviewRiskPolicy(raw) {
   let doc;
   try { doc = typeof raw === "string" ? JSON.parse(raw) : raw; }
@@ -19,8 +31,8 @@ export function loadOkxLivePreviewRiskPolicy(raw) {
   if (!doc || typeof doc !== "object" || Array.isArray(doc) ||
       doc.status !== "APPROVED_FOR_PREVIEW_VALIDATION" || doc.enabled !== false ||
       doc.approved !== true || doc.approvalRequired !== false || doc.notForExecution !== true ||
-      doc.scope !== EXPECTED.scope || doc.accountingCurrency !== "USDT" ||
-      doc.calendar?.timezone !== "Asia/Ho_Chi_Minh" ||
+      doc.scope !== EXPECTED.scope || doc.accountingCurrency !== EXPECTED.accountingCurrency ||
+      doc.calendar?.timezone !== EXPECTED.timezone ||
       doc.approval?.approvedBy !== "operator_chat_confirmation" ||
       typeof doc.approval?.approvedAt !== "string" ||
       !Number.isFinite(Date.parse(doc.approval.approvedAt))) {
@@ -28,19 +40,24 @@ export function loadOkxLivePreviewRiskPolicy(raw) {
   }
   const p = doc.policy;
   if (!p || typeof p !== "object" ||
+      p.capitalUsdt !== EXPECTED.capitalUsdt ||
       p.maxLossPerTradeUsdt !== EXPECTED.maxLossPerTradeUsdt ||
       p.dailyLossLimitUsdt !== EXPECTED.dailyLossLimitUsdt ||
       p.weeklyLossLimitUsdt !== EXPECTED.weeklyLossLimitUsdt ||
+      p.maxDrawdownUsdt !== EXPECTED.maxDrawdownUsdt ||
       p.maxConcurrentPositions !== EXPECTED.maxConcurrentPositions ||
+      p.maxPositionNotionalUsdt !== EXPECTED.maxPositionNotionalUsdt ||
+      p.maxAggregateExposureUsdt !== EXPECTED.maxAggregateExposureUsdt ||
       !sameArray(p.allowedInstruments, EXPECTED.allowedInstruments) ||
       !sameArray(p.allowedMarginModes, EXPECTED.allowedMarginModes) ||
       p.maxLeverage !== EXPECTED.maxLeverage ||
-      !positive(p.capitalUsdt) || !positive(p.maxDrawdownUsdt) ||
-      !positive(p.maxPositionNotionalUsdt) || !positive(p.maxAggregateExposureUsdt) ||
-      !positive(p.minRewardRisk) || !Number.isFinite(p.maxMarketDataAgeMs) || p.maxMarketDataAgeMs < 1 ||
-      !Number.isFinite(p.roundTripFeeReserveRate) || p.roundTripFeeReserveRate < 0 ||
-      !Number.isFinite(p.fundingReserveRate) || p.fundingReserveRate < 0 ||
-      !sameArray(p.allowedSides, ["long","short"]) || !sameArray(p.allowedOrderTypes, ["limit"])) {
+      p.minRewardRisk !== EXPECTED.minRewardRisk ||
+      p.maxMarketDataAgeMs !== EXPECTED.maxMarketDataAgeMs ||
+      p.minLiquidationBufferPct !== EXPECTED.minLiquidationBufferPct ||
+      p.roundTripFeeReserveRate !== EXPECTED.roundTripFeeReserveRate ||
+      p.fundingReserveRate !== EXPECTED.fundingReserveRate ||
+      !sameArray(p.allowedSides, EXPECTED.allowedSides) ||
+      !sameArray(p.allowedOrderTypes, EXPECTED.allowedOrderTypes)) {
     return Object.freeze({ valid:false, code:"RISK_POLICY_LIMITS_INVALID" });
   }
   const policy = Object.freeze({ ...p, allowedInstruments:Object.freeze([...p.allowedInstruments]),
