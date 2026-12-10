@@ -1,3 +1,5 @@
+import { OkxLiveExecutionLedger } from "./okx-live-execution-ledger.js";
+
 function fail(code) { throw new Error(code); }
 const validScope = value => typeof value === "string" && /^okx-live-reviewer-[a-z0-9-]{1,96}$/.test(value) && !value.includes("demo");
 const validHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -25,6 +27,20 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_transactions (state_hash TEXT PRIMARY KEY,cookie_hash TEXT NOT NULL,nonce TEXT NOT NULL,code_verifier TEXT NOT NULL,redirect_uri TEXT NOT NULL,expires_at INTEGER NOT NULL)");
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_admission (bucket TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,request_count INTEGER NOT NULL)");
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
+      });
+      this.executionApprovalAuthority = Object.freeze({ capability: "okx-live-execution-reviewer-boundary" });
+      this.executionLedgerReady = this.ready.then(() => {
+        const executionScopeId = env?.OKX_LIVE_EXECUTION_SCOPE_ID;
+        if (typeof executionScopeId !== "string" || !/^okx-live-execution-[a-z0-9-]{1,96}$/.test(executionScopeId)) {
+          fail("INVALID_LIVE_EXECUTION_SCOPE");
+        }
+        this.executionLedger = new OkxLiveExecutionLedger(ctx, {
+          scopeId: executionScopeId,
+          cryptoProvider: globalThis.crypto,
+          clock: operationClock,
+          approvalAuthority: this.executionApprovalAuthority
+        });
+        return this.executionLedger;
       });
     }
 
@@ -140,5 +156,58 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         return { revoked: true };
       }, now);
     }
+
+    async #verifiedExecutionReviewer(sessionSecret) {
+      if (typeof sessionSecret !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(sessionSecret)) {
+        fail("GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED");
+      }
+      try {
+        const digest = await globalThis.crypto.subtle.digest(
+          "SHA-256", new TextEncoder().encode("okx-google-reviewer-session:v1:" + sessionSecret)
+        );
+        const sessionHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+        const session = await this.resolveReviewerSession({ sessionHash, now: this.operationClock() });
+        if (!session || !this.allowedSubjects.has(session.subject)) fail("GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED");
+        return session.subject;
+      } catch {
+        fail("GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED");
+      }
+    }
+
+    async createExecutionIntent(input = {}) {
+      const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
+      const { sessionSecret, ...safeInput } = input;
+      const ledger = await this.executionLedgerReady;
+      return ledger.createIntent({ ...safeInput, createdBy: reviewer });
+    }
+
+    async approveExecutionIntent(input = {}) {
+      const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
+      const { sessionSecret, ...safeInput } = input;
+      const ledger = await this.executionLedgerReady;
+      return ledger.approveIntent({ ...safeInput, reviewer, authority: this.executionApprovalAuthority });
+    }
+
+    async rejectExecutionIntent(input = {}) {
+      const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
+      const { sessionSecret, ...safeInput } = input;
+      const ledger = await this.executionLedgerReady;
+      return ledger.rejectIntent({ ...safeInput, reviewer, authority: this.executionApprovalAuthority });
+    }
+
+    async claimExecutionSubmission(input) { return (await this.executionLedgerReady).claimSubmission(input); }
+    async recordExecutionSubmissionOutcome(input) { return (await this.executionLedgerReady).recordSubmissionOutcome(input); }
+    async recordExecutionReconciliation(input) { return (await this.executionLedgerReady).recordReconciliation(input); }
+    async freezeExecutionScope(input) { return (await this.executionLedgerReady).freezeScope(input); }
+    async deferExecutionReconciliation(input) { return (await this.executionLedgerReady).deferReconciliation(input); }
+    async recoverAbandonedExecutionSubmissions(input) { return (await this.executionLedgerReady).recoverAbandonedSubmissions(input); }
+    async listExecutionReconciliationCandidates(input) { return (await this.executionLedgerReady).listReconciliationCandidates(input); }
+    async getExecutionIntent(intentId) { return (await this.executionLedgerReady).getIntent(intentId); }
+    async getExecutionEvents(intentId) { return (await this.executionLedgerReady).getEvents(intentId); }
+    async getExecutionReconciliations(intentId) { return (await this.executionLedgerReady).getReconciliations(intentId); }
+    async getExecutionFreeze() { return (await this.executionLedgerReady).getFreeze(); }
+    async getExecutionRiskMetrics(input) { return (await this.executionLedgerReady).getRiskMetrics(input); }
+    async getExecutionInitialEquityBaseline() { return (await this.executionLedgerReady).getInitialEquityBaseline(); }
+    async getExecutionNextReconciliationAt() { return (await this.executionLedgerReady).getNextReconciliationAt(); }
   };
 }
