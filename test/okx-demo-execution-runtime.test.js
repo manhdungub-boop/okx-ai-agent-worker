@@ -137,6 +137,7 @@ test("authenticated read-only account health verifies Demo private REST without 
 });
 
 
+// The Preview integration fixture follows the observed OKX REST host.
 test("authenticated Reviewer reaches the read-only backtest through the Preview runtime",async()=>{
  const now=1800000000000,sessionSecret="s".repeat(43),calls=[];
  const session={subject:"reviewer-subject",absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000};
