@@ -87,21 +87,58 @@ test("follows one same-path redirect only to an approved HTTPS OKX REST host", a
   assert.ok(calls.every(call => call.options.redirect === "manual"));
 });
 
-test("rejects external, changed-path, and chained public API redirects", async () => {
-  const external = createOkxPublicSwapClient({ fetchImpl: async () => new Response(null, {
-    status: 302, headers: { location: "https://attacker.example/collect" }
-  }) });
+test("rejects external, changed-path, query-changed, and chained public API redirects without following rejected targets", async () => {
+  const externalCalls = [];
+  const external = createOkxPublicSwapClient({ fetchImpl: async (...args) => {
+    externalCalls.push(args);
+    return new Response(null, { status: 302, headers: { location: "https://attacker.example/collect" } });
+  } });
   await assert.rejects(() => external.getInstrument(instId), /OKX_PUBLIC_REDIRECT_REJECTED/);
+  assert.equal(externalCalls.length, 1);
 
-  const changedPath = createOkxPublicSwapClient({ fetchImpl: async url => new Response(null, {
-    status: 302, headers: { location: "https://www.okx.com/api/v5/trade/order" }
-  }) });
+  const changedPathCalls = [];
+  const changedPath = createOkxPublicSwapClient({ fetchImpl: async (...args) => {
+    changedPathCalls.push(args);
+    return new Response(null, { status: 302, headers: { location: "https://www.okx.com/api/v5/trade/order" } });
+  } });
   await assert.rejects(() => changedPath.getInstrument(instId), /OKX_PUBLIC_REDIRECT_REJECTED/);
+  assert.equal(changedPathCalls.length, 1);
 
-  const chained = createOkxPublicSwapClient({ fetchImpl: async () => new Response(null, {
-    status: 302, headers: { location: "https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=BTC-USDT-SWAP" }
-  }) });
+  const queryChangedCalls = [];
+  const queryChanged = createOkxPublicSwapClient({ fetchImpl: async (...args) => {
+    queryChangedCalls.push(args);
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=ETH-USDT-SWAP" }
+    });
+  } });
+  await assert.rejects(() => queryChanged.getInstrument(instId), /OKX_PUBLIC_REDIRECT_REJECTED/);
+  assert.equal(queryChangedCalls.length, 1);
+
+  const chainedCalls = [];
+  const chained = createOkxPublicSwapClient({ fetchImpl: async (...args) => {
+    chainedCalls.push(args);
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=BTC-USDT-SWAP" }
+    });
+  } });
   await assert.rejects(() => chained.getInstrument(instId), /OKX_PUBLIC_REDIRECT_LIMIT/);
+  assert.equal(chainedCalls.length, 2);
+});
+
+test("preserves endpoint-specific network diagnostics when the validated redirect fetch fails", async () => {
+  const calls = [];
+  const client = createOkxPublicSwapClient({ fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (calls.length === 1) return new Response(null, {
+      status: 307,
+      headers: { location: "https://www.okx.com" + new URL(url).pathname + new URL(url).search }
+    });
+    throw new TypeError("redirect target network unavailable");
+  } });
+  await assert.rejects(() => client.getInstrument(instId), /OKX_PUBLIC_NETWORK_INSTRUMENTS_ERROR/);
+  assert.equal(calls.length, 2);
 });
 
 test("rejects instruments outside the explicit BTC/ETH USDT-SWAP allowlist", async () => {
@@ -249,22 +286,38 @@ test("rejects recent candle cursor pages containing non-older records",async()=>
 });
 
 
-test("cancels the public response stream immediately after crossing the byte ceiling", async () => {
- let pulls = 0;
+test("accepts a response exactly at 256 KiB and cancels one byte over the ceiling", async () => {
+ const limit = 256 * 1024;
+ const prefix = new TextEncoder().encode(JSON.stringify({code:"0",data:[]}));
+ const makeBody = (size, onCancel = () => {}) => {
+  const bytes = new Uint8Array(size);
+  bytes.set(prefix);
+  bytes.fill(32, prefix.length);
+  let offset = 0;
+  return new ReadableStream({
+   pull(controller) {
+    if (offset >= bytes.length) { controller.close(); return; }
+    const end = Math.min(offset + 128 * 1024, bytes.length);
+    controller.enqueue(bytes.slice(offset, end));
+    offset = end;
+   },
+   cancel() { onCancel(); }
+  });
+ };
+
+ const exactLimit = createOkxPublicSwapClient({ fetchImpl: async () => new Response(
+  makeBody(limit),
+  {status:200,headers:{"content-type":"application/json"}}
+ )});
+ await assert.rejects(() => exactLimit.getInstrument(instId), /OKX_INSTRUMENT_NOT_TRADABLE/);
+
  let cancelled = false;
- const body = new ReadableStream({
-  pull(controller) {
-   pulls += 1;
-   controller.enqueue(new Uint8Array(128 * 1024));
-  },
-  cancel() { cancelled = true; }
- });
- const client = createOkxPublicSwapClient({ fetchImpl: async () => new Response(body, {
-  status: 200, headers: { "content-type": "application/json" }
- }) });
- await assert.rejects(() => client.getInstrument(instId), /OKX_PUBLIC_RESPONSE_TOO_LARGE/);
+ const overLimit = createOkxPublicSwapClient({ fetchImpl: async () => new Response(
+  makeBody(limit + 1, () => { cancelled = true; }),
+  {status:200,headers:{"content-type":"application/json"}}
+ )});
+ await assert.rejects(() => overLimit.getInstrument(instId), /OKX_PUBLIC_RESPONSE_TOO_LARGE/);
  assert.equal(cancelled, true);
- assert.ok(pulls <= 4, "the reader must stop pulling after the byte ceiling is crossed");
 });
 
 test("applies the request timeout while consuming the response body",async()=>{
