@@ -72,14 +72,10 @@ test("read-only strategy scan HTTP handler hides upstream errors",async()=>{
 
 
 test("scanner TypeErrors are not mislabeled as network failures", async () => {
- const responseWithNullInstrument = new Response(
-  JSON.stringify({code:"0",msg:"",data:[null]}),
-  {status:200,headers:{"content-type":"application/json"}}
- );
  const result = await handleOkxDemoStrategyScanRequest(
   new Request("https://preview.example.test/api/demo/strategy/scan"),
-  async () => responseWithNullInstrument,
-  () => now
+  mockFetch([]),
+  () => { throw new TypeError("scanner clock failure"); }
  );
  assert.equal(result.status,503);
  assert.deepEqual(await result.json(),{
