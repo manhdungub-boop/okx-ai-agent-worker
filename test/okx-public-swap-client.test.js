@@ -288,34 +288,31 @@ test("rejects recent candle cursor pages containing non-older records",async()=>
 
 test("accepts a response exactly at 256 KiB and cancels one byte over the ceiling", async () => {
  const limit = 256 * 1024;
- const prefix = new TextEncoder().encode(JSON.stringify({code:"0",data:[]}));
- const makeBody = (size, onCancel = () => {}) => {
-  const bytes = new Uint8Array(size);
-  bytes.set(prefix);
-  bytes.fill(32, prefix.length);
-  let offset = 0;
-  return new ReadableStream({
-   pull(controller) {
-    if (offset >= bytes.length) { controller.close(); return; }
-    const end = Math.min(offset + 128 * 1024, bytes.length);
-    controller.enqueue(bytes.slice(offset, end));
-    offset = end;
-   },
-   cancel() { onCancel(); }
-  });
- };
-
+ const prefix = JSON.stringify({code:"0",data:[]});
+ const exactBody = prefix + " ".repeat(limit - new TextEncoder().encode(prefix).byteLength);
  const exactLimit = createOkxPublicSwapClient({ fetchImpl: async () => new Response(
-  makeBody(limit),
+  exactBody,
   {status:200,headers:{"content-type":"application/json"}}
  )});
+ assert.equal(new TextEncoder().encode(exactBody).byteLength, limit);
  await assert.rejects(() => exactLimit.getInstrument(instId), /OKX_INSTRUMENT_NOT_TRADABLE/);
 
- let cancelled = false;
- const overLimit = createOkxPublicSwapClient({ fetchImpl: async () => new Response(
-  makeBody(limit + 1, () => { cancelled = true; }),
-  {status:200,headers:{"content-type":"application/json"}}
- )});
+ const bytes = new Uint8Array(limit + 1);
+ const prefixBytes = new TextEncoder().encode(prefix);
+ bytes.set(prefixBytes);
+ bytes.fill(32, prefixBytes.length);
+ let offset = 0, cancelled = false;
+ const body = new ReadableStream({
+  pull(controller) {
+   const end = Math.min(offset + 128 * 1024, bytes.length);
+   controller.enqueue(bytes.slice(offset, end));
+   offset = end;
+  },
+  cancel() { cancelled = true; }
+ }, {highWaterMark:0});
+ const overLimit = createOkxPublicSwapClient({ fetchImpl: async () => new Response(body, {
+  status:200,headers:{"content-type":"application/json"}
+ })});
  await assert.rejects(() => overLimit.getInstrument(instId), /OKX_PUBLIC_RESPONSE_TOO_LARGE/);
  assert.equal(cancelled, true);
 });
