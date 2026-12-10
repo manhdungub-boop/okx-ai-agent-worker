@@ -21,7 +21,7 @@ test("Live client calls only fixed GET account endpoints", async () => {
   const client = createOkxLiveReadOnlyClient({
     mode: "live", readOnly: true, signer,
     fetchImpl: async (url, init) => {
-      seen.push({ url: String(url), method: init.method, path: init.headers["x-signed-path"] });
+      seen.push({ url: String(url), method: init.method, path: init.headers["x-signed-path"], redirect: init.redirect });
       return jsonResponse([]);
     }
   });
@@ -34,6 +34,46 @@ test("Live client calls only fixed GET account endpoints", async () => {
   assert.equal(seen.length, 4);
   assert.ok(seen.every(item => item.method === "GET" && item.url.startsWith("https://openapi.okx.com/api/v5/account/")));
   assert.ok(seen.every(item => item.url.endsWith(item.path)));
+  assert.ok(seen.every(item => item.redirect === "manual"));
+});
+
+test("Live client follows a same-path redirect only between allowlisted OKX REST hosts", async () => {
+  const seen = [];
+  const path = "/api/v5/account/balance";
+  const client = createOkxLiveReadOnlyClient({
+    mode: "live", readOnly: true, signer,
+    fetchImpl: async (url, init) => {
+      seen.push({ url: String(url), method: init.method, headers: init.headers, redirect: init.redirect });
+      if (String(url).startsWith("https://openapi.okx.com/")) {
+        return new Response(null, { status: 307, headers: { location: "https://www.okx.com" + path } });
+      }
+      return jsonResponse([]);
+    }
+  });
+  const result = await client.getBalance();
+  assert.equal(result.readOnly, true);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].redirect, "manual");
+  assert.equal(seen[1].url, "https://www.okx.com" + path);
+  assert.deepEqual(seen[0].headers, seen[1].headers);
+});
+
+test("Live client rejects redirects to untrusted hosts and changed signed paths", async () => {
+  const untrusted = createOkxLiveReadOnlyClient({
+    mode: "live", readOnly: true, signer,
+    fetchImpl: async () => new Response(null, {
+      status: 302, headers: { location: "https://attacker.example/api/v5/account/balance" }
+    })
+  });
+  await assert.rejects(() => untrusted.getBalance(), /OKX_LIVE_REDIRECT_REJECTED/);
+
+  const changedPath = createOkxLiveReadOnlyClient({
+    mode: "live", readOnly: true, signer,
+    fetchImpl: async () => new Response(null, {
+      status: 302, headers: { location: "https://www.okx.com/api/v5/trade/order" }
+    })
+  });
+  await assert.rejects(() => changedPath.getBalance(), /OKX_LIVE_REDIRECT_REJECTED/);
 });
 
 test("Live client rejects malformed or non-OKX API responses", async () => {
