@@ -141,6 +141,24 @@ test("preserves endpoint-specific network diagnostics when the validated redirec
   assert.equal(calls.length, 2);
 });
 
+test("preserves endpoint network diagnostics when the response body stream fails", async () => {
+  const client = createOkxPublicSwapClient({ fetchImpl: async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError("upstream body stream disconnected"));
+      }
+    });
+    return new Response(body, {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  } });
+  await assert.rejects(
+    () => client.getInstrument(instId),
+    /OKX_PUBLIC_NETWORK_INSTRUMENTS_ERROR/
+  );
+});
+
 test("rejects instruments outside the explicit BTC/ETH USDT-SWAP allowlist", async () => {
   const client = createOkxPublicSwapClient({ fetchImpl: fakeFetch });
   await assert.rejects(() => client.getInstrument("BTC-USDT"), /INSTRUMENT_NOT_ALLOWED/);
