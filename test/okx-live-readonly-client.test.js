@@ -154,3 +154,19 @@ test("Live client cancels oversized success and error bodies while streaming", a
   assert.ok(errorStream.stats.pulls < errorStream.totalChunks,
     "error response should be cancelled before the remaining chunks are drained");
 });
+
+
+test("Live read-only client signs exact GET order and algo lookups only", async () => {
+  const seen=[];
+  const client=createOkxLiveReadOnlyClient({mode:"live",readOnly:true,signer,fetchImpl:async(url,init)=>{seen.push({url:String(url),method:init.method,path:init.headers["x-signed-path"]});return jsonResponse([]);}});
+  const order=await client.getOrderByClientId("BTC-USDT-SWAP","LiveOrder0001");
+  const algo=await client.getAlgoOrderByClientId("LiveProtect0001");
+  assert.equal(order.source,"OKX_LIVE_PRIVATE_READ");
+  assert.equal(algo.source,"OKX_LIVE_PRIVATE_READ");
+  assert.equal(seen.length,2);
+  assert.ok(seen.every(item=>item.method==="GET"));
+  assert.ok(seen[0].url.endsWith("/api/v5/trade/order?instId=BTC-USDT-SWAP&clOrdId=LiveOrder0001"));
+  assert.ok(seen[1].url.endsWith("/api/v5/trade/order-algo?algoClOrdId=LiveProtect0001"));
+  assert.throws(()=>client.getOrderByClientId("DOGE-USDT-SWAP","LiveOrder0001"),/INVALID_LIVE_ORDER_LOOKUP/);
+  assert.throws(()=>client.getAlgoOrderByClientId("bad id"),/INVALID_LIVE_ALGO_LOOKUP/);
+});
