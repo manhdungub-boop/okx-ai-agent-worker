@@ -87,6 +87,31 @@ test("follows one same-path redirect only to an approved HTTPS OKX REST host", a
   assert.ok(calls.every(call => call.options.redirect === "manual"));
 });
 
+test("cancels a redirect response body before issuing the validated follow-up request", async () => {
+  let cancelled = false;
+  const calls = [];
+  const client = createOkxPublicSwapClient({ fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (calls.length === 1) {
+      const body = new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array([1, 2, 3])); },
+        cancel() { cancelled = true; }
+      });
+      const parsed = new URL(url);
+      return new Response(body, {
+        status: 307,
+        headers: { location: "https://www.okx.com" + parsed.pathname + parsed.search }
+      });
+    }
+    assert.equal(cancelled, true, "redirect body must be cancelled before the follow-up fetch");
+    return response([instrument]);
+  } });
+  const result = await client.getInstrument(instId);
+  assert.equal(result.instrumentId, instId);
+  assert.equal(cancelled, true);
+  assert.equal(calls.length, 2);
+});
+
 test("rejects external, changed-path, query-changed, and chained public API redirects without following rejected targets", async () => {
   const externalCalls = [];
   const external = createOkxPublicSwapClient({ fetchImpl: async (...args) => {

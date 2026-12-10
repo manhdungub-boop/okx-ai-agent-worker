@@ -44,6 +44,8 @@ async function fetchPublicResponse(fetchImpl, initialUrl, path, controller) {
         target.hash) {
       fail("OKX_PUBLIC_REDIRECT_REJECTED");
     }
+    // Release the redirect response stream before issuing the validated follow-up request.
+    await response.body?.cancel();
     try {
       response = await fetchImpl(target.href, {
         method: "GET",
