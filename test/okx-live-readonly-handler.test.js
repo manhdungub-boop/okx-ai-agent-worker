@@ -79,3 +79,26 @@ test("Live account health rejects non-GET methods", async () => {
   }));
   assert.equal(response.status, 405);
 });
+
+test("Live account health reports sanitized failures independently for all endpoints", async () => {
+  const handler = createOkxLiveReadOnlyAccountHandler({
+    env,
+    authenticateRequest: async () => reviewer,
+    signerFactory: () => ({ mode: "live", readOnly: true }),
+    clientFactory: () => ({
+      getAccountConfig: async () => tagged([{ posMode: "long_short_mode" }]),
+      getBalance: async () => { throw new Error("OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50101"); },
+      getPositions: async () => { throw new Error("OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50101"); },
+      getAccountPositionRisk: async () => tagged([{ posData: [] }])
+    })
+  });
+  const response = await handler(new Request("https://preview.invalid/api/live/account/health"));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "LIVE_ACCOUNT_READ_UNAVAILABLE");
+  assert.equal(body.endpointDiagnostics.ACCOUNT_CONFIG, undefined);
+  assert.equal(body.endpointDiagnostics.BALANCE, "LIVE_READ_BALANCE_OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50101");
+  assert.equal(body.endpointDiagnostics.POSITIONS, "LIVE_READ_POSITIONS_OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50101");
+  assert.equal(body.endpointDiagnostics.POSITION_RISK, undefined);
+  assert.equal(JSON.stringify(body).includes("secret"), false);
+});
