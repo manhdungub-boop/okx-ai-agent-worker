@@ -28,13 +28,22 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
   if (readOnly !== true || signer?.mode !== "live" || signer?.readOnly !== true || typeof signer.signGet !== "function") fail("READ_ONLY_MODE_REQUIRED");
   if (typeof fetchImpl !== "function" || !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 30000) fail("INVALID_OKX_LIVE_CLIENT_CONFIGURATION");
   async function get(path) {
-    const headers = await signer.signGet(path);
+    let headers;
+    try { headers = await signer.signGet(path); }
+    catch { fail("OKX_LIVE_SIGNING_FAILED"); }
     const controller = new AbortController();
     let timer;
     try {
       const timeout = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("OKX_REQUEST_TIMEOUT")); }, timeoutMs); });
       const request = (async () => {
-        const response = await fetchImpl(API_BASE + path, { method: "GET", headers, redirect: "error", signal: controller.signal });
+        let response;
+        try {
+          response = await fetchImpl(API_BASE + path, { method: "GET", headers, redirect: "error", signal: controller.signal });
+        } catch (error) {
+          if (error?.name === "TypeError") fail("OKX_LIVE_FETCH_NETWORK_ERROR");
+          if (error?.name === "AbortError") fail("OKX_LIVE_FETCH_ABORTED");
+          fail("OKX_LIVE_FETCH_FAILED");
+        }
         return await readJson(response);
       })();
       return Object.freeze({ source: "OKX_LIVE_PRIVATE_READ", mode: "live", readOnly: true, data: await Promise.race([request, timeout]) });
