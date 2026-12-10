@@ -127,7 +127,7 @@ function oversizedStreamResponse(status, content) {
 
 test("Live client cancels oversized success and error bodies while streaming", async () => {
   const successStream = oversizedStreamResponse(
-    200, JSON.stringify({ code: "0", data: [] }) + " ".repeat(256 * 1024)
+    200, JSON.stringify({ code: "0", data: [] }) + " ".repeat(512 * 1024)
   );
   const tooLargeSuccess = createOkxLiveReadOnlyClient({
     mode: "live", readOnly: true, signer,
@@ -139,7 +139,7 @@ test("Live client cancels oversized success and error bodies while streaming", a
     "success response should be cancelled before the remaining chunks are drained");
 
   const errorStream = oversizedStreamResponse(
-    401, JSON.stringify({ code: "50119", msg: "x".repeat(256 * 1024) })
+    401, JSON.stringify({ code: "50119", msg: "x".repeat(512 * 1024) })
   );
   const tooLargeError = createOkxLiveReadOnlyClient({
     mode: "live", readOnly: true, signer,
