@@ -20,7 +20,7 @@ async function requestJson(fetchImpl, path, timeoutMs) {
         response = await fetchImpl(base + path, {
           method: "GET",
           headers: { accept: "application/json" },
-          redirect: "error",
+          redirect: "follow",
           signal: controller.signal
         });
         break;

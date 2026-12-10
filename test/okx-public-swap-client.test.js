@@ -45,7 +45,7 @@ test("reads only allowlisted USDT linear SWAP public endpoints without credentia
   for (const call of calls) {
     assert.equal(new URL(call.url).origin, "https://openapi.okx.com");
     assert.equal(call.options.method, "GET");
-    assert.equal(call.options.redirect, "error");
+    assert.equal(call.options.redirect, "follow");
     assert.equal("authorization" in call.options.headers, false);
     assert.equal("OK-ACCESS-KEY" in call.options.headers, false);
   }
@@ -65,7 +65,7 @@ test("falls back to the documented OKX global REST hostname after a network fail
   assert.equal(new URL(calls[1].url).origin, "https://www.okx.com");
   for (const call of calls) {
     assert.equal(call.options.method, "GET");
-    assert.equal(call.options.redirect, "error");
+    assert.equal(call.options.redirect, "follow");
     assert.equal("authorization" in call.options.headers, false);
   }
 });
