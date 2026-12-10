@@ -7,7 +7,7 @@ async function readJson(response) {
     fail(Number.isInteger(status) && status >= 100 && status <= 599 ? `OKX_LIVE_HTTP_ERROR_${status}` : "OKX_LIVE_HTTP_ERROR");
   }
   const type = response.headers?.get?.("content-type") ?? "";
-  if (!/^application\\/(?:[a-z0-9.+-]*\\+)?json(?:\\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
+  if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
   const length = response.headers?.get?.("content-length");
   if (length !== null && length !== undefined && (!Number.isSafeInteger(Number(length)) || Number(length) < 0 || Number(length) > MAX_RESPONSE_BYTES)) fail("OKX_LIVE_RESPONSE_TOO_LARGE");
   const bytes = new Uint8Array(await response.arrayBuffer());
