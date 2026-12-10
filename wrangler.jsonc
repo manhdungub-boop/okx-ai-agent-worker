@@ -10,18 +10,9 @@
   "previews": {
     "durable_objects": {
       "bindings": [
-        {
-          "name": "OKX_DEMO_LEDGER",
-          "class_name": "OkxDemoSnapshotLedger"
-        },
-        {
-          "name": "OKX_DEMO_EXECUTION_LEDGER",
-          "class_name": "OkxDemoExecutionLedger"
-        },
-        {
-          "name": "OKX_LIVE_REVIEWER_LEDGER",
-          "class_name": "OkxLiveReviewerLedger"
-        }
+        { "name": "OKX_DEMO_LEDGER", "class_name": "OkxDemoSnapshotLedger" },
+        { "name": "OKX_DEMO_EXECUTION_LEDGER", "class_name": "OkxDemoExecutionLedger" },
+        { "name": "OKX_LIVE_REVIEWER_LEDGER", "class_name": "OkxLiveReviewerLedger" }
       ]
     },
     "vars": {
@@ -37,7 +28,8 @@
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
       "OKX_LIVE_PREVIEW_ORIGIN": "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev",
       "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
-      "OKX_LIVE_ACCOUNTING_CRON_ENABLED": "false"
+      "OKX_LIVE_ACCOUNTING_CRON_ENABLED": "false",
+      "OKX_LIVE_RISK_WINDOW_TIMEZONE": "Asia/Ho_Chi_Minh"
     }
   },
   "keep_vars": true,
@@ -56,32 +48,14 @@
   },
   "durable_objects": {
     "bindings": [
-      {
-        "name": "OKX_DEMO_LEDGER",
-        "class_name": "OkxDemoSnapshotLedger"
-      },
-      {
-        "name": "OKX_DEMO_EXECUTION_LEDGER",
-        "class_name": "OkxDemoExecutionLedger"
-      },
-      {
-        "name": "OKX_LIVE_REVIEWER_LEDGER",
-        "class_name": "OkxLiveReviewerLedger"
-      }
+      { "name": "OKX_DEMO_LEDGER", "class_name": "OkxDemoSnapshotLedger" },
+      { "name": "OKX_DEMO_EXECUTION_LEDGER", "class_name": "OkxDemoExecutionLedger" },
+      { "name": "OKX_LIVE_REVIEWER_LEDGER", "class_name": "OkxLiveReviewerLedger" }
     ]
   },
   "exports": {
-    "OkxDemoSnapshotLedger": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    },
-    "OkxDemoExecutionLedger": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    },
-    "OkxLiveReviewerLedger": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    }
+    "OkxDemoSnapshotLedger": { "type": "durable-object", "storage": "sqlite" },
+    "OkxDemoExecutionLedger": { "type": "durable-object", "storage": "sqlite" },
+    "OkxLiveReviewerLedger": { "type": "durable-object", "storage": "sqlite" }
   }
 }
