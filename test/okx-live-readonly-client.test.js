@@ -100,29 +100,57 @@ test("Live client exposes only a sanitized upstream code for non-200 JSON errors
 });
 
 function oversizedStreamResponse(status, content) {
+  const bytes = new TextEncoder().encode(content);
+  const chunkSize = 64 * 1024;
+  const chunks = [];
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    chunks.push(bytes.slice(offset, offset + chunkSize));
+  }
+  const stats = { pulls: 0, cancelled: false };
   const body = new ReadableStream({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode(content));
-      controller.close();
+    pull(controller) {
+      stats.pulls += 1;
+      const chunk = chunks.shift();
+      if (chunk) controller.enqueue(chunk);
+      else controller.close();
+    },
+    cancel() {
+      stats.cancelled = true;
     }
   });
-  return new Response(body, { status, headers: { "content-type": "application/json" } });
+  return {
+    response: new Response(body, { status, headers: { "content-type": "application/json" } }),
+    stats,
+    totalChunks: Math.ceil(bytes.length / chunkSize)
+  };
 }
 
-test("Live client enforces the response byte cap while streaming without Content-Length", async () => {
+test("Live client cancels oversized success and error bodies while streaming", async () => {
+  const successStream = oversizedStreamResponse(
+    200, JSON.stringify({ code: "0", data: [] }) + " ".repeat(256 * 1024)
+  );
   const tooLargeSuccess = createOkxLiveReadOnlyClient({
     mode: "live", readOnly: true, signer,
-    fetchImpl: async () => oversizedStreamResponse(200, JSON.stringify({ code: "0", data: [] }) + " ".repeat(256 * 1024))
+    fetchImpl: async () => successStream.response
   });
   await assert.rejects(() => tooLargeSuccess.getBalance(), /OKX_LIVE_RESPONSE_TOO_LARGE/);
+  assert.equal(successStream.stats.cancelled, true);
+  assert.ok(successStream.stats.pulls < successStream.totalChunks,
+    "success response should be cancelled before the remaining chunks are drained");
 
+  const errorStream = oversizedStreamResponse(
+    401, JSON.stringify({ code: "50119", msg: "x".repeat(256 * 1024) })
+  );
   const tooLargeError = createOkxLiveReadOnlyClient({
     mode: "live", readOnly: true, signer,
-    fetchImpl: async () => oversizedStreamResponse(401, JSON.stringify({ code: "50119", msg: "x".repeat(256 * 1024) }))
+    fetchImpl: async () => errorStream.response
   });
   await assert.rejects(() => tooLargeError.getBalance(), error => {
     assert.equal(error.message, "OKX_LIVE_HTTP_ERROR_401");
     assert.equal(error.message.includes("50119"), false);
     return true;
   });
+  assert.equal(errorStream.stats.cancelled, true);
+  assert.ok(errorStream.stats.pulls < errorStream.totalChunks,
+    "error response should be cancelled before the remaining chunks are drained");
 });
