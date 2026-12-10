@@ -8,7 +8,7 @@ This document records the isolated Live implementation state. It does not author
 
 - Work branch: `preview/live-execution-runtime-v1-20261210`.
 - Review: PR #34 remains Draft and stacked on the separate read-only Preview diagnostics PR.
-- The new branch has **not** been deployed to Cloudflare Preview. The successful Live account read-only smoke test belongs to the earlier diagnostic Preview revision, not this new runtime branch.
+- The new branch has **not** been deployed to Cloudflare Preview. The successful Live account read-only smoke test belongs to the earlier diagnostic Preview revision, not this new runtime branch. The accounting status/sync routes are committed but not yet live on any Preview host.
 - No Live order, cancellation, transfer or withdrawal request has been submitted.
 - No Production Worker, route, DNS, D1, secret or configuration has been changed.
 - `writeEnabled` defaults to `false` in the Live runtime factory and coordinator. The one-shot Live order client is not wired to any HTTP route.
@@ -37,17 +37,17 @@ This document records the isolated Live implementation state. It does not author
    - Live-only SWAP limit payload builder with attached mark-price TP/SL.
    - Independent Live risk evaluator and isolated liquidation estimate.
    - Reviewer-bound proposal/approval flow, read-only reconciler and one-shot order client.
-   - Runtime assembly exposes sync, risk, proposal, approval and reconciliation functions. It has no HTTP route in the Worker.
+   - Runtime assembly exposes sync, risk, proposal, approval and reconciliation functions. The Worker now wires only reviewer-authenticated `GET /api/live/execution/accounting/status` and CSRF-protected `POST /api/live/execution/accounting/sync`; both are accounting-only. There is no Live submit/order route.
    - Live writes require an explicit `writeEnabled=true`, an explicit policy, a Live signer and signer authority; the default is disabled.
 
 5. **Validation evidence**
-   - Local Node test matrix: **155 passed, 0 failed** across 19 Live-focused test files.
+   - Local Node test matrix: **160 passed, 0 failed** across 21 Live-focused test files.
    - Includes SQLite ledger state transitions, reviewer RPC, PnL/equity gates, GET allowlists, pending-order exposure and margin checks, ambiguous POST outcome handling, reconciliation, risk state and coordinator default-off behavior.
    - This is local mocked validation, not a new Cloudflare Preview deployment or an exchange write test.
 
 ## Remaining release blockers
 
-- Deploy this exact branch to an isolated Cloudflare Preview and verify its bindings and read-only routes; do not change Production.
+- Deploy this exact branch to an isolated Cloudflare Preview and verify the reviewer-only accounting status/sync routes and bindings; do not change Production.
 - Run the new Live fills/funding importer against the intended Live account and prove all four streams complete, plus a valid USDT equity baseline and fresh risk metrics.
 - Confirm the OKX account's registration region before using private REST hostnames. The current client is limited to Global hosts (`openapi.okx.com`, `www.okx.com`); do not try alternate regions with private credentials.
 - Obtain an operator-approved risk policy and explicit calendar boundaries for daily/weekly loss windows. `EXAMPLE_LIVE_FUTURES_POLICY` is a test fixture only and must never be used as an operating policy.
@@ -70,5 +70,5 @@ On the earlier diagnostic Preview revision, the authenticated Live account healt
 - [ ] Four Live PnL streams and USDT equity baseline verified against OKX.
 - [ ] Operator-approved risk policy and daily/weekly time boundaries.
 - [ ] Persistent kill switch, scheduler and monitoring verified.
-- [ ] Reviewer-authenticated Preview route wiring and explicit order-write authorization.
+- [ ] Verify reviewer-authenticated accounting-only Preview routes; any future order-write route requires a separate explicit authorization.
 - [ ] Independent security review, CI and rollback plan.

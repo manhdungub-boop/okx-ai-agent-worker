@@ -9,6 +9,7 @@ import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-sess
 import { createOkxLivePreviewHomeHandler } from "./okx-live-preview-home.js";
 import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "./okx-live-readonly-handler.js";
+import { createOkxLiveExecutionAccountingHandler } from "./okx-live-execution-accounting-handler.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
@@ -115,6 +116,27 @@ async function handleLiveReadOnly(request, env) {
   }
 }
 
+async function handleLiveAccounting(request, env) {
+  try {
+    // Accounting sync is reviewer-only and CSRF-protected. It performs only
+    // read-only OKX GETs and writes its results to the isolated Live ledger.
+    const ledger = getOkxLiveReviewerLedgerStub(env);
+    const authenticateRequest = createGoogleReviewerSessionAuthenticator({
+      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(), cookieName: "__Host-okx_live_reviewer_session"
+    });
+    const handler = createOkxLiveExecutionAccountingHandler({
+      env, authenticateRequest, ledgerStubFactory: () => ledger,
+      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+      maxPagesPerStream: 2
+    });
+    return await handler(request);
+  } catch {
+    return new Response(JSON.stringify({ error: "LIVE_ACCOUNTING_ROUTE_UNAVAILABLE" }), {
+      status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+    });
+  }
+}
+
 const wrappedWorker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -131,6 +153,7 @@ const wrappedWorker = {
     }
     if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
+    if (url.pathname === "/api/live/execution/accounting/status" || url.pathname === "/api/live/execution/accounting/sync") return handleLiveAccounting(request, env);
     if (url.pathname.startsWith("/api/live/")) {
       return new Response(JSON.stringify({ error: "LIVE_ROUTE_NOT_ENABLED" }), {
         status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
