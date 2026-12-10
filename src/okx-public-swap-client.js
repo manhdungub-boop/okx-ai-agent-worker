@@ -9,29 +9,63 @@ function numeric(value, code = "OKX_RESPONSE_INVALID") {
   return n;
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const ALLOWED_REST_HOSTS = new Set(["openapi.okx.com", "www.okx.com"]);
+
+async function fetchPublicResponse(fetchImpl, initialUrl, path, controller) {
+  let response;
+  let currentUrl = initialUrl;
+  let lastNetworkError;
+  for (const base of API_BASES) {
+    currentUrl = base + path;
+    try {
+      response = await fetchImpl(currentUrl, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        redirect: "manual",
+        signal: controller.signal
+      });
+      break;
+    } catch (error) {
+      if (error?.name !== "TypeError") throw error;
+      lastNetworkError = error;
+    }
+  }
+  if (!response) return { response: null, lastNetworkError };
+  if (REDIRECT_STATUSES.has(response.status)) {
+    const location = response.headers?.get?.("location");
+    let target;
+    try { target = new URL(location, currentUrl); }
+    catch { fail("OKX_PUBLIC_REDIRECT_REJECTED"); }
+    const original = new URL(currentUrl);
+    if (target.protocol !== "https:" || !ALLOWED_REST_HOSTS.has(target.hostname) ||
+        target.username || target.password || target.port ||
+        target.pathname !== original.pathname || target.search !== original.search ||
+        target.hash) {
+      fail("OKX_PUBLIC_REDIRECT_REJECTED");
+    }
+    response = await fetchImpl(target.href, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      redirect: "manual",
+      signal: controller.signal
+    });
+    if (REDIRECT_STATUSES.has(response.status)) fail("OKX_PUBLIC_REDIRECT_LIMIT");
+  }
+  return { response, lastNetworkError };
+}
+
 async function requestJson(fetchImpl, path, timeoutMs) {
   const controller = new AbortController();
   let timer;
   const operation = (async () => {
-    let response;
-    let lastNetworkError;
-    for (const base of API_BASES) {
-      try {
-        response = await fetchImpl(base + path, {
-          method: "GET",
-          headers: { accept: "application/json" },
-          redirect: "follow",
-          signal: controller.signal
-        });
-        break;
-      } catch (error) {
-        if (error?.name !== "TypeError") throw error;
-        // Some edge locations cannot establish a connection to the dedicated
-        // REST hostname. Retry the same fixed, public GET against OKX's
-        // documented legacy global hostname; never accept caller-supplied hosts.
-        lastNetworkError = error;
-      }
-    }
+    // Some edge locations cannot establish a connection to the dedicated
+    // REST hostname. Retry only the same fixed public GET against OKX's
+    // documented legacy global hostname. Redirects are handled separately
+    // and validated before any second request is issued.
+    const { response, lastNetworkError } = await fetchPublicResponse(
+      fetchImpl, API_BASES[0] + path, path, controller
+    );
     if (!response && lastNetworkError) {
       const endpoint = path.startsWith("/api/v5/market/candles?")
         ? "CANDLES"
