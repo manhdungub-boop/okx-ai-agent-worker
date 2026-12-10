@@ -31,6 +31,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       this.executionApprovalAuthority = Object.freeze({ capability: "okx-live-execution-reviewer-boundary" });
       this.executionLedgerReady = this.ready.then(() => {
         const executionScopeId = env?.OKX_LIVE_EXECUTION_SCOPE_ID;
+        if (executionScopeId === undefined || executionScopeId === null || executionScopeId === "") return null;
         if (typeof executionScopeId !== "string" || !/^okx-live-execution-[a-z0-9-]{1,96}$/.test(executionScopeId)) {
           fail("INVALID_LIVE_EXECUTION_SCOPE");
         }
@@ -174,6 +175,12 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }
     }
 
+    async #getExecutionLedger() {
+      const ledger = await this.executionLedgerReady;
+      if (!ledger) fail("LIVE_EXECUTION_LEDGER_NOT_CONFIGURED");
+      return ledger;
+    }
+
     async createExecutionIntent(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
       const { sessionSecret, ...safeInput } = input;
@@ -195,19 +202,19 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       return ledger.rejectIntent({ ...safeInput, reviewer, authority: this.executionApprovalAuthority });
     }
 
-    async claimExecutionSubmission(input) { return (await this.executionLedgerReady).claimSubmission(input); }
-    async recordExecutionSubmissionOutcome(input) { return (await this.executionLedgerReady).recordSubmissionOutcome(input); }
-    async recordExecutionReconciliation(input) { return (await this.executionLedgerReady).recordReconciliation(input); }
-    async freezeExecutionScope(input) { return (await this.executionLedgerReady).freezeScope(input); }
-    async deferExecutionReconciliation(input) { return (await this.executionLedgerReady).deferReconciliation(input); }
-    async recoverAbandonedExecutionSubmissions(input) { return (await this.executionLedgerReady).recoverAbandonedSubmissions(input); }
-    async listExecutionReconciliationCandidates(input) { return (await this.executionLedgerReady).listReconciliationCandidates(input); }
-    async getExecutionIntent(intentId) { return (await this.executionLedgerReady).getIntent(intentId); }
-    async getExecutionEvents(intentId) { return (await this.executionLedgerReady).getEvents(intentId); }
-    async getExecutionReconciliations(intentId) { return (await this.executionLedgerReady).getReconciliations(intentId); }
-    async getExecutionFreeze() { return (await this.executionLedgerReady).getFreeze(); }
-    async getExecutionRiskMetrics(input) { return (await this.executionLedgerReady).getRiskMetrics(input); }
-    async getExecutionInitialEquityBaseline() { return (await this.executionLedgerReady).getInitialEquityBaseline(); }
-    async getExecutionNextReconciliationAt() { return (await this.executionLedgerReady).getNextReconciliationAt(); }
+    async claimExecutionSubmission(input) { return (await this.#getExecutionLedger()).claimSubmission(input); }
+    async recordExecutionSubmissionOutcome(input) { return (await this.#getExecutionLedger()).recordSubmissionOutcome(input); }
+    async recordExecutionReconciliation(input) { return (await this.#getExecutionLedger()).recordReconciliation(input); }
+    async freezeExecutionScope(input) { return (await this.#getExecutionLedger()).freezeScope(input); }
+    async deferExecutionReconciliation(input) { return (await this.#getExecutionLedger()).deferReconciliation(input); }
+    async recoverAbandonedExecutionSubmissions(input) { return (await this.#getExecutionLedger()).recoverAbandonedSubmissions(input); }
+    async listExecutionReconciliationCandidates(input) { return (await this.#getExecutionLedger()).listReconciliationCandidates(input); }
+    async getExecutionIntent(intentId) { return (await this.#getExecutionLedger()).getIntent(intentId); }
+    async getExecutionEvents(intentId) { return (await this.#getExecutionLedger()).getEvents(intentId); }
+    async getExecutionReconciliations(intentId) { return (await this.#getExecutionLedger()).getReconciliations(intentId); }
+    async getExecutionFreeze() { return (await this.#getExecutionLedger()).getFreeze(); }
+    async getExecutionRiskMetrics(input) { return (await this.#getExecutionLedger()).getRiskMetrics(input); }
+    async getExecutionInitialEquityBaseline() { return (await this.#getExecutionLedger()).getInitialEquityBaseline(); }
+    async getExecutionNextReconciliationAt() { return (await this.#getExecutionLedger()).getNextReconciliationAt(); }
   };
 }

@@ -70,3 +70,15 @@ test("Live execution ledger atomically freezes the scope when submission outcome
     assert.equal((await instance.getExecutionIntent("live-intent-unknown")).state,"UNKNOWN");
   } finally { db.close(); }
 });
+
+
+test("Live execution RPC remains disabled when the Preview execution scope is not configured", async () => {
+  const {db,ctx}=contextFixture();
+  try {
+    const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
+    const instance=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject"});
+    await instance.ready;
+    await assert.rejects(instance.getExecutionFreeze(),/LIVE_EXECUTION_LEDGER_NOT_CONFIGURED/);
+    assert.equal(typeof instance.resolveReviewerSession,"function");
+  } finally { db.close(); }
+});
