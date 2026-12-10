@@ -6,7 +6,22 @@ function fail(code) { throw new Error(code); }
 async function readJson(response) {
   if (!response || response.status !== 200 || response.ok !== true) {
     const status = Number(response?.status);
-    fail(Number.isInteger(status) && status >= 100 && status <= 599 ? `OKX_LIVE_HTTP_ERROR_${status}` : "OKX_LIVE_HTTP_ERROR");
+    let upstreamCode = null;
+    const errorType = response?.headers?.get?.("content-type") ?? "";
+    const errorLength = response?.headers?.get?.("content-length");
+    const boundedLength = errorLength === null || errorLength === undefined ||
+      (Number.isSafeInteger(Number(errorLength)) && Number(errorLength) >= 0 && Number(errorLength) <= MAX_RESPONSE_BYTES);
+    if (boundedLength && /^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(errorType)) {
+      try {
+        const errorBytes = new Uint8Array(await response.arrayBuffer());
+        if (errorBytes.byteLength <= MAX_RESPONSE_BYTES) {
+          const errorBody = JSON.parse(new TextDecoder().decode(errorBytes));
+          if (typeof errorBody?.code === "string" && /^[0-9]{5}$/.test(errorBody.code)) upstreamCode = errorBody.code;
+        }
+      } catch { /* Keep the HTTP diagnostic if the upstream error body is malformed. */ }
+    }
+    const suffix = upstreamCode ? `_UPSTREAM_${upstreamCode}` : "";
+    fail(Number.isInteger(status) && status >= 100 && status <= 599 ? `OKX_LIVE_HTTP_ERROR_${status}${suffix}` : "OKX_LIVE_HTTP_ERROR");
   }
   const type = response.headers?.get?.("content-type") ?? "";
   if (!/^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_LIVE_CONTENT_TYPE_INVALID");
