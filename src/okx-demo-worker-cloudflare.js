@@ -8,7 +8,7 @@ import { createGoogleReviewerOAuthHandler } from "./google-reviewer-oauth-handle
 import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-session-authenticator.js";
 import { createOkxLivePreviewHomeHandler } from "./okx-live-preview-home.js";
 import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
-import { createOkxLiveReadOnlyAccountHandler } from "./okx-live-readonly-handler.js";
+import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "./okx-live-readonly-handler.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
@@ -81,6 +81,20 @@ async function handleLivePreviewHome(request, env) {
   }
 }
 
+async function handleLiveCredentialEnvironmentDiagnostic(request, env) {
+  try {
+    const handler = createOkxLiveCredentialEnvironmentDiagnosticHandler({
+      env, authenticateRequest: request => authenticateLiveReviewer(request, env),
+      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now()
+    });
+    return await handler(request);
+  } catch {
+    return new Response(JSON.stringify({ error: "LIVE_CREDENTIAL_DIAGNOSTIC_UNAVAILABLE" }), {
+      status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+    });
+  }
+}
+
 async function handleLiveReadOnly(request, env) {
   try {
     // Live reviewer sessions must use a separately provisioned Live namespace.
@@ -115,6 +129,7 @@ const wrappedWorker = {
         status: 404, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
       });
     }
+    if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
     if (url.pathname.startsWith("/api/live/")) {
       return new Response(JSON.stringify({ error: "LIVE_ROUTE_NOT_ENABLED" }), {

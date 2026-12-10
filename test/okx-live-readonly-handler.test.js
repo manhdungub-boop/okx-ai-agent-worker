@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createOkxLiveReadOnlyAccountHandler } from "../src/okx-live-readonly-handler.js";
+import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "../src/okx-live-readonly-handler.js";
 
 const env = {
   OKX_LIVE_API_KEY: "key",
@@ -101,4 +101,59 @@ test("Live account health reports sanitized failures independently for all endpo
   assert.equal(body.endpointDiagnostics.POSITIONS, "LIVE_READ_POSITIONS_OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50101");
   assert.equal(body.endpointDiagnostics.POSITION_RISK, undefined);
   assert.equal(JSON.stringify(body).includes("secret"), false);
+});
+
+
+test("Live credential environment diagnostic performs only reviewer-authenticated account-config GETs", async () => {
+  const seen = [];
+  const signerOptions = [];
+  const handler = createOkxLiveCredentialEnvironmentDiagnosticHandler({
+    env: {
+      OKX_LIVE_API_KEY: "live-key", OKX_LIVE_SECRET_KEY: "live-secret", OKX_LIVE_PASSPHRASE: "live-pass",
+      OKX_DEMO_API_KEY: "demo-key", OKX_DEMO_SECRET_KEY: "demo-secret", OKX_DEMO_PASSPHRASE: "demo-pass"
+    },
+    authenticateRequest: async () => reviewer,
+    clock: () => 1800000000000,
+    signerFactory: options => { signerOptions.push(options); return { mode: "live", readOnly: true, signGet: async () => ({}) }; },
+    clientFactory: options => ({
+      getAccountConfig: async () => {
+        await options.fetchImpl("https://openapi.okx.com/api/v5/account/config", {
+          method: "GET", headers: { "x-simulated-trading": "0" }
+        });
+        return { source: "OKX_LIVE_PRIVATE_READ", mode: "live", readOnly: true, data: [{ posMode: "long_short_mode" }] };
+      }
+    }),
+    fetchImpl: async (url, init) => {
+      const headers = new Headers(init.headers);
+      seen.push({ url: String(url), method: init.method, simulatedTrading: headers.get("x-simulated-trading") });
+      return new Response(JSON.stringify({ code: "0", data: [{ posMode: "long_short_mode" }] }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+  });
+  const response = await handler(new Request("https://preview.invalid/api/live/diagnostics/key-environment"));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "DIAGNOSTIC_COMPLETE");
+  assert.equal(body.readOnly, true);
+  assert.equal(body.exchangeOrderWrites, false);
+  assert.equal(body.liveCredentialsPresent, true);
+  assert.equal(body.demoCredentialsPresent, true);
+  assert.equal(body.liveCredentialsMatchDemo, false);
+  assert.deepEqual(Object.values(body.diagnostics), ["OK", "OK", "OK"]);
+  assert.deepEqual(seen.map(item => item.simulatedTrading), ["1", "0", "1"]);
+  assert.ok(seen.every(item => item.method === "GET" && item.url.endsWith("/api/v5/account/config")));
+  assert.ok(signerOptions.every(item => item.mode === "live" && item.readOnly === true));
+  assert.equal(JSON.stringify(body).includes("live-secret"), false);
+  assert.equal(JSON.stringify(body).includes("demo-secret"), false);
+});
+
+test("Live credential environment diagnostic requires reviewer authentication and GET", async () => {
+  const handler = createOkxLiveCredentialEnvironmentDiagnosticHandler({
+    env, authenticateRequest: async () => null
+  });
+  const unauthorized = await handler(new Request("https://preview.invalid/api/live/diagnostics/key-environment"));
+  assert.equal(unauthorized.status, 401);
+  const methodRejected = await handler(new Request("https://preview.invalid/api/live/diagnostics/key-environment", { method: "POST" }));
+  assert.equal(methodRejected.status, 405);
 });
