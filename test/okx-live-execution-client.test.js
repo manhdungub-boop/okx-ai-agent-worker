@@ -14,7 +14,7 @@ const headers={
  "OK-ACCESS-PASSPHRASE":"live-passphrase",
  "content-type":"application/json"
 };
-const policy={maxAggregateExposureUsdt:50,maxConcurrentPositions:2,maxSnapshotAgeMs:5000,maxMarketDataAgeMs:5000,maxPositionNotionalUsdt:25};
+const policy={maxAggregateExposureUsdt:50,maxConcurrentPositions:2,maxMarketDataAgeMs:5000,maxPositionNotionalUsdt:25};
 const signerAuthority=Object.freeze({trustedExecutionClient:true});
 const instrumentMetadata={instrumentId:"BTC-USDT-SWAP",instType:"SWAP",ctType:"linear",ctVal:"0.0001",
  ctValCcy:"BTC",settleCcy:"USDT",lotSz:"1",minSz:"1",tickSz:"0.1"};
@@ -43,7 +43,7 @@ function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult}
   mode:"live",writeEnabled:true,signer,signerAuthority,ledger,
   getReconciledState:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[]}),
   getLeverageInfo:async instId=>leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]}),
-  policy,
+  policy,maxSnapshotAgeMs:5000,
   fetchImpl:async(url,options)=>{calls.requests.push({url,options});return fetchImpl?fetchImpl(url,options):{
    status:200,ok:true,headers:{get:name=>name==="content-type"?"application/json":null},
    async arrayBuffer(){return new TextEncoder().encode(JSON.stringify({code:"0",data:[{sCode:"0",clOrdId:"liveOrder0001",ordId:"order-123"}]})).buffer;}
@@ -62,6 +62,7 @@ test("submits one exact signed Live POST and durably records exchange acknowledg
  assert.equal(calls.requests[0].options.headers["x-simulated-trading"],undefined);
  assert.equal(calls.requests[0].options.body,body);
  assert.equal(calls.claims.length,1);
+ assert.equal(calls.claims[0].policy.maxSnapshotAgeMs,5000);
  assert.equal(calls.outcomes[0].outcome,"ACKNOWLEDGED");
 });
 
