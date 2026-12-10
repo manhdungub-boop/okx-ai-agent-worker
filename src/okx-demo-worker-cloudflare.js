@@ -6,6 +6,7 @@ import { createOkxLiveReviewerLedgerRpcClass } from "./okx-live-reviewer-durable
 import { createGoogleReviewerAuthenticator } from "./google-reviewer-authenticator.js";
 import { createGoogleReviewerOAuthHandler } from "./google-reviewer-oauth-handler.js";
 import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-session-authenticator.js";
+import { createOkxLivePreviewHomeHandler } from "./okx-live-preview-home.js";
 import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 import { createOkxLiveReadOnlyAccountHandler } from "./okx-live-readonly-handler.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
@@ -59,6 +60,27 @@ async function handleLiveOAuth(request, env) {
   }
 }
 
+async function authenticateLiveReviewer(request, env) {
+  const ledger = getOkxLiveReviewerLedgerStub(env);
+  const authenticateRequest = createGoogleReviewerSessionAuthenticator({
+    executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+    cookieName: "__Host-okx_live_reviewer_session"
+  });
+  return authenticateRequest(request);
+}
+
+async function handleLivePreviewHome(request, env) {
+  try {
+    const handler = createOkxLivePreviewHomeHandler({
+      authenticateRequest: request => authenticateLiveReviewer(request, env)
+    });
+    return await handler(request);
+  } catch {
+    // Fall back to the unauthenticated landing page without exposing internals.
+    return null;
+  }
+}
+
 async function handleLiveReadOnly(request, env) {
   try {
     // Live reviewer sessions must use a separately provisioned Live namespace.
@@ -82,6 +104,10 @@ async function handleLiveReadOnly(request, env) {
 const wrappedWorker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/" && request.method === "GET") {
+      const authenticatedHome = await handleLivePreviewHome(request, env);
+      if (authenticatedHome) return authenticatedHome;
+    }
     if (url.pathname.startsWith("/auth/google/live/")) {
       const response = await handleLiveOAuth(request, env);
       if (response) return response;
