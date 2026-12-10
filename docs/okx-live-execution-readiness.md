@@ -21,11 +21,11 @@ The Live reviewer flow keeps its own allowlist, Durable Object ledger, OAuth tra
 
 The Live callback URI for this isolated branch Preview is:
 
-`https://preview-diagnose-strategy-scan-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/live/callback`
+`https://preview-diagnose-live-okx-egress-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/live/callback`
 
 This URI must be registered as an authorized redirect URI on the existing Preview Google OAuth client. No separate `GOOGLE_LIVE_OAUTH_CLIENT_ID` or `GOOGLE_LIVE_OAUTH_CLIENT_SECRET` is required when the shared client fallback is used.
 
-The current isolated Preview deployment exposes bindings for the shared Google OAuth pair, the Live reviewer subject allowlist, and all three Live OKX secret names (`OKX_LIVE_API_KEY`, `OKX_LIVE_SECRET_KEY`, `OKX_LIVE_PASSPHRASE`). Cloudflare returns only the secret binding types, not their values, so this confirms that the bindings exist but does not prove the credentials are correct. The authenticated Live read-only smoke test remains pending.
+The current isolated Preview deployment exposes the dedicated Google OAuth pair, the Live reviewer subject allowlist, and all three Live OKX secret names (`OKX_LIVE_API_KEY`, `OKX_LIVE_SECRET_KEY`, `OKX_LIVE_PASSPHRASE`). Cloudflare returns only secret binding types, never values. The dedicated OAuth client is External / Testing, with only the designated reviewer on its test-user list; the app is not publicly published. The read-only health check and credential-environment diagnostic now verify the credentials without exposing them.
 
 ## Required architecture
 
@@ -76,18 +76,31 @@ Implement Live as a separate module graph. Do not share a signer or credential s
    - A separately reviewed, explicitly approved minimal-size test order is a later stageânot part of setup or smoke testing.
    - Production deployment requires a separate release decision and rollback plan. This PR remains Draft and must not be merged as a Live release.
 
+## Verified Preview state — 2026-12-10
+
+Preview branch: `preview/diagnose-live-okx-egress-20261210` (commit `b632a73da07e6178f6eb83dc858fa973786f10d0`).
+
+Preview URL: `https://preview-diagnose-live-okx-egress-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev`
+
+- `GET /api/live/account/health`: HTTP 200, `status=OK`, `mode=live`, `readOnly=true`, `exchangeOrderWrites=false`.
+- Read-only account snapshot: 6 balance assets, 0 open positions, 0 risk positions at verification time.
+- Credential-environment diagnostic: Demo credentials with `x-simulated-trading: 1` succeed; Live credentials with `x-simulated-trading: 0` succeed; the same Live credentials with the Demo header are rejected with upstream `50101`, as expected. Credential values are never returned.
+- `GET /api/live/order`, `/api/live/orders`, and `/api/live/positions` each return HTTP 404 `LIVE_ROUTE_NOT_ENABLED`.
+- No order, cancellation, transfer, or withdrawal request was submitted.
+- The reviewer-only diagnostic route performs only `GET /api/v5/account/config`; it is not an execution route.
+
 ## Current blockers
 
-- A separate Live reviewer ledger, Live read-only account handler and constrained Live order signer exist, but the Live order signer is not wired to an HTTP execution route; no complete Live execution runtime or cancellation/reconciliation path is enabled.
-- The three Live secret bindings are present in the current isolated Preview deployment, but their values cannot be inspected through Cloudflare metadata. The read-only smoke test must confirm whether the credentials, passphrase, signing and account-region endpoint are valid.
-- No independent Live risk policy or reviewer approval flow has been validated.
+- A separate Live reviewer ledger, Live read-only account handler, constrained Live order signer, and independent risk-evaluation module exist. The Live order signer is not wired to an HTTP execution route; there is no complete Live execution runtime, dedicated Live execution ledger, approval gate, or cancellation/reconciliation path.
+- The existing risk engine is an independent evaluator and requires a separately operator-approved policy; no Live risk policy has been approved or validated.
+- A durable Live order-intent ledger with idempotent submission claims, append-only events, `UNKNOWN` freeze, and read-only reconciliation is not implemented.
 - Therefore the system is **not ready to place real-money orders**.
 
 ## Acceptance checklist
 
 - [ ] Separate Live runtime and signer; Demo invariants unchanged
 - [ ] Live secrets isolated to a dedicated Preview environment
-- [ ] Live read-only account smoke test passes
+- [x] Live read-only account smoke test passes on the isolated Preview
 - [ ] Live risk policy and instrument filters tested
 - [ ] Approval, idempotency, UNKNOWN freeze, and reconciliation tests pass
 - [ ] Kill switch and operational rollback verified
