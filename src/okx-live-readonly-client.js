@@ -1,4 +1,6 @@
 const API_BASES = Object.freeze(["https://openapi.okx.com", "https://www.okx.com"]);
+const API_HOSTS = new Set(["openapi.okx.com", "www.okx.com"]);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_RESPONSE_BYTES = 256 * 1024;
 function fail(code) { throw new Error(code); }
 async function readJson(response) {
@@ -22,6 +24,34 @@ async function readJson(response) {
   return body.data;
 }
 
+/**
+ * Follow at most one HTTPS redirect, and only between OKX's two documented
+ * Global REST hosts. The signed path must remain byte-for-byte identical.
+ * This avoids forwarding private OKX authentication headers to an arbitrary host.
+ */
+async function fetchAllowlistedOkxRedirects(fetchImpl, initialUrl, requestPath, headers, signal) {
+  let target = new URL(initialUrl);
+  for (let redirects = 0; redirects <= 1; redirects += 1) {
+    const response = await fetchImpl(target.toString(), {
+      method: "GET", headers, redirect: "manual", signal
+    });
+    if (!REDIRECT_STATUSES.has(response?.status)) return response;
+    const location = response.headers?.get?.("location");
+    if (!location) fail("OKX_LIVE_REDIRECT_LOCATION_MISSING");
+    let next;
+    try { next = new URL(location, target); } catch { fail("OKX_LIVE_REDIRECT_REJECTED"); }
+    const nextPath = next.pathname + next.search;
+    if (next.protocol !== "https:" || !API_HOSTS.has(next.hostname) ||
+        (next.port && next.port !== "443") || next.username || next.password ||
+        next.hash || nextPath !== requestPath) {
+      fail("OKX_LIVE_REDIRECT_REJECTED");
+    }
+    if (redirects === 1) fail("OKX_LIVE_REDIRECT_LIMIT");
+    target = next;
+  }
+  fail("OKX_LIVE_REDIRECT_LIMIT");
+}
+
 /** Read-only Live account adapter. Exposes only fixed GET account snapshots. */
 export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl = globalThis.fetch, timeoutMs = 5000 } = {}) {
   if (mode !== "live") fail("LIVE_MODE_REQUIRED");
@@ -36,19 +66,19 @@ export function createOkxLiveReadOnlyClient({ mode, readOnly, signer, fetchImpl 
     try {
       const timeout = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("OKX_REQUEST_TIMEOUT")); }, timeoutMs); });
       const request = (async () => {
-        let response;
         for (let index = 0; index < API_BASES.length; index += 1) {
           try {
-            response = await fetchImpl(API_BASES[index] + path, { method: "GET", headers, redirect: "error", signal: controller.signal });
-            break;
+            const response = await fetchAllowlistedOkxRedirects(fetchImpl, API_BASES[index] + path, path, headers, controller.signal);
+            return await readJson(response);
           } catch (error) {
             if (error?.name === "TypeError" && index < API_BASES.length - 1) continue;
             if (error?.name === "TypeError") fail("OKX_LIVE_FETCH_NETWORK_ERROR");
             if (error?.name === "AbortError") fail("OKX_LIVE_FETCH_ABORTED");
+            if (error instanceof Error && /^[A-Z0-9_]{1,64}$/.test(error.message)) throw error;
             fail("OKX_LIVE_FETCH_FAILED");
           }
         }
-        return await readJson(response);
+        fail("OKX_LIVE_FETCH_NETWORK_ERROR");
       })();
       return Object.freeze({ source: "OKX_LIVE_PRIVATE_READ", mode: "live", readOnly: true, data: await Promise.race([request, timeout]) });
     } finally { clearTimeout(timer); }
