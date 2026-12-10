@@ -13,22 +13,31 @@ const text = value => typeof value === "string" && value.trim().length > 0;
 function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: responseHeaders });
 }
-function safeDiagnostic(error) {
+function safeCode(error) {
   const code = error && typeof error.message === "string" ? error.message : "";
-  return /^[A-Z0-9_]{1,64}$/.test(code) ? code : "UNEXPECTED_ERROR";
+  if (/^[A-Z0-9_]{1,64}$/.test(code)) return code;
+  if (error?.name === "TypeError") return "NETWORK_OR_FETCH_ERROR";
+  if (error?.name === "AbortError") return "REQUEST_ABORTED";
+  return "UNEXPECTED_ERROR";
+}
+async function readStep(name, promise) {
+  try { return await promise; }
+  catch (error) {
+    const wrapped = new Error("LIVE_READ_" + name + "_" + safeCode(error));
+    wrapped.name = "LiveReadDiagnostic";
+    throw wrapped;
+  }
 }
 
 /** Reviewer-authenticated Live account snapshot only; no order/cancel/transfer/withdraw capability. */
 export function createOkxLiveReadOnlyAccountHandler({
-  env,
-  authenticateRequest,
-  fetchImpl = globalThis.fetch,
-  cryptoProvider = globalThis.crypto,
-  clock = () => Date.now(),
+  env, authenticateRequest, fetchImpl = globalThis.fetch,
+  cryptoProvider = globalThis.crypto, clock = () => Date.now(),
   signerFactory = createOkxLiveReadOnlySigner,
   clientFactory = createOkxLiveReadOnlyClient
 } = {}) {
-  if (typeof authenticateRequest !== "function" || typeof signerFactory !== "function" || typeof clientFactory !== "function" || typeof clock !== "function") {
+  if (typeof authenticateRequest !== "function" || typeof signerFactory !== "function" ||
+      typeof clientFactory !== "function" || typeof clock !== "function") {
     throw new Error("LIVE_READ_ONLY_HANDLER_CONFIGURATION_INVALID");
   }
   return async function handleLiveAccountHealth(request) {
@@ -39,9 +48,13 @@ export function createOkxLiveReadOnlyAccountHandler({
       return json(401, { error: "REVIEWER_AUTHENTICATION_REQUIRED" });
     }
     const keys = ["OKX_LIVE_API_KEY", "OKX_LIVE_SECRET_KEY", "OKX_LIVE_PASSPHRASE"];
-    if (!env || keys.some(key => !text(env[key]))) return json(503, { error: "LIVE_ACCOUNT_READ_UNAVAILABLE", diagnosticCode: "LIVE_CREDENTIALS_MISSING" });
+    if (!env || keys.some(key => !text(env[key]))) {
+      return json(503, { error: "LIVE_ACCOUNT_READ_UNAVAILABLE", diagnosticCode: "LIVE_CREDENTIALS_MISSING" });
+    }
     const now = clock();
-    if (!Number.isSafeInteger(now) || now <= 0) return json(503, { error: "LIVE_ACCOUNT_READ_UNAVAILABLE", diagnosticCode: "CLOCK_INVALID" });
+    if (!Number.isSafeInteger(now) || now <= 0) {
+      return json(503, { error: "LIVE_ACCOUNT_READ_UNAVAILABLE", diagnosticCode: "CLOCK_INVALID" });
+    }
     try {
       const signer = signerFactory({
         mode: "live", readOnly: true,
@@ -52,12 +65,13 @@ export function createOkxLiveReadOnlyAccountHandler({
       });
       const client = clientFactory({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
       const [config, balance, positions, risk] = await Promise.all([
-        client.getAccountConfig(),
-        client.getBalance(),
-        client.getPositions(),
-        client.getAccountPositionRisk()
+        readStep("ACCOUNT_CONFIG", client.getAccountConfig()),
+        readStep("BALANCE", client.getBalance()),
+        readStep("POSITIONS", client.getPositions()),
+        readStep("POSITION_RISK", client.getAccountPositionRisk())
       ]);
-      const valid = value => value?.source === "OKX_LIVE_PRIVATE_READ" && value.mode === "live" && value.readOnly === true && Array.isArray(value.data);
+      const valid = value => value?.source === "OKX_LIVE_PRIVATE_READ" &&
+        value.mode === "live" && value.readOnly === true && Array.isArray(value.data);
       if (!valid(config) || !valid(balance) || !valid(positions) || !valid(risk) ||
           config.data.length !== 1 || !Array.isArray(balance.data[0]?.details) ||
           !Array.isArray(risk.data[0]?.posData)) {
@@ -71,7 +85,10 @@ export function createOkxLiveReadOnlyAccountHandler({
         riskPositionCount: risk.data[0].posData.length
       });
     } catch (error) {
-      return json(503, { error: "LIVE_ACCOUNT_READ_UNAVAILABLE", diagnosticCode: safeDiagnostic(error) });
+      return json(503, {
+        error: "LIVE_ACCOUNT_READ_UNAVAILABLE",
+        diagnosticCode: safeCode(error)
+      });
     }
   };
 }
