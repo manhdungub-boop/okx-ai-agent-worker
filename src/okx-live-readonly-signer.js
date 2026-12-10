@@ -3,7 +3,7 @@ const ALLOWED_PATHS = new Set([
   "/api/v5/account/balance",
   "/api/v5/account/config",
   "/api/v5/account/account-position-risk?instType=SWAP",
-  "/api/v5/account/positions?instType=SWAP&instId=BTC-USDT-SWAP,ETH-USDT-SWAP"
+  "/api/v5/account/positions?instType=SWAP"
 ]);
 function fail(code) { throw new Error(code); }
 function validSecret(value) { return typeof value === "string" && value.trim().length > 0; }
@@ -18,18 +18,24 @@ export function createOkxLiveReadOnlySigner({
   if (readOnly !== true) fail("READ_ONLY_MODE_REQUIRED");
   if (![apiKey, secretKey, passphrase].every(validSecret)) fail("OKX_LIVE_CREDENTIALS_REQUIRED");
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.importKey !== "function" ||
-      typeof cryptoProvider.subtle.sign !== "function" || typeof clock !== "function" || typeof btoa !== "function") {
+      typeof cryptoProvider.subtle.sign !== "function" || typeof clock !== "function" ||
+      typeof btoa !== "function") {
     fail("WEB_CRYPTO_UNAVAILABLE");
   }
   async function signGet(requestPath) {
-    if (typeof requestPath !== "string" || !ALLOWED_PATHS.has(requestPath)) fail("OKX_LIVE_GET_PATH_NOT_ALLOWED");
+    if (typeof requestPath !== "string" || !ALLOWED_PATHS.has(requestPath)) {
+      fail("OKX_LIVE_GET_PATH_NOT_ALLOWED");
+    }
     const now = clock();
     if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_CLOCK");
     const timestamp = new Date(now).toISOString();
-    const key = await cryptoProvider.subtle.importKey("raw", new TextEncoder().encode(secretKey),
-      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const signature = await cryptoProvider.subtle.sign("HMAC", key,
-      new TextEncoder().encode(timestamp + "GET" + requestPath));
+    const key = await cryptoProvider.subtle.importKey(
+      "raw", new TextEncoder().encode(secretKey),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+    );
+    const signature = await cryptoProvider.subtle.sign(
+      "HMAC", key, new TextEncoder().encode(timestamp + "GET" + requestPath)
+    );
     return Object.freeze({
       "OK-ACCESS-KEY": apiKey,
       "OK-ACCESS-SIGN": toBase64(new Uint8Array(signature)),
