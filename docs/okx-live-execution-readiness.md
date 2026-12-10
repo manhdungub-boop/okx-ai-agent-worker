@@ -21,11 +21,11 @@ The Live reviewer flow keeps its own allowlist, Durable Object ledger, OAuth tra
 
 The Live callback URI for this isolated branch Preview is:
 
-`https://preview-live-oauth-shared-client-20261209-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/live/callback`
+`https://preview-diagnose-strategy-scan-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/auth/google/live/callback`
 
 This URI must be registered as an authorized redirect URI on the existing Preview Google OAuth client. No separate `GOOGLE_LIVE_OAUTH_CLIENT_ID` or `GOOGLE_LIVE_OAUTH_CLIENT_SECRET` is required when the shared client fallback is used.
 
-The Preview deployment currently has the shared Google OAuth pair and Live reviewer subject allowlist, but it does not have the three Live OKX API secrets. Live account validation therefore remains blocked.
+The current isolated Preview deployment exposes bindings for the shared Google OAuth pair, the Live reviewer subject allowlist, and all three Live OKX secret names (`OKX_LIVE_API_KEY`, `OKX_LIVE_SECRET_KEY`, `OKX_LIVE_PASSPHRASE`). Cloudflare returns only the secret binding types, not their values, so this confirms that the bindings exist but does not prove the credentials are correct. The authenticated Live read-only smoke test remains pending.
 
 ## Required architecture
 
@@ -35,7 +35,7 @@ Implement Live as a separate module graph. Do not share a signer or credential s
    - New independent configuration namespace: `OKX_LIVE_MODE`, `OKX_LIVE_EXECUTION_ENABLED`, `OKX_LIVE_ORDER_WRITES_ENABLED`.
    - All defaults false; missing, malformed, or contradictory values fail closed.
    - Live runtime must reject Demo credentials and Demo scope IDs; Demo runtime must never read Live secrets.
-   - No Live variables or secrets are added to Production or Preview as part of this design-only change.
+   - No Live variables or secrets are added to Production. Live credentials remain confined to the isolated Preview environment and must never be copied into Production by this PR.
 
 2. **Credential isolation**
    - Dedicated secret bindings: `OKX_LIVE_API_KEY`, `OKX_LIVE_SECRET_KEY`, `OKX_LIVE_PASSPHRASE`.
@@ -46,7 +46,8 @@ Implement Live as a separate module graph. Do not share a signer or credential s
 3. **Independent Live signing and transport**
    - Dedicated Live signer with a strict allowlist of method, path, content type, and canonical request body.
    - Live requests must omit the Demo simulated-trading header; Demo requests must continue requiring it.
-   - Reject redirects, bound response bytes, enforce abortable timeouts, and treat any uncertain POST outcome as UNKNOWN.
+   - Reject redirects outside an explicit OKX host allowlist, bound response bytes, enforce abortable timeouts, and treat any uncertain POST outcome as UNKNOWN.
+   - The current read-only transport uses OKX Global hosts (`openapi.okx.com` and `www.okx.com`). OKX requires regional hosts for some account-registration regions (US/AU: `us.okx.com`; EEA: `eea.okx.com`). Do not try multiple regions with private credentials; select the host only after confirming the account's registration region.
    - No automatic retry of an order POST after timeout, disconnect, malformed response, or ambiguous exchange response.
 
 4. **Risk and instrument controls**
@@ -78,7 +79,7 @@ Implement Live as a separate module graph. Do not share a signer or credential s
 ## Current blockers
 
 - A separate Live reviewer ledger, Live read-only account handler and constrained Live order signer exist, but the Live order signer is not wired to an HTTP execution route; no complete Live execution runtime or cancellation/reconciliation path is enabled.
-- The isolated Preview still lacks `OKX_LIVE_API_KEY`, `OKX_LIVE_SECRET_KEY`, and `OKX_LIVE_PASSPHRASE`; the read-only Live account smoke test cannot run until these are added to that Preview deployment.
+- The three Live secret bindings are present in the current isolated Preview deployment, but their values cannot be inspected through Cloudflare metadata. The read-only smoke test must confirm whether the credentials, passphrase, signing and account-region endpoint are valid.
 - No independent Live risk policy or reviewer approval flow has been validated.
 - Therefore the system is **not ready to place real-money orders**.
 
