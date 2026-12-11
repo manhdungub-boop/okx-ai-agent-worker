@@ -115,7 +115,7 @@ test("fails closed on empty history page and unsupported instrument",async()=>{
   const path=new URL(url).pathname;
   const data=path==="/api/v5/public/instruments"
    ?[{instType:"SWAP",instId:"BTC-USDT-SWAP",state:"live",ctType:"linear",settleCcy:"USDT",
-      baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1"}]
+      baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1",tickSz:"0.1"}]
    :[];
   return new Response(JSON.stringify({code:"0",data}),{
    status:200,headers:{"content-type":"application/json"}
