@@ -34,7 +34,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    this.ctx=ctx;this.sql=sql;this.fetchImpl=fetchImpl;this.clock=clock;
    this.windowMs=windowMs;this.maxPagesPerAlarm=maxPagesPerAlarm;this.maxRows=maxRows;this.backtest=backtest;
    this.ready=ctx.blockConcurrencyWhile(()=>{
-    sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_jobs (job_id TEXT PRIMARY KEY,instrument_id TEXT NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,target_start_ts INTEGER NOT NULL,target_end_ts INTEGER NOT NULL,candle_cursor TEXT,funding_cursor TEXT,mark_cursor TEXT,candle_done INTEGER NOT NULL DEFAULT 0,funding_done INTEGER NOT NULL DEFAULT 0,mark_done INTEGER NOT NULL DEFAULT 0,pages_fetched INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,contract_spec_json TEXT,result_json TEXT,error_code TEXT)");
+    sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_jobs (job_id TEXT PRIMARY KEY,owner_subject TEXT NOT NULL,instrument_id TEXT NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,target_start_ts INTEGER NOT NULL,target_end_ts INTEGER NOT NULL,candle_cursor TEXT,funding_cursor TEXT,mark_cursor TEXT,candle_done INTEGER NOT NULL DEFAULT 0,funding_done INTEGER NOT NULL DEFAULT 0,mark_done INTEGER NOT NULL DEFAULT 0,pages_fetched INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,contract_spec_json TEXT,result_json TEXT,error_code TEXT)");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_candles (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_funding (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_marks (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
@@ -60,9 +60,9 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
     result:row.result_json?JSON.parse(row.result_json):null});
   }
 
-  async startJob({jobId,instrumentId,now=this.clock()}={}){
+  async startJob({jobId,instrumentId,ownerSubject,now=this.clock()}={}){
    await this.ready;
-   if(!validJobId(jobId)||!ALLOWED.has(instrumentId)||!Number.isSafeInteger(now)||now<=0)
+   if(!validJobId(jobId)||typeof ownerSubject!=="string"||!ownerSubject.trim()||ownerSubject.length>256||\n    !ALLOWED.has(instrumentId)||!Number.isSafeInteger(now)||now<=0)
     fail("BACKTEST_JOB_INPUT_INVALID");
    const active=sqlRows(this.sql.exec("SELECT job_id,status,expires_at FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') AND expires_at > ? LIMIT 1",now))[0];
    if(active)fail("BACKTEST_JOB_ALREADY_RUNNING");
@@ -77,7 +77,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    return this.#publicJob(this.#job(jobId));
   }
 
-  async getJob({jobId,now=this.clock()}={}){
+  async getJob({jobId,ownerSubject,now=this.clock()}={}){
    await this.ready;
    if(!validJobId(jobId)||!Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
    const row=this.#job(jobId);
@@ -85,10 +85,10 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    return this.#publicJob(row);
   }
 
-  async cancelJob({jobId,now=this.clock()}={}){
+  async cancelJob({jobId,ownerSubject,now=this.clock()}={}){
    await this.ready;
    if(!validJobId(jobId)||!Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
-   const row=this.#job(jobId);
+   const row=sqlRows(this.sql.exec("SELECT * FROM okx_demo_backtest_jobs WHERE job_id=? AND owner_subject=?",jobId,ownerSubject))[0];
    if(!row)return null;
    if(["QUEUED","RUNNING"].includes(row.status)){
     this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='CANCELLED',updated_at=? WHERE job_id=?",now,jobId);
