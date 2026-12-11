@@ -383,3 +383,43 @@ test("classifies history-candle network and body-stream failures as candle diagn
  }});
  await assert.rejects(()=>bodyStream.getHistoryCandles(instId,"5m",100),/OKX_PUBLIC_NETWORK_CANDLES_ERROR/);
 });
+
+
+test("reads realized funding history and completed historical mark-price candles with bounded public GETs",async()=>{
+ const fundingRows=[{instId,fundingTime:"1800000000000",realizedRate:"0.0001",fundingRate:"0.0002"}];
+ const markRows=[["1800000000000","60000","60100","59900","60050","1"]];
+ const calls=[];
+ const client=createOkxPublicSwapClient({fetchImpl:async(url,options)=>{
+  calls.push({url:String(url),options});
+  const path=new URL(url).pathname;
+  if(path.endsWith("/public/funding-rate-history"))return response(fundingRows);
+  if(path.endsWith("/market/history-mark-price-candles"))return response(markRows);
+  throw new Error("UNEXPECTED_ENDPOINT");
+ }});
+ const funding=await client.getFundingRateHistory(instId,400);
+ const marks=await client.getHistoryMarkPriceCandles(instId,"1H",100);
+ assert.equal(funding.data[0].realizedRate,"0.0001");
+ assert.equal(funding.data[0].fundingRate,"0.0002");
+ assert.equal(funding.authenticated,false);
+ assert.equal(marks.bar,"1H");
+ assert.equal(marks.data[0][5],"1");
+ assert.equal(marks.authenticated,false);
+ assert.equal(calls.length,2);
+ assert.match(calls[0].url,/funding-rate-history\\?instId=BTC-USDT-SWAP&limit=400/);
+ assert.match(calls[1].url,/history-mark-price-candles\\?instId=BTC-USDT-SWAP&bar=1H&limit=100/);
+ assert.ok(calls.every(x=>x.options.method==="GET"&&x.options.redirect==="manual"));
+});
+
+test("rejects malformed funding history, mark candles and over-limit history requests",async()=>{
+ const malformedFunding=createOkxPublicSwapClient({fetchImpl:async()=>response([
+  {instId,fundingTime:"1800000000000",realizedRate:"",fundingRate:"0.1"}
+ ])});
+ await assert.rejects(()=>malformedFunding.getFundingRateHistory(instId),/OKX_FUNDING_HISTORY_ROW_INVALID/);
+ const malformedMark=createOkxPublicSwapClient({fetchImpl:async()=>response([
+  ["1800000000000","0","1","0","1","1"]
+ ])});
+ await assert.rejects(()=>malformedMark.getHistoryMarkPriceCandles(instId),/OKX_MARK_PRICE_HISTORY_ROW_INVALID/);
+ const client=createOkxPublicSwapClient({fetchImpl:async()=>response([])});
+ await assert.rejects(()=>client.getFundingRateHistory(instId,401),/INVALID_FUNDING_HISTORY_QUERY/);
+ await assert.rejects(()=>client.getHistoryMarkPriceCandles(instId,"5m",100),/INVALID_MARK_PRICE_HISTORY_QUERY/);
+});
