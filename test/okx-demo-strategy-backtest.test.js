@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runOkxDemoStrategyBacktest } from "../src/okx-demo-strategy-backtest.js";
 
 const now=1800000000000;
-function payload(count=1200){
+function fundingContext(){return {\n fundingHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",complete:true,data:[]},\n markPriceHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",bar:"1H",data:[]},\n contractSpec:{instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"}\n};}\nfunction payload(count=1200){
  const data=[];
  let prior=50000;
  for(let i=0;i<count;i++){
@@ -17,7 +17,7 @@ function payload(count=1200){
 
 test("runs chronological in-sample and out-of-sample backtest without any execution capability",()=>{
  const result=runOkxDemoStrategyBacktest({
-  mode:"demo",instrumentId:"BTC-USDT-SWAP",payload:payload(),clock:()=>now,
+  mode:"demo",instrumentId:"BTC-USDT-SWAP",payload:payload(),clock:()=>now,...fundingContext(),
   minOutOfSampleTrades:1
  });
  assert.equal(result.readOnly,true);
