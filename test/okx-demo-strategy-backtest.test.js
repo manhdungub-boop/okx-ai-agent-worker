@@ -6,7 +6,7 @@ const now=1800000000000;
 function fundingContext(){return {
  fundingHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",complete:true,data:[]},
  markPriceHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",bar:"1H",data:[]},
- contractSpec:{instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"}
+ contractSpec:{instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1"}
 };}
 function payload(count=1200){
  const data=[];
