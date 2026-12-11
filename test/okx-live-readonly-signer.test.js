@@ -30,9 +30,13 @@ test("Live signer marks production mode and signs only its fixed account GET all
 test("Live read-only signer permits only validated order-detail GET lookups", async () => {
   const signer=createOkxLiveReadOnlySigner({mode:"live",readOnly:true,...credentials,cryptoProvider:webcrypto,clock:()=>1800000000000});
   await assert.doesNotReject(()=>signer.signGet("/api/v5/trade/order?instId=BTC-USDT-SWAP&clOrdId=LiveOrder0001"));
+  await assert.doesNotReject(()=>signer.signGet("/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=123456789012345678"));
   await assert.doesNotReject(()=>signer.signGet("/api/v5/trade/order-algo?algoClOrdId=LiveProtect0001"));
   for (const path of [
     "/api/v5/trade/order?instId=BTC-USDT-SWAP&clOrdId=LiveOrder0001&ordId=123",
+    "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=not-numeric",
+    "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=123&ordId=456",
+    "/api/v5/trade/order?instId=DOGE-USDT-SWAP&ordId=123",
     "/api/v5/trade/order?instId=DOGE-USDT-SWAP&clOrdId=LiveOrder0001",
     "/api/v5/trade/order-algo?algoClOrdId=LiveProtect0001&algoId=123",
     "/api/v5/trade/cancel-order?instId=BTC-USDT-SWAP&ordId=123",
