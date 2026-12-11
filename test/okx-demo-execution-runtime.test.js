@@ -193,7 +193,7 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
    page++;
   }else if(parsed.pathname==="/api/v5/public/instruments"){
    data=[{instType:"SWAP",instId:"BTC-USDT-SWAP",settleCcy:"USDT",ctType:"linear",state:"live",
-    ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1",tickSz:"0.1"}];
+    baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1",tickSz:"0.1"}];
   }else if(parsed.pathname==="/api/v5/public/funding-rate-history"){
    data=[56,48,40,32,24,16,8].map(hours=>({instId:"BTC-USDT-SWAP",
     fundingTime:String(now-hours*3600000),realizedRate:"0.0001"}));
