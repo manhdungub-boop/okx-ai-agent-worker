@@ -75,8 +75,10 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
   if(rawFunding.data.length>=400)throw new Error("FUNDING_HISTORY_PAGE_LIMIT_REACHED");
   const coverageStartTs=Number(history.data[0][0]),coverageEndTs=Number(history.data.at(-1)[0]);
   const fundingTimes=rawFunding.data.map(row=>Number(row.fundingTime));
+  fundingTimes.sort((a,b)=>a-b);
   if(!fundingTimes.length||Math.min(...fundingTimes)>coverageStartTs||
-     Math.max(...fundingTimes)<coverageStartTs-8*3600000)
+     Math.max(...fundingTimes)<coverageEndTs-8*3600000||
+     fundingTimes.some((time,index)=>index>0&&time-fundingTimes[index-1]>8*3600000))
    throw new Error("FUNDING_HISTORY_COVERAGE_INCOMPLETE");
   const fundingHistory=Object.freeze({...rawFunding,complete:true});
   const rawMarks=await publicClient.getHistoryMarkPriceCandles(instrumentId,"1H",100);
