@@ -1,5 +1,5 @@
 const PREVIEW_ACCOUNTING_PATH = "/api/internal/live/accounting/cron";
-const ALLOWED_PREVIEW_HOST = /^(?:[a-f0-9]{8}|preview-[a-z0-9-]+)-okx-ai-agent-preview\\.okx-ai-agent-preview\\.workers\\.dev$/;
+const ALLOWED_PREVIEW_HOST = /^(?:[a-f0-9]{8}|preview-[a-z0-9-]+)-okx-ai-agent-preview\.okx-ai-agent-preview\.workers\.dev$/;
 
 function fail(code) { throw new Error(code); }
 
