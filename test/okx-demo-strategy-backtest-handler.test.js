@@ -94,3 +94,22 @@ test("backtest reports a safe failure code instead of hiding every cause",async(
   error:"STRATEGY_BACKTEST_UNAVAILABLE",reason:"INSUFFICIENT_HISTORY_FOR_BACKTEST"
  });
 });
+
+
+test("backtest preserves allowlisted OKX history transport and redirect diagnostics",async()=>{
+ for(const reason of [
+  "OKX_PUBLIC_NETWORK_CANDLES_ERROR",
+  "OKX_PUBLIC_REDIRECT_REJECTED",
+  "OKX_PUBLIC_REDIRECT_LIMIT"
+ ]){
+  const response=await handleOkxDemoStrategyBacktestRequest(
+   new Request("https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP"),
+   {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+    publicClientFactory:()=>({
+     async getHistoryCandles(){throw new Error(reason);}
+    })}
+  );
+  assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{error:"STRATEGY_BACKTEST_UNAVAILABLE",reason});
+ }
+});
