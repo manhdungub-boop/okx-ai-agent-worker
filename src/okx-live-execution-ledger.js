@@ -416,7 +416,9 @@ export class OkxLiveExecutionLedger {
       }
       let rowProposal;
       try { rowProposal = JSON.parse(row.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
-      const modeledLossUnits=exactMoneyUnits(rowProposal.modeledLossUnits),dailyLossUnits=moneyUnitsUp(reconciledState.dailyRealizedLossUsdt);
+      // Older approved intents persisted before exact-unit accounting retain their immutable proposal/fingerprint.
+      // Derive the fallback budget from stored USDT and round upward; never understate risk.
+      const modeledLossUnits=exactMoneyUnits(rowProposal.modeledLossUnits)??moneyUnitsUp(rowProposal.modeledLossUsdt),dailyLossUnits=moneyUnitsUp(reconciledState.dailyRealizedLossUsdt);
       const weeklyLossUnits=moneyUnitsUp(reconciledState.weeklyRealizedLossUsdt),drawdownUnits=moneyUnitsUp(reconciledState.strategyDrawdownUsdt);
       const dailyLimitUnits=moneyUnitsDown(policy.dailyLossLimitUsdt),weeklyLimitUnits=moneyUnitsDown(policy.weeklyLossLimitUsdt),drawdownLimitUnits=moneyUnitsDown(policy.maxDrawdownUsdt);
       if([modeledLossUnits,dailyLossUnits,weeklyLossUnits,drawdownUnits,dailyLimitUnits,weeklyLimitUnits,drawdownLimitUnits].some(value=>value===null)) fail("INVALID_ATOMIC_LOSS_BUDGET");
@@ -686,9 +688,10 @@ export class OkxLiveExecutionLedger {
       }
       const approvedUnits = moneyUnits(row.notional_usdt),approvedProposal=JSON.parse(row.proposal_json||"{}");
       const unfilledApprovedSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
-      const expectedRemainingSize=unfilledApprovedSize;
+      const terminalParent=observation.parentTerminal===true&&["FILLED","CANCELED","REJECTED"].includes(observation.state);
+      if(observation.state==="FILLED"&&unfilledApprovedSize!=="0") fail("FILLED_ORDER_SIZE_MISMATCH");
+      const expectedRemainingSize=terminalParent?"0":unfilledApprovedSize;
       const remainingSize=observation.remainingSize??expectedRemainingSize;
-      if(observation.state==="FILLED"&&unfilledApprovedSize!=="0") fail("FILLED_SIZE_MISMATCH");
       if(!nonNegativeDecimalString(remainingSize)||compareDecimalStrings(remainingSize,expectedRemainingSize)!==0) fail("RECONCILIATION_SIZE_MISMATCH");
       if (cumulativeUnits === null || remainingUnits === null || positionUnits === null || reconciledFilledUnits === null || approvedUnits === null ||
           remainingUnits > approvedUnits ||
