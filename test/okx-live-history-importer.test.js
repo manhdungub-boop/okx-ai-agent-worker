@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { syncOkxLivePnlHistory, syncOkxLivePnlHistoryIncremental } from "../src/okx-live-history-importer.js";
+import { normalizeOkxLiveFill } from "../src/okx-live-pnl-normalizer.js";
 
 const SOURCE="OKX_LIVE_PRIVATE_READ";
 const envelope=data=>({source:SOURCE,mode:"live",readOnly:true,data});
@@ -144,4 +145,15 @@ test("incremental importer awaits every Durable Object RPC before inspecting or 
   assert.equal(calls.filter(call=>call.startsWith("commit:")).length,4);
   assert.equal(calls.filter(call=>call.startsWith("state:")).length,8);
   assert.equal(commits.every(value=>value.historyExhausted===true&&value.pageLimit===10),true);
+});
+
+
+test("fails closed on liquidation and ADL fills until liquidation penalties are reconciled",()=>{
+ const instrument="BTC-USDT-SWAP";
+ for(const subtype of ["100","101","102","103","104","105","106","107","125","126","127","128"]){
+  assert.throws(()=>normalizeOkxLiveFill({...fill(instrument,"900"),subType:subtype}),
+   /OKX_LIVE_LIQUIDATION_REQUIRES_POSITION_HISTORY_RECONCILIATION/);
+ }
+ assert.throws(()=>normalizeOkxLiveFill({...fill(instrument,"901"),tradeId:"-1"}),
+  /OKX_LIVE_LIQUIDATION_REQUIRES_POSITION_HISTORY_RECONCILIATION/);
 });

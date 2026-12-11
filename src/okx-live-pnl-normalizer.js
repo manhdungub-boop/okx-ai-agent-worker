@@ -32,6 +32,13 @@ export function normalizeOkxLiveFill(row) {
       typeof row.subType !== "string" || !/^\d+$/.test(row.subType)) {
     fail("OKX_LIVE_FILL_NOT_NORMALIZABLE");
   }
+  // OKX reports liquidation penalties separately from fill PnL, fees, and funding.
+  // Until position-history/bill reconciliation is implemented, never mark a stream
+  // complete or allow risk metrics to treat liquidation/ADL fills as fully accounted.
+  const liquidationOrAdl = new Set(["100","101","102","103","104","105","106","107","125","126","127","128"]);
+  if (liquidationOrAdl.has(row.subType) || /^-\d+$/.test(row.tradeId)) {
+    fail("OKX_LIVE_LIQUIDATION_REQUIRES_POSITION_HISTORY_RECONCILIATION");
+  }
   const fillPnlUsdt = finiteDecimal(row.fillPnl, "OKX_LIVE_FILL_PNL_INVALID");
   const feeUsdt = finiteDecimal(row.fee, "OKX_LIVE_FILL_FEE_INVALID");
   const netPnlUsdt = fillPnlUsdt + feeUsdt;
