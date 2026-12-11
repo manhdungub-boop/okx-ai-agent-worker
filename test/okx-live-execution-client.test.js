@@ -126,3 +126,19 @@ test("Live execution client cannot be constructed unless Live writes are explici
   assert.throws(() => createOkxLiveExecutionClient({mode:"live",writeEnabled:false}),/LIVE_ORDER_WRITES_DISABLED/);
   assert.throws(() => createOkxLiveExecutionClient({mode:"demo",writeEnabled:true}),/LIVE_MODE_REQUIRED/);
 });
+
+
+test("manual redirect handling rejects every 3xx without following or retrying the Live order POST",async()=>{
+ for(const status of [301,302,303,307,308]){
+  const {client,calls}=setup({fetchImpl:async(_url,options)=>{
+   assert.equal(options.redirect,"manual");
+   return {status,ok:false,headers:{get:name=>name.toLowerCase()==="location"?"https://untrusted.example/redirect":null}};
+  }});
+  const result=await client.submitApprovedIntent({intentId:`intent-redirect-${status}`,fingerprint:"a".repeat(64)});
+  assert.equal(result.status,"UNKNOWN_REQUIRES_READ_ONLY_RECONCILIATION");
+  assert.equal(calls.requests.length,1);
+  assert.equal(calls.requests[0].options.redirect,"manual");
+  assert.equal(calls.outcomes.length,1);
+  assert.equal(calls.outcomes[0].outcome,"UNKNOWN");
+ }
+});
