@@ -119,7 +119,11 @@ export default {
       request.method==="GET"&&["/auth/session","/auth/google/start","/auth/google/sub-diagnostic/start",
         "/auth/google/sub-diagnostic/connectivity","/auth/google/sub-diagnostic/jwks","/auth/google/callback"].includes(url.pathname)||
       request.method==="POST"&&url.pathname==="/auth/logout";
-    const readOnlyReviewerRoute=request.method==="GET"&&["/api/demo/account/health","/api/demo/strategy/backtest"].includes(url.pathname);
+    const backtestJobRoute=env?.OKX_DEMO_BACKTEST_JOBS_ENABLED==="true"&&(
+      request.method==="POST"&&["/api/demo/strategy/backtest/jobs"].includes(url.pathname)||
+      request.method==="GET"&&/^\\/api\\/demo\\/strategy\\/backtest\\/jobs\\/[0-9a-f-]{36}$/i.test(url.pathname)||
+      request.method==="POST"&&/^\\/api\\/demo\\/strategy\\/backtest\\/jobs\\/[0-9a-f-]{36}\\/cancel$/i.test(url.pathname));
+    const readOnlyReviewerRoute=request.method==="GET"&&["/api/demo/account/health","/api/demo/strategy/backtest"].includes(url.pathname)||backtestJobRoute;
     if(env?.OKX_DEMO_EXECUTION_ENABLED!=="true"&&!oauthRoute&&!readOnlyReviewerRoute) {
       return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
     }
