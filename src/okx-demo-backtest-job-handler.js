@@ -33,7 +33,8 @@ export function createOkxDemoBacktestJobHandler({authenticateRequest,ledgerBindi
   if((start||cancel)&&!sameOrigin(request,url))return json({error:"BACKTEST_JOB_CSRF_REJECTED"},403);
   if(!ledgerBinding||typeof ledgerBinding.idFromName!=="function"||typeof ledgerBinding.get!=="function")
    return json({error:"BACKTEST_JOB_LEDGER_UNAVAILABLE"},503);
-  const stub=ledgerBinding.get(ledgerBinding.idFromName("okx-demo-backtest-jobs-v1"));\n  const ownerSubject=await reviewerOwnerKey(reviewer,cryptoProvider);
+  const stub=ledgerBinding.get(ledgerBinding.idFromName("okx-demo-backtest-jobs-v1"));
+  const ownerSubject=await reviewerOwnerKey(reviewer,cryptoProvider);
   if(!stub)return json({error:"BACKTEST_JOB_LEDGER_UNAVAILABLE"},503);
   try{
    if(start){
