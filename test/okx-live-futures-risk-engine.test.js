@@ -128,6 +128,19 @@ test("Live risk evaluator uses conservative fixed-point units at loss-budget bou
     { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, strategyDrawdownUsdt: 2.39 }, policy, now),
     { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
+  // These cases would pass with the previous floating-point boundary checks.
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, state,
+    { ...policy, maxLossPerTradeUsdt: 0.110000005 }, now),
+    { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,
+    { ...state, dailyRealizedLossUsdt: 0.389999995 }, policy, now),
+    { approved: false, reasons: ["DAILY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,
+    { ...state, weeklyRealizedLossUsdt: 0.889999995 }, policy, now),
+    { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,
+    { ...state, strategyDrawdownUsdt: 2.389999995 }, policy, now),
+    { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
 });
 
 
