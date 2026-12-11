@@ -298,7 +298,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
 
   async function getFundingRateHistory(instId, limit = 400, after) {
     if (!ALLOWED_INSTRUMENTS.has(instId) || !Number.isSafeInteger(limit) || limit < 1 || limit > 400 ||
-        (after !== undefined && (typeof after !== "string" || !/^\\d{13}$/.test(after)))) {
+        (after !== undefined && (typeof after !== "string" || !/^\d{13}$/.test(after)))) {
       fail("INVALID_FUNDING_HISTORY_QUERY");
     }
     const params = new URLSearchParams({instId,limit:String(limit)});
@@ -308,9 +308,9 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     const seen = new Set();
     for (const row of rows) {
       if (!row || row.instId !== instId || typeof row.fundingTime !== "string" ||
-          !/^\\d{13}$/.test(row.fundingTime) ||
+          !/^\d{13}$/.test(row.fundingTime) ||
           typeof row.realizedRate !== "string" ||
-          !/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.realizedRate) ||
+          !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row.realizedRate) ||
           !Number.isFinite(Number(row.realizedRate)) ||
           (after !== undefined && Number(row.fundingTime) >= Number(after)) ||
           seen.has(row.fundingTime)) fail("OKX_FUNDING_HISTORY_ROW_INVALID");
@@ -323,7 +323,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
   async function getHistoryMarkPriceCandles(instId, bar = "1H", limit = 100, after) {
     if (!ALLOWED_INSTRUMENTS.has(instId) || bar !== "1H" ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
-        (after !== undefined && (typeof after !== "string" || !/^\\d{13}$/.test(after)))) {
+        (after !== undefined && (typeof after !== "string" || !/^\d{13}$/.test(after)))) {
       fail("INVALID_MARK_PRICE_HISTORY_QUERY");
     }
     const params = new URLSearchParams({instId,bar,limit:String(limit)});
@@ -332,7 +332,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     if (!Array.isArray(rows) || rows.length > limit) fail("OKX_MARK_PRICE_HISTORY_COUNT_INVALID");
     for (const row of rows) {
       if (!Array.isArray(row) || row.length < 6 || typeof row[0] !== "string" ||
-          !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[5])) ||
+          !/^\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[5])) ||
           !row.slice(1,5).map(Number).every(value=>Number.isFinite(value)&&value>0) ||
           Number(row[2])<Math.max(Number(row[1]),Number(row[4]),Number(row[3])) ||
           Number(row[3])>Math.min(Number(row[1]),Number(row[4]),Number(row[2])) ||
