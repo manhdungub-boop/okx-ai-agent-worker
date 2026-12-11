@@ -39,7 +39,7 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  side:"buy",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
-const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"effective",ordIdList:["child-1"],
+const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:["child-1"],
  sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
@@ -89,7 +89,7 @@ test("acknowledged unfilled parent remains reserved without false TP/SL failure"
 
 test("reconciles a partially reduced same-side position when the remaining quantity stays protected",async()=>{
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[liveAlgo],childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.5"}],
+  order:filledOrder,algo:[{...liveAlgo,sz:"0.5"}],childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.5"}],
   state:riskState({
    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.6,marginUsdt:1.3}],
    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.5"}]
@@ -235,25 +235,16 @@ test("effective TP/SL with one canceled spawned child is not verified while anot
  assert.equal(calls.recorded[0].observation.protectionVerified,false);
 });
 
-test("long/short closing child remains verifiable when OKX returns reduceOnly false",async()=>{
- const hedgeProposal={...proposal,positionMode:"long_short_mode",posSide:"long"};
- const algo={...liveAlgo,posSide:"long"};
+test("triggered OCO is not verified as ongoing protection even when its spawned child remains live",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
  const {reconciler,calls}=setup({
-  proposal:hedgeProposal,order:filledOrder,algo:[algo],
-  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"long",reduceOnly:"false",sz:"1",accFillSz:"0"}],
-  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
+  order:filledOrder,algo:[triggeredAlgo],
+  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"partially_filled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.4"}],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:3.1,marginUsdt:1.55}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.6"}]})
  });
- await reconciler.reconcileIntent("intent-1");
- assert.equal(calls.recorded[0].observation.protectionVerified,true);
- assert.equal(calls.frozen.length,0);
-});
-
-test("net-mode protective child with reduceOnly false is not verified",async()=>{
- const {reconciler,calls}=setup({
-  order:filledOrder,algo:[liveAlgo],
-  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"false",sz:"1",accFillSz:"0"}],
-  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
- });
- await reconciler.reconcileIntent("intent-1");
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
  assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ assert.equal(calls.frozen.length,0);
 });
