@@ -31,7 +31,20 @@ test("scheduler sends only a token-authenticated POST to the configured isolated
   assert.deepEqual(result, { status: "OK", completedPnlStreams: 4, equitySnapshotRecorded: true, equitySnapshotDuplicate: false, latestEquitySnapshotAt: now, equitySnapshotAgeMs: 0 });
   assert.equal(captured.target, url); assert.equal(captured.options.method, "POST");
   assert.equal(captured.options.headers.authorization, `Bearer ${env.CRON_TOKEN}`);
-  assert.equal(captured.options.body, "{}"); assert.equal(captured.options.redirect, "error");
+  assert.equal(captured.options.body, "{}"); assert.equal(captured.options.redirect, "manual");
+});
+
+test("scheduler never follows redirects or forwards its bearer token to another host", async () => {
+  for (const status of [301,302,303,307,308]) {
+    let calls=0;
+    await assert.rejects(runOkxLiveAccountingCronWorker(env, async (target, options) => {
+      calls++;
+      assert.equal(target, url);
+      assert.equal(options.redirect, "manual");
+      return new Response(null, {status,headers:{location:"https://attacker.example/collect"}});
+    }, () => now), /LIVE_ACCOUNTING_CRON_REDIRECT_REJECTED/);
+    assert.equal(calls,1);
+  }
 });
 
 test("scheduler rejects HTTP errors and incomplete PnL streams", async () => {
