@@ -31,7 +31,8 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    if(!sql||typeof sql.exec!=="function"||typeof ctx?.storage?.transactionSync!=="function"||
       typeof ctx?.storage?.setAlarm!=="function"||typeof ctx?.blockConcurrencyWhile!=="function")
     fail("BACKTEST_JOB_SQLITE_STORAGE_REQUIRED");
-   this.ctx=ctx;this.sql=sql;this.fetchImpl=fetchImpl;this.clock=clock;\n   this.windowMs=windowMs;this.maxPagesPerAlarm=maxPagesPerAlarm;this.maxRows=maxRows;this.backtest=backtest;
+   this.ctx=ctx;this.sql=sql;this.fetchImpl=fetchImpl;this.clock=clock;
+   this.windowMs=windowMs;this.maxPagesPerAlarm=maxPagesPerAlarm;this.maxRows=maxRows;this.backtest=backtest;
    this.ready=ctx.blockConcurrencyWhile(()=>{
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_jobs (job_id TEXT PRIMARY KEY,instrument_id TEXT NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,target_start_ts INTEGER NOT NULL,target_end_ts INTEGER NOT NULL,candle_cursor TEXT,funding_cursor TEXT,mark_cursor TEXT,candle_done INTEGER NOT NULL DEFAULT 0,funding_done INTEGER NOT NULL DEFAULT 0,mark_done INTEGER NOT NULL DEFAULT 0,pages_fetched INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,contract_spec_json TEXT,result_json TEXT,error_code TEXT)");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_candles (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
