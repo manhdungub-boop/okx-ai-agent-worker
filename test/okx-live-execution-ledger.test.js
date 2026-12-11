@@ -33,7 +33,7 @@ const proposal=(instrumentId="BTC-USDT-SWAP",notionalUsdt=20,clientOrderId="cl-1
   side:"long",sz:"1",px:"20000",tpTriggerPx:"22000",slTriggerPx:"19000",triggerPxType:"mark",
   orderBodyJson:JSON.stringify(body)};
 };
-const risk=()=>({approved:true,policy,metrics:{marginRequiredUsdt:10,modeledLossUsdt:0.1},snapshot:{observedAt:now,equityUsdt:50,openPositions:[],openOrders:[]}});
+const risk=()=>({approved:true,policy,metrics:{marginRequiredUsdt:10,modeledLossUsdt:0.1,modeledLossUnits:"10000000"},snapshot:{observedAt:now,equityUsdt:50,openPositions:[],openOrders:[]}});
 async function prepared(ledger, values={}) {
   const p=proposal(values.instrumentId,values.notionalUsdt,values.clientOrderId,values.algoClientOrderId);
   const result=await ledger.createIntent({intentId:values.intentId||"intent-1",proposal:p,riskDecision:risk(),now,expiresAt:now+60000});
@@ -263,7 +263,7 @@ test("moves reconciled filled exposure out of the pending-order reservation exac
   assert.equal(ledger.getIntent("intent-1").reserved_notional_usdt,15);
   const nextProposal=proposal("SOL-USDT-SWAP",29.5,"cl-next","algo-next");
   const next=await ledger.createIntent({intentId:"intent-next",proposal:nextProposal,
-   riskDecision:{approved:true,policy,snapshot:{observedAt:now,openPositions:[{instrumentId:"BTC-USDT-SWAP",notionalUsdt:5.5}]}},
+   riskDecision:{approved:true,policy,metrics:{modeledLossUsdt:0.1,modeledLossUnits:"10000000"},snapshot:{observedAt:now,openPositions:[{instrumentId:"BTC-USDT-SWAP",notionalUsdt:5.5}]}},
    now,expiresAt:now+60000});
   assert.equal(next.state,S.AWAITING_APPROVAL);
  } finally {db.close();}
@@ -756,4 +756,48 @@ test("operator emergency STOP is authority-gated, durable across restart, and bl
   await assert.rejects(()=>prepared(restarted,{intentId:"blocked-after-stop",clientOrderId:"stop-cl",algoClientOrderId:"stop-algo"}),/ACCOUNT_SCOPE_FROZEN/);
   assert.throws(()=>db.exec("DELETE FROM okx_live_operator_kill_switch"),/append-only/);
  } finally {db.close();}
+});
+
+
+test("atomic daily-loss recheck consumes persisted exact modeled-loss units", async () => {
+  const {db,ledger,authority}=fixture();
+  try {
+    const exactUnits="7943855896936276";
+    const highPolicy={...policy,capitalUsdt:89000000,maxAggregateExposureUsdt:89000000,
+      dailyLossLimitUsdt:79438558.96936278,weeklyLossLimitUsdt:89000000,
+      maxDrawdownUsdt:89000000,maxLossPerTradeUsdt:79438558.96936278};
+    const highProposal=proposal("BTC-USDT-SWAP",20,"cl-exact-loss","algo-exact-loss");
+    const created=await ledger.createIntent({intentId:"intent-exact-loss",proposal:highProposal,
+      riskDecision:{approved:true,policy:highPolicy,metrics:{modeledLossUsdt:79438558.96936275,modeledLossUnits:exactUnits},
+        snapshot:{observedAt:now,equityUsdt:89000000,openPositions:[]}},now,expiresAt:now+60000});
+    assert.equal(ledger.getIntent("intent-exact-loss").proposal.modeledLossUnits,exactUnits);
+    ledger.approveIntent({intentId:"intent-exact-loss",fingerprint:created.fingerprint,
+      confirmationPhrase:"APPROVE intent-exact-loss",reviewer:"reviewer",authority,now});
+    assert.throws(()=>ledger.claimSubmission({intentId:"intent-exact-loss",fingerprint:created.fingerprint,
+      reconciledState:{observedAt:now,dailyRealizedLossUsdt:0.00000002,weeklyRealizedLossUsdt:0,
+        strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:89000000},policy:highPolicy,now}),
+      /DAILY_LOSS_BUDGET_EXCEEDED/);
+    assert.equal(ledger.getIntent("intent-exact-loss").state,S.APPROVED);
+  } finally {db.close();}
+});
+
+test("reconciles a short sell fill with favorable price improvement above the approved limit notional",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const p=proposal("BTC-USDT-SWAP",2,"cl-short-improve","algo-short-improve");
+  p.direction="short";p.side="short";p.orderBodyJson=JSON.stringify({...JSON.parse(p.orderBodyJson),side:"sell"});
+  const created=await ledger.createIntent({intentId:"short-improve",proposal:p,riskDecision:risk(),now,expiresAt:now+60000});
+  ledger.approveIntent({intentId:"short-improve",fingerprint:created.fingerprint,confirmationPhrase:"APPROVE short-improve",reviewer:"reviewer",authority,now});
+  ledger.claimSubmission({intentId:"short-improve",fingerprint:created.fingerprint,reconciledState:{observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50},policy,now});
+  ledger.recordSubmissionOutcome({intentId:"short-improve",outcome:"ACKNOWLEDGED",exchangeOrderId:"exchange-short-improve",now});
+  const result=ledger.recordReconciliation({intentId:"short-improve",now,observation:{
+   verified:true,state:"FILLED",clOrdId:"cl-short-improve",observedAt:now,exchangeOrderUpdatedAt:now,accountSnapshotAt:now,
+   filledSize:"1",remainingSize:"0",cumulativeFilledNotionalUsdt:2.1,remainingOrderNotionalUsdt:0,
+   positionNotionalUsdt:2.1,reconciledFilledNotionalUsdt:2.1,
+   protectionVerified:true,parentTerminal:true,positionReconciled:true
+  }});
+  assert.equal(result.state,"FILLED");
+  assert.equal(result.reservedNotionalUsdt,0);
+  assert.equal(ledger.getIntent("short-improve").reserved_notional_usdt,0);
+ }finally{db.close();}
 });

@@ -20,8 +20,88 @@ export const EXAMPLE_LIVE_FUTURES_POLICY = Object.freeze({
   fundingReserveRate: 0.001
 });
 
+const MONEY_SCALE_DIGITS = 8;
+const MAX_MONEY_UNITS = BigInt(Number.MAX_SAFE_INTEGER);
 const positive = n => Number.isFinite(n) && n > 0;
 const nonNegative = n => Number.isFinite(n) && n >= 0;
+// Convert the number's shortest decimal representation without binary-float multiplication.
+// Costs round up; limits and available capital round down.
+const moneyUnits = (value, roundUp) => {
+  if (!nonNegative(value)) return null;
+  const match = String(value).match(/^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+  if (!match) return null;
+  const fraction = match[2] || "";
+  const exponent = Number(match[3] || 0);
+  const digits = BigInt((match[1] + fraction).replace(/^0+(?=\d)/, ""));
+  const shift = exponent - fraction.length + MONEY_SCALE_DIGITS;
+  let units;
+  if (shift >= 0) {
+    units = digits * (10n ** BigInt(shift));
+  } else {
+    const divisor = 10n ** BigInt(-shift);
+    units = digits / divisor;
+    if (roundUp && digits % divisor !== 0n) units += 1n;
+  }
+  if (units > MAX_MONEY_UNITS) return null;
+  return Number(units);
+};
+const moneyUnitsUp = value => moneyUnits(value, true);
+const moneyUnitsDown = value => moneyUnits(value, false);
+const decimalFraction = value => {
+  if (!nonNegative(value)) return null;
+  const match = String(value).match(/^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+  if (!match) return null;
+  const fraction = match[2] || "";
+  const shift = Number(match[3] || 0) - fraction.length;
+  if (!Number.isSafeInteger(shift) || Math.abs(shift) > 1000) return null;
+  const digits = BigInt((match[1] + fraction).replace(/^0+(?=\d)/, ""));
+  return shift >= 0
+    ? { numerator: digits * (10n ** BigInt(shift)), denominator: 1n }
+    : { numerator: digits, denominator: 10n ** BigInt(-shift) };
+};
+const decimalAdd = (a, b) => a && b ? {
+  numerator: a.numerator * b.denominator + b.numerator * a.denominator,
+  denominator: a.denominator * b.denominator
+} : null;
+const decimalSubtract = (a, b) => a && b && a.numerator * b.denominator >= b.numerator * a.denominator ? {
+  numerator: a.numerator * b.denominator - b.numerator * a.denominator,
+  denominator: a.denominator * b.denominator
+} : null;
+const decimalMultiply = (a, b) => a && b ? {
+  numerator: a.numerator * b.numerator,
+  denominator: a.denominator * b.denominator
+} : null;
+const decimalDivide = (a, b) => a && b && b.numerator > 0n ? {
+  numerator: a.numerator * b.denominator,
+  denominator: a.denominator * b.numerator
+} : null;
+const decimalNumber = value => {
+  if (!value || value.denominator <= 0n) return NaN;
+  if (value.numerator === 0n) return 0;
+  const numeratorText = value.numerator.toString();
+  const denominatorText = value.denominator.toString();
+  const numeratorHead = numeratorText.slice(0, 16);
+  const denominatorHead = denominatorText.slice(0, 16);
+  const numeratorMantissa = Number(numeratorHead) / (10 ** (numeratorHead.length - 1));
+  const denominatorMantissa = Number(denominatorHead) / (10 ** (denominatorHead.length - 1));
+  const exponent = numeratorText.length - denominatorText.length;
+  return (numeratorMantissa / denominatorMantissa) * (10 ** exponent);
+};
+const decimalMoneyUnits = (value, roundUp) => {
+  if (!value || value.numerator < 0n || value.denominator <= 0n) return null;
+  const scaled = value.numerator * (10n ** BigInt(MONEY_SCALE_DIGITS));
+  let units = scaled / value.denominator;
+  if (roundUp && scaled % value.denominator !== 0n) units += 1n;
+  if (units > MAX_MONEY_UNITS) return null;
+  return Number(units);
+};
+const decimalMoneyUnitsUp = value => decimalMoneyUnits(value, true);
+const decimalMoneyUnitsDown = value => decimalMoneyUnits(value, false);
+const meetsRewardRisk = (rewardUnits, lossUnits, minimum) => {
+  const threshold = decimalFraction(minimum);
+  return threshold !== null && threshold.numerator > 0n &&
+    BigInt(rewardUnits) * threshold.denominator >= BigInt(lossUnits) * threshold.numerator;
+};
 const deny = reason => ({ approved: false, reasons: [reason] });
 const validPolicy = p =>
   p && typeof p === "object" &&
@@ -82,34 +162,79 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
     }
   }
 
-  const notional = p.contracts * p.contractValue * p.entryPrice;
-  const stopDistance = Math.abs(p.entryPrice - p.stopLossPrice);
-  const targetDistance = Math.abs(p.takeProfitPrice - p.entryPrice);
-  const grossLoss = p.contracts * p.contractValue * stopDistance;
-  const grossReward = p.contracts * p.contractValue * targetDistance;
-  const feeReserve = notional * policy.roundTripFeeReserveRate;
-  const fundingReserve = notional * policy.fundingReserveRate;
-  const modeledLoss = grossLoss + feeReserve + fundingReserve;
-  const marginRequired = notional / p.leverage;
-  const rewardRisk = grossReward / modeledLoss;
-  if (![notional, grossLoss, grossReward, feeReserve, fundingReserve, modeledLoss, marginRequired, rewardRisk].every(Number.isFinite) ||
+  // Build every money metric from exact decimal inputs. No binary-float
+  // multiplication, subtraction, or addition is allowed before hard-limit rounding.
+  const contracts = decimalFraction(p.contracts);
+  const contractValue = decimalFraction(p.contractValue);
+  const entryPrice = decimalFraction(p.entryPrice);
+  const stopPrice = decimalFraction(p.stopLossPrice);
+  const targetPrice = decimalFraction(p.takeProfitPrice);
+  const feeRate = decimalFraction(policy.roundTripFeeReserveRate);
+  const fundingRate = decimalFraction(policy.fundingReserveRate);
+  const stopDistanceExact = isLong
+    ? decimalSubtract(entryPrice, stopPrice)
+    : decimalSubtract(stopPrice, entryPrice);
+  const targetDistanceExact = isLong
+    ? decimalSubtract(targetPrice, entryPrice)
+    : decimalSubtract(entryPrice, targetPrice);
+  const contractNotional = decimalMultiply(contracts, contractValue);
+  const notionalExact = decimalMultiply(contractNotional, entryPrice);
+  const grossLossExact = decimalMultiply(contractNotional, stopDistanceExact);
+  const grossRewardExact = decimalMultiply(contractNotional, targetDistanceExact);
+  const feeReserveExact = decimalMultiply(notionalExact, feeRate);
+  const fundingReserveExact = decimalMultiply(notionalExact, fundingRate);
+  const modeledLossExact = decimalAdd(decimalAdd(grossLossExact, feeReserveExact), fundingReserveExact);
+  const marginExact = decimalDivide(notionalExact, decimalFraction(p.leverage));
+  if (![notionalExact, grossLossExact, grossRewardExact, modeledLossExact, marginExact]
+    .every(value => value && value.numerator > 0n)) return deny("INVALID_RISK_METRICS");
+  const notional = decimalNumber(notionalExact);
+  const grossLoss = decimalNumber(grossLossExact);
+  const grossReward = decimalNumber(grossRewardExact);
+  const feeReserve = decimalNumber(feeReserveExact);
+  const fundingReserve = decimalNumber(fundingReserveExact);
+  const modeledLoss = decimalNumber(modeledLossExact);
+  const marginRequired = decimalNumber(marginExact);
+  if (![notional, grossLoss, grossReward, feeReserve, fundingReserve, modeledLoss, marginRequired].every(Number.isFinite) ||
       !positive(notional) || !positive(grossLoss) || !positive(grossReward) || !positive(modeledLoss)) {
     return deny("INVALID_RISK_METRICS");
   }
-  if (notional > policy.maxPositionNotionalUsdt) return deny("POSITION_NOTIONAL_LIMIT");
-  if (modeledLoss > policy.maxLossPerTradeUsdt) return deny("PER_TRADE_LOSS_LIMIT");
+  const notionalUnits = decimalMoneyUnitsUp(notionalExact);
+  const modeledLossUnits = decimalMoneyUnitsUp(modeledLossExact);
+  const grossRewardUnits = decimalMoneyUnitsDown(grossRewardExact);
+  const positionLimitUnits = moneyUnitsDown(policy.maxPositionNotionalUsdt);
+  const perTradeLimitUnits = moneyUnitsDown(policy.maxLossPerTradeUsdt);
+  const dailyLossUnits = moneyUnitsUp(s.dailyRealizedLossUsdt);
+  const weeklyLossUnits = moneyUnitsUp(s.weeklyRealizedLossUsdt);
+  const drawdownUnits = moneyUnitsUp(s.strategyDrawdownUsdt);
+  const dailyLimitUnits = moneyUnitsDown(policy.dailyLossLimitUsdt);
+  const weeklyLimitUnits = moneyUnitsDown(policy.weeklyLossLimitUsdt);
+  const drawdownLimitUnits = moneyUnitsDown(policy.maxDrawdownUsdt);
+  const marginUnits = decimalMoneyUnitsUp(marginExact);
+  if ([notionalUnits, modeledLossUnits, grossRewardUnits, positionLimitUnits, perTradeLimitUnits,
+    dailyLossUnits, weeklyLossUnits, drawdownUnits, dailyLimitUnits, weeklyLimitUnits,
+    drawdownLimitUnits, marginUnits].some(value => value === null)) return deny("INVALID_RISK_METRICS");
+  if (notionalUnits > positionLimitUnits) return deny("POSITION_NOTIONAL_LIMIT");
+  if (modeledLossUnits > perTradeLimitUnits) return deny("PER_TRADE_LOSS_LIMIT");
   if (!positive(s.equityUsdt)) return deny("INVALID_LIVE_EQUITY");
   const riskCapitalUsdt = Math.min(s.equityUsdt, policy.capitalUsdt);
-  if (marginRequired > riskCapitalUsdt) return deny("INSUFFICIENT_LIVE_MARGIN");
+  const riskCapitalUnits = moneyUnitsDown(riskCapitalUsdt);
+  if (riskCapitalUnits === null) return deny("INVALID_LIVE_EQUITY");
+  if (marginUnits > riskCapitalUnits) return deny("INSUFFICIENT_LIVE_MARGIN");
 
-  // Reserve the proposed trade's modeled loss against every remaining loss budget.
-  // Checking only realized loss would allow a trade to cross a hard stop.
-  if (s.dailyRealizedLossUsdt >= policy.dailyLossLimitUsdt) return deny("DAILY_LOSS_STOP");
-  if (s.dailyRealizedLossUsdt + modeledLoss >= policy.dailyLossLimitUsdt) return deny("DAILY_LOSS_BUDGET_EXCEEDED");
-  if (s.weeklyRealizedLossUsdt >= policy.weeklyLossLimitUsdt) return deny("WEEKLY_LOSS_STOP");
-  if (s.weeklyRealizedLossUsdt + modeledLoss >= policy.weeklyLossLimitUsdt) return deny("WEEKLY_LOSS_BUDGET_EXCEEDED");
-  if (s.strategyDrawdownUsdt >= policy.maxDrawdownUsdt) return deny("DRAWDOWN_STOP");
-  if (s.strategyDrawdownUsdt + modeledLoss >= policy.maxDrawdownUsdt) return deny("DRAWDOWN_BUDGET_EXCEEDED");
+  // Costs and observed losses round up; limits round down before integer comparisons.
+  // This deliberately fails closed at and above a hard stop, without float drift.
+  const dailyWithProposalUnits = dailyLossUnits + modeledLossUnits;
+  const weeklyWithProposalUnits = weeklyLossUnits + modeledLossUnits;
+  const drawdownWithProposalUnits = drawdownUnits + modeledLossUnits;
+  if (![dailyWithProposalUnits, weeklyWithProposalUnits, drawdownWithProposalUnits].every(Number.isSafeInteger)) {
+    return deny("INVALID_RISK_METRICS");
+  }
+  if (dailyLossUnits >= dailyLimitUnits) return deny("DAILY_LOSS_STOP");
+  if (dailyWithProposalUnits >= dailyLimitUnits) return deny("DAILY_LOSS_BUDGET_EXCEEDED");
+  if (weeklyLossUnits >= weeklyLimitUnits) return deny("WEEKLY_LOSS_STOP");
+  if (weeklyWithProposalUnits >= weeklyLimitUnits) return deny("WEEKLY_LOSS_BUDGET_EXCEEDED");
+  if (drawdownUnits >= drawdownLimitUnits) return deny("DRAWDOWN_STOP");
+  if (drawdownWithProposalUnits >= drawdownLimitUnits) return deny("DRAWDOWN_BUDGET_EXCEEDED");
 
   // A missing position snapshot is not equivalent to a verified flat account.
   // Fail closed: only an explicit reconciled array can establish current exposure.
@@ -119,35 +244,44 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
   const openOrders = s.openOrders;
   if (openOrders.some(order => !order || typeof order.reduceOnly !== "boolean")) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
   const exposureInstruments = new Set(positions.map(position => position?.instrumentId));
-  let exposure = 0, usedMargin = 0;
+  let exposureUnits = 0, usedMarginUnits = 0;
   for (const position of positions) {
     if (!position || typeof position.instrumentId !== "string" ||
         !positive(position.notionalUsdt) || !positive(position.marginUsdt)) return deny("INVALID_LIVE_POSITION_STATE");
     if (position.instrumentId === p.instrumentId) return deny("DUPLICATE_OPEN_INSTRUMENT");
-    exposure += position.notionalUsdt;
-    usedMargin += position.marginUsdt;
-    if (!Number.isFinite(exposure) || !Number.isFinite(usedMargin)) return deny("INVALID_LIVE_POSITION_STATE");
+    const positionNotionalUnits = moneyUnitsUp(position.notionalUsdt);
+    const positionMarginUnits = moneyUnitsUp(position.marginUsdt);
+    if (positionNotionalUnits === null || positionMarginUnits === null) return deny("INVALID_LIVE_POSITION_STATE");
+    exposureUnits += positionNotionalUnits;
+    usedMarginUnits += positionMarginUnits;
+    if (!Number.isSafeInteger(exposureUnits) || !Number.isSafeInteger(usedMarginUnits)) return deny("INVALID_LIVE_POSITION_STATE");
   }
   for (const order of openOrders) {
     if (order.reduceOnly) continue;
     if (typeof order.instrumentId !== "string" || !positive(order.notionalUsdt) || !positive(order.marginUsdt)) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
     if (order.instrumentId === p.instrumentId) return deny("DUPLICATE_OPEN_INSTRUMENT");
-    exposure += order.notionalUsdt;
-    usedMargin += order.marginUsdt;
+    const orderNotionalUnits = moneyUnitsUp(order.notionalUsdt);
+    const orderMarginUnits = moneyUnitsUp(order.marginUsdt);
+    if (orderNotionalUnits === null || orderMarginUnits === null) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
+    exposureUnits += orderNotionalUnits;
+    usedMarginUnits += orderMarginUnits;
     exposureInstruments.add(order.instrumentId);
-    if (!Number.isFinite(exposure) || !Number.isFinite(usedMargin)) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
+    if (!Number.isSafeInteger(exposureUnits) || !Number.isSafeInteger(usedMarginUnits)) return deny("INVALID_LIVE_OPEN_ORDER_STATE");
   }
+  const aggregateLimitUnits = moneyUnitsDown(policy.maxAggregateExposureUsdt);
+  if (aggregateLimitUnits === null) return deny("INVALID_POLICY");
   if (exposureInstruments.size >= policy.maxConcurrentPositions) return deny("CONCURRENT_POSITION_LIMIT");
-  if (exposure + notional > policy.maxAggregateExposureUsdt) return deny("AGGREGATE_EXPOSURE_LIMIT");
-  if (usedMargin + marginRequired > riskCapitalUsdt) return deny("INSUFFICIENT_LIVE_MARGIN");
-  if (!Number.isFinite(rewardRisk) || rewardRisk < policy.minRewardRisk) return deny("REWARD_RISK_TOO_LOW");
+  if (!Number.isSafeInteger(exposureUnits + notionalUnits) || exposureUnits + notionalUnits > aggregateLimitUnits) return deny("AGGREGATE_EXPOSURE_LIMIT");
+  if (!Number.isSafeInteger(usedMarginUnits + marginUnits) || usedMarginUnits + marginUnits > riskCapitalUnits) return deny("INSUFFICIENT_LIVE_MARGIN");
+  const rewardRisk = decimalNumber(decimalDivide(grossRewardExact, modeledLossExact));
+  if (!Number.isFinite(rewardRisk) || !meetsRewardRisk(grossRewardUnits, modeledLossUnits, policy.minRewardRisk)) return deny("REWARD_RISK_TOO_LOW");
 
   return {
     approved: true,
     reasons: [],
     metrics: {
       notionalUsdt: notional, marginRequiredUsdt: marginRequired,
-      modeledLossUsdt: modeledLoss, grossRewardUsdt: grossReward,
+      modeledLossUsdt: modeledLoss, modeledLossUnits: String(modeledLossUnits), grossRewardUsdt: grossReward,
       feeReserveUsdt: feeReserve, fundingReserveUsdt: fundingReserve,
       rewardRisk, leverage: p.leverage, marginMode: p.marginMode, riskCapitalUsdt
     }
