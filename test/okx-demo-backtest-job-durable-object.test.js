@@ -129,6 +129,16 @@ test("fails closed on empty history page and unsupported instrument",async()=>{
  await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000006",instrumentId:"DOGE-USDT-SWAP",now}),/BACKTEST_JOB_INPUT_INVALID/);
 });
 
+test("enforces a 24-hour cooldown between full history jobs",async()=>{
+ const {ledger}=fixture({fetchImpl:historyFetch()});
+ await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000008",
+  ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
+ await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000009",
+  ownerSubject:"reviewer",instrumentId:"ETH-USDT-SWAP",now:now+23*HOUR}),/BACKTEST_JOB_COOLDOWN_ACTIVE/);
+ await assert.doesNotReject(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000010",
+  ownerSubject:"reviewer",instrumentId:"ETH-USDT-SWAP",now:now+24*HOUR}));
+});
+
 test("deletes expired job rows and their historical data on the expiry alarm",async()=>{
  const {ledger,store,setNow}=fixture({fetchImpl:historyFetch()});
  const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000007",
