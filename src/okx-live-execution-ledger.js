@@ -680,8 +680,10 @@ export class OkxLiveExecutionLedger {
         }
       }
       const approvedUnits = moneyUnits(row.notional_usdt),approvedProposal=JSON.parse(row.proposal_json||"{}");
-      const expectedRemainingSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
+      const unfilledApprovedSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
+      const expectedRemainingSize=observation.parentTerminal===true?"0":unfilledApprovedSize;
       const remainingSize=observation.remainingSize??expectedRemainingSize;
+      if(observation.state==="FILLED"&&unfilledApprovedSize!=="0") fail("FILLED_SIZE_MISMATCH");
       if(!nonNegativeDecimalString(remainingSize)||compareDecimalStrings(remainingSize,expectedRemainingSize)!==0) fail("RECONCILIATION_SIZE_MISMATCH");
       if (cumulativeUnits === null || remainingUnits === null || positionUnits === null || reconciledFilledUnits === null || approvedUnits === null ||
           remainingUnits > approvedUnits ||
