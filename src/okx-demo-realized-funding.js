@@ -11,7 +11,7 @@ function decimal(value){return typeof value==="string"&&/^-?(?:0|[1-9]\d*)(?:\.\
  * cannot establish whether the position existed at the exact settlement instant.
  */
 export function applyOkxRealizedFundingToTrade(trade,{
- fundingHistory,markPriceHistory,contractSpec,contracts=1,side="long",
+ fundingHistory,markPriceHistory,contractSpec,contracts=1,side=trade?.side??"long",
  coverageStartTs,coverageEndTs
 }={}){
  if(!trade||!Number.isSafeInteger(trade.entryTimestamp)||!Number.isSafeInteger(trade.exitTimestamp)||
