@@ -108,7 +108,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    const expired=sqlRows(this.sql.exec("SELECT job_id FROM okx_demo_backtest_jobs WHERE expires_at<=? ORDER BY expires_at LIMIT 1",now))[0];
    if(expired)this.#deleteJob(expired.job_id);
    let job=sqlRows(this.sql.exec("SELECT * FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') ORDER BY created_at LIMIT 1"))[0];
-   if(!job)return;
+   if(!job){await this.ctx.storage.deleteAlarm();return;}
    if(job.expires_at<=now){this.#deleteJob(job.job_id);return;}
    try{
     const client=createOkxPublicSwapClient({fetchImpl:this.fetchImpl,timeoutMs:5000});
