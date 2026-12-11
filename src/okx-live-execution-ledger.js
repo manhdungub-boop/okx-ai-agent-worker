@@ -1113,7 +1113,7 @@ export class OkxLiveExecutionLedger {
       let details;
       try{details=JSON.parse(event.details_json);}catch{fail("STRATEGY_PNL_DETAILS_INVALID");}
       if(!details||typeof details!=="object"||Array.isArray(details))fail("STRATEGY_PNL_DETAILS_INVALID");
-      if(liquidationSubtypes.has(details.subtype)||(typeof details.tradeId==="string"&&/^-\\d+$/.test(details.tradeId))){
+      if(liquidationSubtypes.has(details.subtype)||(typeof details.tradeId==="string"&&/^-\d+$/.test(details.tradeId))){
         fail("STRATEGY_LIQUIDATION_RECONCILIATION_REQUIRED");
       }
     }
