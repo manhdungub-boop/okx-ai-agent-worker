@@ -27,8 +27,13 @@ export function applyOkxRealizedFundingToTrade(trade,{
     coverageStartTs>trade.entryTimestamp||coverageEndTs<trade.exitTimestamp)fail("FUNDING_HISTORY_COVERAGE_INCOMPLETE");
  if(!contractSpec||contractSpec.instrumentId!==instId||contractSpec.ctType!=="linear"||
     contractSpec.settleCcy!=="USDT"||!decimal(contractSpec.ctVal)||Number(contractSpec.ctVal)<=0||
-    typeof contractSpec.ctValCcy!=="string"||!contractSpec.ctValCcy)fail("FUNDING_CONTRACT_SPEC_INVALID");
- if(!positive(contracts)||!["long","short"].includes(side))fail("FUNDING_POSITION_SPEC_INVALID");
+    typeof contractSpec.baseCcy!=="string"||!contractSpec.baseCcy||
+    contractSpec.ctValCcy!==contractSpec.baseCcy||
+    !decimal(contractSpec.lotSz)||Number(contractSpec.lotSz)<=0||
+    !decimal(contractSpec.minSz)||Number(contractSpec.minSz)<=0)fail("FUNDING_CONTRACT_SPEC_INVALID");
+ if(!positive(contracts)||contracts<Number(contractSpec.minSz)||
+    Math.abs(contracts/Number(contractSpec.lotSz)-Math.round(contracts/Number(contractSpec.lotSz)))>1e-9||
+    !["long","short"].includes(side))fail("FUNDING_POSITION_SPEC_INVALID");
  const events=new Map();
  for(const row of fundingHistory.data){
   if(!row||row.instId!==instId||typeof row.fundingTime!=="string"||!/^\d{13}$/.test(row.fundingTime)||
