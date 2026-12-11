@@ -318,7 +318,7 @@ export class OkxLiveExecutionLedger {
       const instruments = new Set();
       const reservedInstruments = new Set();
       for (const p of open) {
-        const positionUnits = moneyUnits(p?.notionalUsdt);
+        const positionUnits = moneyUnitsUp(p?.notionalUsdt);
         if (!p || !text(p.instrumentId) || positionUnits === null || positionUnits <= 0) fail("INVALID_RECONCILED_POSITION");
         if (instruments.has(p.instrumentId)) fail("DUPLICATE_RECONCILED_POSITION");
         instruments.add(p.instrumentId); exposureUnits += positionUnits;
@@ -335,7 +335,7 @@ export class OkxLiveExecutionLedger {
       }
       if (instruments.has(canonical.instrumentId)) fail(reservedInstruments.has(canonical.instrumentId) ? "DUPLICATE_RESERVED_INSTRUMENT" : "DUPLICATE_OPEN_INSTRUMENT");
       if (instruments.size >= policy.maxConcurrentPositions) fail("CONCURRENT_POSITION_LIMIT");
-      const proposalUnits = moneyUnits(canonical.notionalUsdt), maxExposureUnits = moneyUnits(policy.maxAggregateExposureUsdt);
+      const proposalUnits = moneyUnitsUp(canonical.notionalUsdt), maxExposureUnits = moneyUnitsDown(policy.maxAggregateExposureUsdt);
       if (proposalUnits === null || proposalUnits <= 0 || maxExposureUnits === null || exposureUnits + proposalUnits > maxExposureUnits) fail("AGGREGATE_EXPOSURE_LIMIT");
       sql.exec("INSERT INTO okx_live_execution_intents (intent_id,scope_id,fingerprint,proposal_json,risk_snapshot_json,risk_policy_json,instrument_id,notional_usdt,reserved_notional_usdt,client_order_id,algo_client_order_id,state,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         intentId,this.scopeId,fingerprint,proposalJson,riskSnapshotJson,riskPolicyJson,canonical.instrumentId,canonical.notionalUsdt,canonical.notionalUsdt,canonical.clientOrderId,canonical.algoClientOrderId,STATES.AWAITING_APPROVAL,committedAt,expiresAt);
@@ -680,8 +680,10 @@ export class OkxLiveExecutionLedger {
         }
       }
       const approvedUnits = moneyUnits(row.notional_usdt),approvedProposal=JSON.parse(row.proposal_json||"{}");
-      const expectedRemainingSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
+      const unfilledApprovedSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
+      const expectedRemainingSize=observation.parentTerminal===true?"0":unfilledApprovedSize;
       const remainingSize=observation.remainingSize??expectedRemainingSize;
+      if(observation.state==="FILLED"&&unfilledApprovedSize!=="0") fail("FILLED_SIZE_MISMATCH");
       if(!nonNegativeDecimalString(remainingSize)||compareDecimalStrings(remainingSize,expectedRemainingSize)!==0) fail("RECONCILIATION_SIZE_MISMATCH");
       if (cumulativeUnits === null || remainingUnits === null || positionUnits === null || reconciledFilledUnits === null || approvedUnits === null ||
           remainingUnits > approvedUnits ||
