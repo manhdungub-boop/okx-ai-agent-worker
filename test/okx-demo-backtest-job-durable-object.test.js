@@ -78,6 +78,8 @@ test("resumes bounded pages, stores complete history, and finalizes read-only ba
  assert.equal(job.result.readOnly,true);
  assert.equal(job.result.ordersSubmitted,false);
  assert.equal(job.result.gate.passed,false);
+ await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000007",
+  ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now}),/BACKTEST_JOB_RATE_LIMITED/);
  assert.equal(await store.getAlarm(),now+24*HOUR);
  setNow(now+24*HOUR);await ledger.alarm();
  assert.equal(await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now:now+24*HOUR}),null);
