@@ -41,7 +41,7 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  side:"buy",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
-const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:["child-1"],
+const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
  sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
@@ -120,6 +120,15 @@ test("reconciles a partially reduced same-side position when the remaining quant
  assert.equal(observation.positionNotionalUsdt,2.5);
  assert.equal(calls.frozen.length,0);
 });
+test("live OCO with spawned child order IDs is not verified as ongoing protection",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[{...liveAlgo,ordIdList:["child-1"]}],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
+ });
+ await reconciler.reconcileIntent("intent-1");
+ assert.equal(calls.recorded[0].observation.protectionVerified,false);
+});
+
 test("effective TP/SL with canceled spawned child order is not verified as protection",async()=>{
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[{...liveAlgo,state:"effective"}],
