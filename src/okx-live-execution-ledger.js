@@ -1103,6 +1103,21 @@ export class OkxLiveExecutionLedger {
     let effectiveDayStart=dayStart,effectiveWeekStart=weekStart;
     if(effectiveDayStart===undefined){const offset=7*60*60*1000,localNow=now+offset;effectiveDayStart=Math.floor(localNow/86400000)*86400000-offset;const weekday=new Date(localNow).getUTCDay(),daysSinceMonday=(weekday+6)%7;effectiveWeekStart=effectiveDayStart-daysSinceMonday*86400000;}
     if(effectiveDayStart>now||effectiveWeekStart>effectiveDayStart) fail("STRATEGY_RISK_POLICY_MISMATCH");
+    // Re-check append-only historical fill metadata before exposing risk metrics.
+    // A liquidation/ADL may already sit below a completed import cursor, so a
+    // normalizer-only block cannot protect previously imported history.
+    const earliestLossWindowStart=Math.min(baseline.occurred_at,effectiveDayStart,effectiveWeekStart);
+    const historicalFills=rows(sql.exec("SELECT details_json FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='realized_pnl' AND source='okx_live_fills' AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at,event_id",
+      this.scopeId,earliestLossWindowStart,now));
+    const liquidationSubtypes=new Set(["100","101","102","103","104","105","106","107","125","126","127","128"]);
+    for(const event of historicalFills){
+      let details;
+      try{details=JSON.parse(event.details_json);}catch{fail("STRATEGY_PNL_DETAILS_INVALID");}
+      if(!details||typeof details!=="object"||Array.isArray(details))fail("STRATEGY_PNL_DETAILS_INVALID");
+      if(liquidationSubtypes.has(details.subtype)||(typeof details.tradeId==="string"&&/^-\d+$/.test(details.tradeId))){
+        fail("STRATEGY_LIQUIDATION_RECONCILIATION_REQUIRED");
+      }
+    }
     const pnl=rows(sql.exec("SELECT COALESCE(SUM(CASE WHEN occurred_at>=? AND occurred_at<=? AND pnl_usdt<0 THEN -pnl_usdt ELSE 0 END),0) AS daily_loss,COALESCE(SUM(CASE WHEN occurred_at>=? AND occurred_at<=? AND pnl_usdt<0 THEN -pnl_usdt ELSE 0 END),0) AS weekly_loss FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='realized_pnl'",
       effectiveDayStart,now,effectiveWeekStart,now,this.scopeId))[0];
     const snapshots=rows(sql.exec("SELECT occurred_at,equity_usdt FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at,event_id",this.scopeId,baseline.occurred_at,now));

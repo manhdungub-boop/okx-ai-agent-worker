@@ -923,3 +923,55 @@ test("legacy approved intents retain fingerprint and conservatively derive missi
   assert.equal(ledger.getIntent("intent-1").fingerprint,result.fingerprint);
  }finally{db.close();}
 });
+
+
+function seedRiskMetricsLedger(db,details,{occurredAt=now-2000,baselineAt=now-5000,snapshotAt=now-1000}={}){
+ const scope="live-account-scope-1",updated=now-1000;
+ const keys=["okx_live_fills:BTC-USDT-SWAP","okx_live_fills:ETH-USDT-SWAP","okx_live_funding:BTC-USDT-SWAP","okx_live_funding:ETH-USDT-SWAP"];
+ for(const key of keys){
+  db.prepare("INSERT INTO okx_live_strategy_import_streams(scope_id,stream_key,cursor_bill_id,complete,updated_at,pages_committed,rows_committed,baseline_high_water_bill_id) VALUES(?,?,?,1,?,1,1,?)").run(scope,key,"100",updated,"100");
+  db.prepare("INSERT INTO okx_live_incremental_refresh_state(scope_id,stream_key,last_successful_high_water_bill_id,target_high_water_bill_id,in_progress_after_bill_id,cycle_max_bill_id,status,cycle_started_at,updated_at,pages_committed,rows_committed) VALUES(?,?,?,?,NULL,?,'COMPLETE',?,?,1,1)").run(scope,key,"100","100","100",updated,updated);
+ }
+ db.prepare("INSERT INTO okx_live_strategy_equity_baseline(scope_id,baseline_id,occurred_at,equity_usdt,source,source_ref) VALUES(?,?,?,?,?,?)").run(scope,"baseline-risk-metrics",baselineAt,50,"OKX_LIVE_PRIVATE_READ","baseline-risk-metrics");
+ const equityDetails=JSON.stringify({currency:"USDT",accountingField:"balData.USDT.eq",totalEqIgnored:true,accountSnapshotTimestamp:snapshotAt,observedAt:snapshotAt});
+ db.prepare("INSERT INTO okx_live_strategy_risk_events(event_id,scope_id,event_type,occurred_at,pnl_usdt,equity_usdt,source,source_ref,details_json) VALUES(?,?,'equity_snapshot',?,NULL,?,?,?,?)").run("equity-snapshot-risk-metrics",scope,snapshotAt,50,"okx_live_account_position_risk","snapshot-risk-metrics",equityDetails);
+ db.prepare("INSERT INTO okx_live_strategy_risk_events(event_id,scope_id,event_type,occurred_at,pnl_usdt,equity_usdt,source,source_ref,details_json) VALUES(?,?,'realized_pnl',?, ?,NULL,?,?,?)").run("historical-fill-risk-metrics",scope,occurredAt,-0.5,"okx_live_fills","BTC-USDT-SWAP:100",JSON.stringify(details));
+}
+
+test("risk metrics fail closed on liquidation and ADL fills already persisted below a completed import cursor",()=>{
+ const cases=[
+  {details:{instrumentId:"BTC-USDT-SWAP",tradeId:"trade-100",subtype:"100"}},
+  {details:{instrumentId:"BTC-USDT-SWAP",tradeId:"trade-125",subtype:"125"}},
+  {details:{instrumentId:"BTC-USDT-SWAP",tradeId:"-1",subtype:"5"}},
+  // Monday liquidation predates Tuesday's first equity baseline but remains inside the weekly loss window.
+  {details:{instrumentId:"BTC-USDT-SWAP",tradeId:"trade-100",subtype:"100"},occurredAt:now-5000,baselineAt:now-1000,snapshotAt:now-500}
+ ];
+ for(const item of cases){
+  const {db,ledger}=fixture();
+  try{
+   seedRiskMetricsLedger(db,item.details,item);
+   assert.throws(()=>ledger.getRiskMetrics({now,dayStart:now-10000,weekStart:now-20000}),/STRATEGY_LIQUIDATION_RECONCILIATION_REQUIRED/);
+  }finally{db.close();}
+ }
+});
+
+test("risk metrics remain available for previously imported ordinary fills",()=>{
+ const {db,ledger}=fixture();
+ try{
+  seedRiskMetricsLedger(db,{instrumentId:"BTC-USDT-SWAP",tradeId:"trade-100",subtype:"5"});
+  const metrics=ledger.getRiskMetrics({now,dayStart:now-10000,weekStart:now-20000});
+  assert.equal(metrics.dailyRealizedLossUsdt,0.5);
+  assert.equal(metrics.weeklyRealizedLossUsdt,0.5);
+ }finally{db.close();}
+});
+
+
+test("risk metrics ignore liquidation records outside the baseline and all applicable loss windows",()=>{
+ const {db,ledger}=fixture();
+ try{
+  seedRiskMetricsLedger(db,{instrumentId:"BTC-USDT-SWAP",tradeId:"trade-100",subtype:"100"},{occurredAt:now-30000,baselineAt:now-25000,snapshotAt:now-1000});
+  const metrics=ledger.getRiskMetrics({now,dayStart:now-10000,weekStart:now-20000});
+  assert.equal(metrics.dailyRealizedLossUsdt,0);
+  assert.equal(metrics.weeklyRealizedLossUsdt,0);
+ }finally{db.close();}
+});
