@@ -56,7 +56,7 @@ export function createOkxDemoBacktestJobHandler({authenticateRequest,ledgerBindi
    const jobId=parts[parts.length-(cancel?2:1)];
    if(!validJobId(jobId))return json({error:"BACKTEST_JOB_NOT_FOUND"},404);
    const job=cancel
-    ?await stub.cancelJob({jobId,ownerSubject:reviewer.subject,now:clock()})
+    ?await stub.cancelJob({jobId,ownerSubject,now:clock()})
     :await stub.getJob({jobId,ownerSubject:reviewer.subject,now:clock()});
    if(!job)return json({error:"BACKTEST_JOB_NOT_FOUND"},404);
    return json({mode:"demo",readOnly:true,ordersSubmitted:false,job});
