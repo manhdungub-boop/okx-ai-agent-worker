@@ -74,7 +74,7 @@ async function requestJson(fetchImpl, path, timeoutMs) {
       fetchImpl, API_BASES[0] + path, path, controller
     );
     if (!response && lastNetworkError) {
-      const endpoint = path.startsWith("/api/v5/market/candles?")
+      const endpoint = (path.startsWith("/api/v5/market/candles?") || path.startsWith("/api/v5/market/history-candles?"))
         ? "CANDLES"
         : path.startsWith("/api/v5/market/ticker?")
           ? "TICKER"
@@ -106,7 +106,7 @@ async function requestJson(fetchImpl, path, timeoutMs) {
           chunk = await reader.read();
         } catch (error) {
           if (error?.name === "TypeError") {
-            const endpoint = path.startsWith("/api/v5/market/candles?")
+            const endpoint = (path.startsWith("/api/v5/market/candles?") || path.startsWith("/api/v5/market/history-candles?"))
               ? "CANDLES"
               : path.startsWith("/api/v5/market/ticker?")
                 ? "TICKER"
