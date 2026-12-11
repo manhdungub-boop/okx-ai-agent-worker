@@ -337,9 +337,14 @@ export class OkxLiveExecutionLedger {
       if (instruments.size >= policy.maxConcurrentPositions) fail("CONCURRENT_POSITION_LIMIT");
       const proposalUnits = moneyUnitsUp(canonical.notionalUsdt), maxExposureUnits = moneyUnitsDown(policy.maxAggregateExposureUsdt);
       if (proposalUnits === null || proposalUnits <= 0 || maxExposureUnits === null || exposureUnits + proposalUnits > maxExposureUnits) fail("AGGREGATE_EXPOSURE_LIMIT");
+      // Persist the conservatively rounded 1e-8 USDT value, not the higher-
+      // precision input. All later reservation and reconciliation readers can
+      // then recover the exact approved integer units without precision loss.
+      const storedNotionalUsdt=proposalUnits/100000000;
+      if(moneyUnits(storedNotionalUsdt)!==proposalUnits) fail("INVALID_STORED_RESERVATION");
       sql.exec("INSERT INTO okx_live_execution_intents (intent_id,scope_id,fingerprint,proposal_json,risk_snapshot_json,risk_policy_json,instrument_id,notional_usdt,reserved_notional_usdt,client_order_id,algo_client_order_id,state,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        intentId,this.scopeId,fingerprint,proposalJson,riskSnapshotJson,riskPolicyJson,canonical.instrumentId,canonical.notionalUsdt,canonical.notionalUsdt,canonical.clientOrderId,canonical.algoClientOrderId,STATES.AWAITING_APPROVAL,committedAt,expiresAt);
-      this.#event(sql,{intentId,type:"AWAITING_APPROVAL",now:committedAt,fingerprint,details:{notionalUsdt:canonical.notionalUsdt,instrumentId:canonical.instrumentId}});
+        intentId,this.scopeId,fingerprint,proposalJson,riskSnapshotJson,riskPolicyJson,canonical.instrumentId,storedNotionalUsdt,storedNotionalUsdt,canonical.clientOrderId,canonical.algoClientOrderId,STATES.AWAITING_APPROVAL,committedAt,expiresAt);
+      this.#event(sql,{intentId,type:"AWAITING_APPROVAL",now:committedAt,fingerprint,details:{notionalUsdt:storedNotionalUsdt,instrumentId:canonical.instrumentId}});
       return Object.freeze({intentId,fingerprint,state:STATES.AWAITING_APPROVAL,expiresAt});
     });
   }
