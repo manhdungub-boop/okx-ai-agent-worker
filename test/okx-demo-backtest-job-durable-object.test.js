@@ -26,9 +26,9 @@ function fixture({fetchImpl,windowMs=50*HOUR,maxPagesPerAlarm=8,maxRows=1000,bac
  gate:{passed:false,reason:"OUT_OF_SAMPLE_GATE_NOT_PASSED",fundingPaidUsdt:0,fundingReceivedUsdt:0}
 })}={}){
  let currentTime=now;
- let currentTime=now;\n const store=storage(),ctx={storage:store,blockConcurrencyWhile(callback){return callback();}};
+ const store=storage(),ctx={storage:store,blockConcurrencyWhile(callback){return callback();}};
  const Klass=createOkxDemoBacktestJobLedgerRpcClass(Base,{
-  fetchImpl,clock:()=>currentTime,windowMs,maxPagesPerAlarm,maxRows:1000,backtest
+  fetchImpl,clock:()=>currentTime,windowMs,maxPagesPerAlarm,maxRows,backtest
  });
  return {ledger:new Klass(ctx,{}),store,setNow(value){currentTime=value;}};
 }
