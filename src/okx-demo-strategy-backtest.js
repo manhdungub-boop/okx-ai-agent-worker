@@ -1,3 +1,4 @@
+import { applyOkxRealizedFundingToTrade } from "./okx-demo-realized-funding.js";
 const ALLOWED = new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
 const BAR_MS = 300000;
 function fail(code){throw new Error(code);}
@@ -41,7 +42,7 @@ function indicators(candles){
  }
  return {ema9,ema21,rsi14,atr14};
 }
-function runSegment(candles,ind,start,end,config){
+function runSegment(candles,ind,start,end,config,fundingContext){
  const trades=[];let i=Math.max(start,30);
  while(i<end-1){
   const prev=i-1,cur=i, rsi=ind.rsi14[cur],atr=ind.atr14[cur];
@@ -62,9 +63,11 @@ function runSegment(candles,ind,start,end,config){
   }
   const grossReturn=exitPrice/entry-1;
   const netReturn=grossReturn-config.roundTripFeeRate-config.roundTripSlippageRate;
-  trades.push(Object.freeze({entryTimestamp:candles[entryIndex].ts,exitTimestamp:candles[exitIndex].ts,
-   entryPrice:entry,exitPrice,stopPrice:stop,targetPrice:target,reason,
-   grossReturnPct:grossReturn*100,netReturnPct:netReturn*100,holdingBars:exitIndex-entryIndex}));
+  const baseTrade={instrumentId:config.instrumentId,side:"long",entryTimestamp:candles[entryIndex].ts,
+   exitTimestamp:candles[exitIndex].ts,entryPrice:entry,exitPrice,stopPrice:stop,targetPrice:target,reason,
+   grossReturnPct:grossReturn*100,netReturnPct:netReturn*100,holdingBars:exitIndex-entryIndex};
+  const funding=applyOkxRealizedFundingToTrade(baseTrade,fundingContext);
+  trades.push(Object.freeze({...baseTrade,...funding}));
   i=Math.max(i+1,exitIndex+1);
  }
  return trades;
@@ -86,7 +89,7 @@ function metrics(trades){
  * When stop and target occur inside the same candle, stop is assumed first.
  * Costs are deducted on every round trip. No order or approval methods exist.
  */
-export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>Date.now(),
+export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>Date.now(),\n fundingHistory,markPriceHistory,contractSpec,
  trainFraction=0.7,roundTripFeeRate=0.001,roundTripSlippageRate=0.001,
  stopAtr=1.5,targetAtr=3,maxHoldingBars=48,minOutOfSampleTrades=30,
  minProfitFactor=1.2,maxOutOfSampleDrawdownPct=5}={}){
@@ -100,13 +103,15 @@ export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>
    !finite(minProfitFactor)||minProfitFactor<=0||!finite(maxOutOfSampleDrawdownPct)||maxOutOfSampleDrawdownPct<=0)
   fail("INVALID_BACKTEST_CONFIGURATION");
  const candles=parseCandles(payload,instrumentId),now=clock();
+ const fundingContext={fundingHistory,markPriceHistory,contractSpec,contracts:1,side:"long",
+  coverageStartTs:candles[0].ts,coverageEndTs:candles.at(-1).ts};
  if(!Number.isSafeInteger(now)||now<=0||candles.at(-1).ts>now||now-(candles.at(-1).ts+BAR_MS)>BAR_MS*3)
   fail("HISTORICAL_CANDLE_DATA_STALE");
  const split=Math.floor(candles.length*trainFraction);
  const ind=indicators(candles);
- const config={roundTripFeeRate,roundTripSlippageRate,stopAtr,targetAtr,maxHoldingBars};
- const inSample=runSegment(candles,ind,30,split,config);
- const outOfSample=runSegment(candles,ind,split,candles.length,config);
+ const config={instrumentId,roundTripFeeRate,roundTripSlippageRate,stopAtr,targetAtr,maxHoldingBars};
+ const inSample=runSegment(candles,ind,30,split,config,fundingContext);
+ const outOfSample=runSegment(candles,ind,split,candles.length,config,fundingContext);
  const inMetrics=metrics(inSample),outMetrics=metrics(outOfSample);
  const passed=outMetrics.tradeCount>=minOutOfSampleTrades&&outMetrics.expectancyPct>0&&
   outMetrics.profitFactor>=minProfitFactor&&outMetrics.maxDrawdownPct<=maxOutOfSampleDrawdownPct;
@@ -115,9 +120,13 @@ export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>
   strategy:"EMA_CROSS_LONG_V1",bar:"5m",instrumentId,candleCount:candles.length,
   trainFraction,splitTimestamp:candles[split].ts,
   assumptions:Object.freeze({entry:"NEXT_CANDLE_OPEN",stopAtr,targetAtr,maxHoldingBars,
-   roundTripFeeRate,roundTripSlippageRate,sameCandleBarrierOrder:"STOP_FIRST"}),
+   roundTripFeeRate,roundTripSlippageRate,sameCandleBarrierOrder:"STOP_FIRST",
+   fundingSource:"OKX_REALIZED_RATE_AND_HISTORICAL_MARK_PRICE",fundingContracts:1,
+   fundingContractValue:contractSpec.ctVal,fundingSettlementPrice:"EXACT_1H_MARK_CANDLE_OPEN"}),
   inSample:Object.freeze({metrics:inMetrics,trades:Object.freeze(inSample)}),
   outOfSample:Object.freeze({metrics:outMetrics,trades:Object.freeze(outOfSample)}),
   gate:Object.freeze({minOutOfSampleTrades,minProfitFactor,maxOutOfSampleDrawdownPct,
-   passed,reason:passed?"OUT_OF_SAMPLE_GATE_PASSED":"OUT_OF_SAMPLE_GATE_NOT_PASSED"})});
+   passed,reason:passed?"OUT_OF_SAMPLE_GATE_PASSED":"OUT_OF_SAMPLE_GATE_NOT_PASSED",
+   fundingPaidUsdt:outOfSample.reduce((sum,t)=>sum+t.fundingPaidUsdt,0),
+   fundingReceivedUsdt:outOfSample.reduce((sum,t)=>sum+t.fundingReceivedUsdt,0)})});
 }
