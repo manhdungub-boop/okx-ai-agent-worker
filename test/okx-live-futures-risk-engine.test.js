@@ -138,3 +138,22 @@ test("Live risk evaluator handles binary-float addition at exact daily hard-stop
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: observedLoss }, policy, now),
     { approved: false, reasons: ["DAILY_LOSS_STOP"] });
 });
+
+
+test("Live risk evaluator compares reward-risk thresholds without floating-point division approval drift", () => {
+  const edgeProposal = {
+    ...proposal, leverage: 1, contracts: 1, contractValue: 1, entryPrice: 1, markPrice: 1,
+    stopLossPrice: 0.999999999, takeProfitPrice: 1.0000001,
+    liquidationPrice: 0.9
+  };
+  const edgePolicy = {
+    ...EXAMPLE_LIVE_FUTURES_POLICY, capitalUsdt: 10, maxLossPerTradeUsdt: 0.1,
+    dailyLossLimitUsdt: 1, weeklyLossLimitUsdt: 2, maxDrawdownUsdt: 5,
+    maxPositionNotionalUsdt: 2, maxAggregateExposureUsdt: 2, maxLeverage: 1,
+    minRewardRisk: 10 / 3, minLiquidationBufferPct: 0,
+    roundTripFeeReserveRate: 2.9e-8, fundingReserveRate: 0
+  };
+  const edgeState = { ...state, equityUsdt: 10 };
+  const result = evaluateLiveFuturesProposal(edgeProposal, edgeState, edgePolicy, now);
+  assert.deepEqual(result, { approved: false, reasons: ["REWARD_RISK_TOO_LOW"] });
+});

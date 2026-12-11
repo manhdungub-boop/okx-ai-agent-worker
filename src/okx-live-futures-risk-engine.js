@@ -47,6 +47,22 @@ const moneyUnits = (value, roundUp) => {
 };
 const moneyUnitsUp = value => moneyUnits(value, true);
 const moneyUnitsDown = value => moneyUnits(value, false);
+const decimalFraction = value => {
+  if (!positive(value)) return null;
+  const match = String(value).match(/^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+  if (!match) return null;
+  const fraction = match[2] || "";
+  const digits = BigInt((match[1] + fraction).replace(/^0+(?=\d)/, ""));
+  const shift = Number(match[3] || 0) - fraction.length;
+  return shift >= 0
+    ? { numerator: digits * (10n ** BigInt(shift)), denominator: 1n }
+    : { numerator: digits, denominator: 10n ** BigInt(-shift) };
+};
+const meetsRewardRisk = (rewardUnits, lossUnits, minimum) => {
+  const threshold = decimalFraction(minimum);
+  return threshold !== null &&
+    BigInt(rewardUnits) * threshold.denominator >= BigInt(lossUnits) * threshold.numerator;
+};
 const deny = reason => ({ approved: false, reasons: [reason] });
 const validPolicy = p =>
   p && typeof p === "object" &&
@@ -196,7 +212,7 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
   if (!Number.isSafeInteger(exposureUnits + notionalUnits) || exposureUnits + notionalUnits > aggregateLimitUnits) return deny("AGGREGATE_EXPOSURE_LIMIT");
   if (!Number.isSafeInteger(usedMarginUnits + marginUnits) || usedMarginUnits + marginUnits > riskCapitalUnits) return deny("INSUFFICIENT_LIVE_MARGIN");
   const rewardRisk = grossRewardUnits / modeledLossUnits;
-  if (!Number.isFinite(rewardRisk) || rewardRisk < policy.minRewardRisk) return deny("REWARD_RISK_TOO_LOW");
+  if (!Number.isFinite(rewardRisk) || !meetsRewardRisk(grossRewardUnits, modeledLossUnits, policy.minRewardRisk)) return deny("REWARD_RISK_TOO_LOW");
 
   return {
     approved: true,
