@@ -101,9 +101,16 @@ test("rejects a second active job and supports reviewer cancellation",async()=>{
 });
 
 test("fails closed on empty history page and unsupported instrument",async()=>{
- const {ledger}=fixture({fetchImpl:async()=>new Response(JSON.stringify({code:"0",data:[]}),{
-  status:200,headers:{"content-type":"application/json"}
- })});
+ const {ledger}=fixture({fetchImpl:async url=>{
+  const path=new URL(url).pathname;
+  const data=path==="/api/v5/public/instruments"
+   ?[{instType:"SWAP",instId:"BTC-USDT-SWAP",state:"live",ctType:"linear",settleCcy:"USDT",
+      baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1"}]
+   :[];
+  return new Response(JSON.stringify({code:"0",data}),{
+   status:200,headers:{"content-type":"application/json"}
+  });
+ }});
  const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000005",instrumentId:"BTC-USDT-SWAP",now});
  await ledger.alarm();
  const job=await ledger.getJob({jobId:started.jobId,now});
