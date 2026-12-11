@@ -34,6 +34,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    this.ctx=ctx;this.sql=sql;this.fetchImpl=fetchImpl;this.clock=clock;
    this.windowMs=windowMs;this.maxPagesPerAlarm=maxPagesPerAlarm;this.maxRows=maxRows;this.backtest=backtest;
    this.ready=ctx.blockConcurrencyWhile(()=>{
+    sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_job_control (id INTEGER PRIMARY KEY CHECK(id=1),last_started_at INTEGER NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_jobs (job_id TEXT PRIMARY KEY,owner_subject TEXT NOT NULL,instrument_id TEXT NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,target_start_ts INTEGER NOT NULL,target_end_ts INTEGER NOT NULL,candle_cursor TEXT,funding_cursor TEXT,mark_cursor TEXT,candle_done INTEGER NOT NULL DEFAULT 0,funding_done INTEGER NOT NULL DEFAULT 0,mark_done INTEGER NOT NULL DEFAULT 0,pages_fetched INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,contract_spec_json TEXT,result_json TEXT,error_code TEXT)");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_candles (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_funding (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
@@ -67,10 +68,13 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
     fail("BACKTEST_JOB_INPUT_INVALID");
    const active=sqlRows(this.sql.exec("SELECT job_id,status,expires_at FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') AND expires_at > ? LIMIT 1",now))[0];
    if(active)fail("BACKTEST_JOB_ALREADY_RUNNING");
+   const control=sqlRows(this.sql.exec("SELECT last_started_at FROM okx_demo_backtest_job_control WHERE id=1"))[0];
+   if(control&&now-control.last_started_at<JOB_TTL_MS)fail("BACKTEST_JOB_RATE_LIMITED");
    this.ctx.storage.transactionSync(()=>{
     for(const table of ["okx_demo_backtest_candles","okx_demo_backtest_funding","okx_demo_backtest_marks"])
      this.sql.exec("DELETE FROM "+table+" WHERE job_id IN (SELECT job_id FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED'))",now);
     this.sql.exec("DELETE FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED')",now);
+    this.sql.exec("INSERT INTO okx_demo_backtest_job_control (id,last_started_at) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET last_started_at=excluded.last_started_at",now);
     this.sql.exec("INSERT INTO okx_demo_backtest_jobs (job_id,owner_subject,instrument_id,status,created_at,updated_at,expires_at,target_start_ts,target_end_ts) VALUES (?,?,?,?,?,?,?,?,?)",
      jobId,ownerSubject,instrumentId,"QUEUED",now,now,now+JOB_TTL_MS,Math.floor((now-this.windowMs)/BAR_MS)*BAR_MS,now);
    });
