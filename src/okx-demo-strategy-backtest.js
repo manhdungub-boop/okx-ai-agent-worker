@@ -124,7 +124,7 @@ export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>
   assumptions:Object.freeze({entry:"NEXT_CANDLE_OPEN",stopAtr,targetAtr,maxHoldingBars,
    roundTripFeeRate,roundTripSlippageRate,sameCandleBarrierOrder:"STOP_FIRST",
    fundingSource:"OKX_REALIZED_RATE_AND_HISTORICAL_MARK_PRICE",fundingContracts:1,
-   fundingContractValue:contractSpec.ctVal,fundingSettlementPrice:"EXACT_1H_MARK_CANDLE_OPEN"}),
+   fundingContractValue:contractSpec.ctVal,fundingSettlementPrice:"MARK_PRICE_1H_CANDLE_OPEN_AT_FUNDING_TIME",fundingPricePrecision:"1H_MARK_CANDLE_OPEN_PROXY"}),
   inSample:Object.freeze({metrics:inMetrics,trades:Object.freeze(inSample)}),
   outOfSample:Object.freeze({metrics:outMetrics,trades:Object.freeze(outOfSample)}),
   gate:Object.freeze({minOutOfSampleTrades,minProfitFactor,maxOutOfSampleDrawdownPct,
