@@ -31,8 +31,11 @@ export async function runOkxLiveAccountingCronWorker(env, fetchImpl = globalThis
     method: "POST",
     headers: { authorization: `Bearer ${env.CRON_TOKEN}`, "content-type": "application/json" },
     body: "{}",
-    redirect: "error"
+    redirect: "manual"
   });
+  if ([301,302,303,307,308].includes(response?.status)) {
+    fail("LIVE_ACCOUNTING_CRON_REDIRECT_REJECTED");
+  }
   let body;
   try { body = await response.json(); }
   catch { fail("LIVE_ACCOUNTING_CRON_RESPONSE_INVALID"); }
