@@ -128,7 +128,7 @@ export function createOkxLiveOrderReconciler({
       const cumulativeFilledNotionalUsdt=hasFills
         ? moneyProduct([filledSize,proposal.contractValue,averagePrice]) : 0;
       const terminal=["FILLED","CANCELED","REJECTED"].includes(state);
-      const remainingContracts=terminal ? "0" : subtractDecimal(order.sz,filledSize);
+      const remainingContracts=subtractDecimal(order.sz,filledSize);
       const remainingOrderNotionalUsdt=terminal ? 0 :
         moneyProduct([remainingContracts,proposal.contractValue,proposal.px]);
 
