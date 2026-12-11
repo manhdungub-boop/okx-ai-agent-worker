@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { runOkxDemoStrategyBacktest } from "../src/okx-demo-strategy-backtest.js";
 
 const now=1800000000000;
-function fundingContext(){return {\n fundingHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",complete:true,data:[]},\n markPriceHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",bar:"1H",data:[]},\n contractSpec:{instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"}\n};}\nfunction payload(count=1200){
+function fundingContext(){return {
+ fundingHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",complete:true,data:[]},
+ markPriceHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:"BTC-USDT-SWAP",bar:"1H",data:[]},
+ contractSpec:{instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"}
+};}
+function payload(count=1200){
  const data=[];
  let prior=50000;
  for(let i=0;i<count;i++){
@@ -36,20 +41,20 @@ test("runs chronological in-sample and out-of-sample backtest without any execut
 test("fails closed on untrusted, stale, gapped, or too-short historical candles",()=>{
  const good=payload();
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:{...good,source:"caller"},clock:()=>now}),/TRUSTED_HISTORY_CANDLES_REQUIRED/);
+  payload:{...good,source:"caller"},clock:()=>now,...fundingContext()}),/TRUSTED_HISTORY_CANDLES_REQUIRED/);
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:payload(400),clock:()=>now}),/HISTORICAL_CANDLE_COUNT_INVALID/);
+  payload:payload(400),clock:()=>now,...fundingContext()}),/HISTORICAL_CANDLE_COUNT_INVALID/);
  const stale=payload();stale.data[stale.data.length-1][0]=String(now-10000000);
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:stale,clock:()=>now}),/HISTORICAL_CANDLE_DATA_STALE|HISTORICAL_CANDLE_GAP|HISTORICAL_CANDLE_INVALID/);
+  payload:stale,clock:()=>now,...fundingContext()}),/HISTORICAL_CANDLE_DATA_STALE|HISTORICAL_CANDLE_GAP|HISTORICAL_CANDLE_INVALID/);
 });
 
 test("rejects unsupported instrument and invalid strategy assumptions",()=>{
  const good=payload();
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"DOGE-USDT-SWAP",
-  payload:good,clock:()=>now}),/TRUSTED_HISTORY_CANDLES_REQUIRED/);
+  payload:good,clock:()=>now,...fundingContext()}),/TRUSTED_HISTORY_CANDLES_REQUIRED/);
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:good,clock:()=>now,targetAtr:1}),/INVALID_BACKTEST_CONFIGURATION/);
+  payload:good,clock:()=>now,...fundingContext(),targetAtr:1}),/INVALID_BACKTEST_CONFIGURATION/);
 });
 
 
@@ -57,9 +62,9 @@ test("rejects unaligned and duplicate 5m candle timestamps",()=>{
  const unaligned=payload();
  unaligned.data[500][0]=String(Number(unaligned.data[500][0])+1000);
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:unaligned,clock:()=>now}),/HISTORICAL_CANDLE_INVALID/);
+  payload:unaligned,clock:()=>now,...fundingContext()}),/HISTORICAL_CANDLE_INVALID/);
  const duplicate=payload();
  duplicate.data[500][0]=duplicate.data[499][0];
  assert.throws(()=>runOkxDemoStrategyBacktest({mode:"demo",instrumentId:"BTC-USDT-SWAP",
-  payload:duplicate,clock:()=>now}),/HISTORICAL_CANDLE_DUPLICATE_TIMESTAMP/);
+  payload:duplicate,clock:()=>now,...fundingContext()}),/HISTORICAL_CANDLE_DUPLICATE_TIMESTAMP/);
 });
