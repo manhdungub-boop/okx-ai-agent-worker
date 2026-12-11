@@ -21,7 +21,7 @@ function subtractDecimal(a,b) {
   const whole=units/base, fraction=(units%base).toString().padStart(scale,"0").replace(/0+$/,"");
   return fraction ? whole.toString()+"."+fraction : whole.toString();
 }
-function moneyProduct(values) {
+function moneyProduct(values,rounding="nearest") {
   const parts=values.map(value=>parseDecimal(String(value),"INVALID_NOTIONAL_COMPONENT"));
   const product=parts.reduce((total,part)=>total*part.units,1n);
   const scale=parts.reduce((total,part)=>total+part.scale,0);
@@ -30,7 +30,7 @@ function moneyProduct(values) {
   if(scale<=targetScale) units=product*(10n**BigInt(targetScale-scale));
   else {
     const divisor=10n**BigInt(scale-targetScale);
-    units=(product + divisor/2n)/divisor;
+    units=rounding==="up"?(product+divisor-1n)/divisor:(product+divisor/2n)/divisor;
   }
   if(units>BigInt(Number.MAX_SAFE_INTEGER)) fail("NOTIONAL_OVERFLOW");
   return Number(units)/100000000;
@@ -162,16 +162,19 @@ export function createOkxLiveOrderReconciler({
         if(matchingRisk.length>1) fail("AMBIGUOUS_INSTRUMENT_POSITION");
         positionRisk=matchingRisk[0]||null;
       }
-      const positionNotionalUsdt=matchingPositions.length ? numericMoney(matchingPositions[0].notionalUsdt) : 0;
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
+      // Keep the account-wide instrument notional for risk limits in riskState,
+      // but use only this intent's hedge side for protection and reconciliation.
+      // An unrelated opposite-side position must not make an unfilled intent
+      // appear exposed or trigger a false protection failure.
+      const positionNotionalUsdt=positionRisk
+        ? moneyProduct([positionContracts,proposal.contractValue,String(positionRisk.markPrice)],"up")
+        : 0;
       const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
-      // The account position is an aggregate, not an order-sized lot. Once a
-      // fresh snapshot includes the exchange order update, any positive same-side
-      // position is reflected exposure; TP/SL must still match its current size.
       let positionReconciled=snapshotIncludesOrderUpdate && (hasFills
         ? !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
-        : !positionRisk && positionNotionalUsdt===0);
+        : !positionRisk);
       // positions-history has no order/client-order identifier. Similar
       // instrument/side/time/size is not sufficient to attribute a close to
       // this intent; retain the reservation until independent attribution exists.
