@@ -89,7 +89,8 @@ function metrics(trades){
  * When stop and target occur inside the same candle, stop is assumed first.
  * Costs are deducted on every round trip. No order or approval methods exist.
  */
-export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>Date.now(),\n fundingHistory,markPriceHistory,contractSpec,
+export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>Date.now(),
+ fundingHistory,markPriceHistory,contractSpec,
  trainFraction=0.7,roundTripFeeRate=0.001,roundTripSlippageRate=0.001,
  stopAtr=1.5,targetAtr=3,maxHoldingBars=48,minOutOfSampleTrades=30,
  minProfitFactor=1.2,maxOutOfSampleDrawdownPct=5}={}){
