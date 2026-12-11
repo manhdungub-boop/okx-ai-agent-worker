@@ -822,3 +822,22 @@ test("reconciles a short sell fill with favorable price improvement above the ap
   assert.equal(ledger.getIntent("short-improve").reserved_notional_usdt,0);
  }finally{db.close();}
 });
+
+
+test("legacy approved intents derive a conservative loss budget without changing their fingerprint",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result}=await prepared(ledger);
+  const original=ledger.getIntent("intent-1");
+  ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority,now});
+  const stored=JSON.parse(db.prepare("SELECT proposal_json FROM okx_live_execution_intents WHERE intent_id=?").get("intent-1").proposal_json);
+  delete stored.modeledLossUnits;
+  db.prepare("UPDATE okx_live_execution_intents SET proposal_json=? WHERE intent_id=?").run(JSON.stringify(stored),"intent-1");
+  assert.equal(ledger.getIntent("intent-1").fingerprint,result.fingerprint);
+  const claim=ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,
+   reconciledState:{observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50},policy,now});
+  assert.equal(claim.claimed,true);
+  assert.equal(claim.state,S.SUBMITTING);
+  assert.equal(ledger.getIntent("intent-1").fingerprint,original.fingerprint);
+ }finally{db.close();}
+});
