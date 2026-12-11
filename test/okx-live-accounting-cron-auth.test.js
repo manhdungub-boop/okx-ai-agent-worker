@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createOkxLiveAccountingCronAuthHandler } from "../src/okx-live-accounting-cron-auth.js";
+import { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
 
 const token = "a".repeat(48);
 const env = { OKX_LIVE_ACCOUNTING_CRON_TOKEN: token, OKX_LIVE_ACCOUNTING_CRON_ENABLED: "true", OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1" };
@@ -44,4 +45,26 @@ test("internal accounting cron fails closed on incomplete history or runner erro
   const a = await incomplete(request(), env); const b = await failed(request(), env);
   assert.equal(a.status, 503); assert.equal((await a.json()).status, "INCOMPLETE");
   assert.equal(b.status, 503); assert.equal((await b.json()).error, "NETWORK_FAIL");
+});
+
+
+test("scheduler accepts the authenticated Cron wrapper's allowlisted fresh snapshot response", async () => {
+  const now = 1800000000000;
+  const latestEquitySnapshotAt = now - 250;
+  const authHandler = createOkxLiveAccountingCronAuthHandler({ runCron: async () => ({
+    status:"OK", completedPnlStreams:4, equitySnapshotRecorded:true,
+    equitySnapshotDuplicate:false, latestEquitySnapshotAt,
+    equityUsdt:999, accountPayload:{private:true}
+  }) });
+  const schedulerEnv = {
+    PREVIEW_URL:"https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron",
+    CRON_TOKEN:token
+  };
+  const result = await runOkxLiveAccountingCronWorker(schedulerEnv, async (target, options) =>
+    authHandler(new Request(target, options), env), () => now);
+  assert.deepEqual(result, {
+    status:"OK", completedPnlStreams:4, equitySnapshotRecorded:true,
+    equitySnapshotDuplicate:false, latestEquitySnapshotAt,
+    equitySnapshotAgeMs:250
+  });
 });
