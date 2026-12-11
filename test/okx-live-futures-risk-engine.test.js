@@ -114,3 +114,18 @@ test("Live risk evaluator rejects missing or malformed pending-order snapshots",
   assert.deepEqual(evaluateLiveFuturesProposal(proposal,{...state,openOrders:[{instrumentId:"ETH-USDT-SWAP",reduceOnly:false}]},EXAMPLE_LIVE_FUTURES_POLICY,now),
     {approved:false,reasons:["INVALID_LIVE_OPEN_ORDER_STATE"]});
 });
+
+
+test("Live risk evaluator uses conservative fixed-point units at loss-budget boundaries", () => {
+  // The base proposal models 0.11 USDT of loss; binary floats can represent the sum slightly above 0.11.
+  const policy = { ...EXAMPLE_LIVE_FUTURES_POLICY, maxLossPerTradeUsdt: 0.12 };
+  assert.equal(evaluateLiveFuturesProposal(proposal, state, policy, now).approved, true);
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, state, { ...policy, maxLossPerTradeUsdt: 0.109999999 }, now),
+    { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: 0.39 }, policy, now),
+    { approved: false, reasons: ["DAILY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, weeklyRealizedLossUsdt: 0.89 }, policy, now),
+    { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, strategyDrawdownUsdt: 2.39 }, policy, now),
+    { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
+});
