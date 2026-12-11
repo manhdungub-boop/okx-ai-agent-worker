@@ -1,6 +1,19 @@
-const PREVIEW_ACCOUNTING_URL = "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
+const PREVIEW_ACCOUNTING_PATH = "/api/internal/live/accounting/cron";
+const ALLOWED_PREVIEW_HOST = /^(?:[a-f0-9]{8}|preview-[a-z0-9-]+)-okx-ai-agent-preview\.okx-ai-agent-preview\.workers\.dev$/;
 
 function fail(code) { throw new Error(code); }
+
+function resolvePreviewAccountingUrl(value) {
+  if (typeof value !== "string" || value.length > 512) fail("LIVE_ACCOUNTING_CRON_CONFIG_INVALID");
+  let target;
+  try { target = new URL(value); } catch { fail("LIVE_ACCOUNTING_CRON_CONFIG_INVALID"); }
+  if (target.protocol !== "https:" || !ALLOWED_PREVIEW_HOST.test(target.hostname) ||
+      target.port !== "" || target.username !== "" || target.password !== "" ||
+      target.pathname !== PREVIEW_ACCOUNTING_PATH || target.search !== "" || target.hash !== "") {
+    fail("LIVE_ACCOUNTING_CRON_CONFIG_INVALID");
+  }
+  return target.href;
+}
 
 /**
  * The dedicated scheduler Worker has no OKX credentials or order capability.
@@ -8,13 +21,13 @@ function fail(code) { throw new Error(code); }
  * the GET-only OKX accounting importer and separate Live ledger reside.
  */
 export async function runOkxLiveAccountingCronWorker(env, fetchImpl = globalThis.fetch, clock = () => Date.now(), maxEquitySnapshotAgeMs = 60000) {
-  if (env?.PREVIEW_URL !== PREVIEW_ACCOUNTING_URL ||
-      typeof env?.CRON_TOKEN !== "string" || env.CRON_TOKEN.length < 40 ||
+  const previewAccountingUrl = resolvePreviewAccountingUrl(env?.PREVIEW_URL);
+  if (typeof env?.CRON_TOKEN !== "string" || env.CRON_TOKEN.length < 40 ||
       typeof fetchImpl !== "function" || typeof clock !== "function" ||
       !Number.isSafeInteger(maxEquitySnapshotAgeMs) || maxEquitySnapshotAgeMs < 1) {
     fail("LIVE_ACCOUNTING_CRON_CONFIG_INVALID");
   }
-  const response = await fetchImpl(PREVIEW_ACCOUNTING_URL, {
+  const response = await fetchImpl(previewAccountingUrl, {
     method: "POST",
     headers: { authorization: `Bearer ${env.CRON_TOKEN}`, "content-type": "application/json" },
     body: "{}",
