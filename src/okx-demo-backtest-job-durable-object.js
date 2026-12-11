@@ -71,8 +71,8 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
     for(const table of ["okx_demo_backtest_candles","okx_demo_backtest_funding","okx_demo_backtest_marks"])
      this.sql.exec("DELETE FROM "+table+" WHERE job_id IN (SELECT job_id FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED'))",now);
     this.sql.exec("DELETE FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED')",now);
-    this.sql.exec("INSERT INTO okx_demo_backtest_jobs (job_id,instrument_id,status,created_at,updated_at,expires_at,target_start_ts,target_end_ts) VALUES (?,?,?,?,?,?,?,?)",
-     jobId,instrumentId,"QUEUED",now,now,now+JOB_TTL_MS,Math.floor((now-this.windowMs)/BAR_MS)*BAR_MS,now);
+    this.sql.exec("INSERT INTO okx_demo_backtest_jobs (job_id,owner_subject,instrument_id,status,created_at,updated_at,expires_at,target_start_ts,target_end_ts) VALUES (?,?,?,?,?,?,?,?,?)",
+     jobId,ownerSubject,instrumentId,"QUEUED",now,now,now+JOB_TTL_MS,Math.floor((now-this.windowMs)/BAR_MS)*BAR_MS,now);
    });
    await this.ctx.storage.setAlarm(now+1000);
    return this.#publicJob(this.#job(jobId));
@@ -80,15 +80,17 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
 
   async getJob({jobId,ownerSubject,now=this.clock()}={}){
    await this.ready;
-   if(!validJobId(jobId)||!Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
-   const row=this.#job(jobId);
+   if(!validJobId(jobId)||typeof ownerSubject!=="string"||!ownerSubject.trim()||ownerSubject.length>256||
+      !Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
+   const row=sqlRows(this.sql.exec("SELECT * FROM okx_demo_backtest_jobs WHERE job_id=? AND owner_subject=?",jobId,ownerSubject))[0];
    if(!row||row.expires_at<=now)return null;
    return this.#publicJob(row);
   }
 
   async cancelJob({jobId,ownerSubject,now=this.clock()}={}){
    await this.ready;
-   if(!validJobId(jobId)||!Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
+   if(!validJobId(jobId)||typeof ownerSubject!=="string"||!ownerSubject.trim()||ownerSubject.length>256||
+      !Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
    const row=sqlRows(this.sql.exec("SELECT * FROM okx_demo_backtest_jobs WHERE job_id=? AND owner_subject=?",jobId,ownerSubject))[0];
    if(!row)return null;
    if(["QUEUED","RUNNING"].includes(row.status)){
