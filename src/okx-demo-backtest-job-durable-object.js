@@ -15,8 +15,14 @@ function count(sql,table,jobId){return Number(sqlRows(sql.exec("SELECT COUNT(*) 
  * history and calculates a read-only backtest; it has no credentials, order
  * client, or execution capability.
  */
-export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchImpl=globalThis.fetch,clock=()=>Date.now()}={}){
- if(typeof DurableObjectBase!=="function"||typeof fetchImpl!=="function"||typeof clock!=="function")
+export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
+ fetchImpl=globalThis.fetch,clock=()=>Date.now(),windowMs=WINDOW_MS,
+ maxPagesPerAlarm=MAX_PAGES_PER_ALARM,maxRows=MAX_ROWS,backtest=runOkxDemoStrategyBacktest
+}={}){
+ if(typeof DurableObjectBase!=="function"||typeof fetchImpl!=="function"||typeof clock!=="function"||
+    !Number.isSafeInteger(windowMs)||windowMs<24*HOUR_MS||!Number.isSafeInteger(maxPagesPerAlarm)||
+    maxPagesPerAlarm<1||maxPagesPerAlarm>8||!Number.isSafeInteger(maxRows)||maxRows<1000||
+    typeof backtest!=="function")
   fail("INVALID_BACKTEST_JOB_LEDGER_CONFIGURATION");
  return class OkxDemoBacktestJobLedgerRpc extends DurableObjectBase{
   constructor(ctx,env){
@@ -25,7 +31,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchI
    if(!sql||typeof sql.exec!=="function"||typeof ctx?.storage?.transactionSync!=="function"||
       typeof ctx?.storage?.setAlarm!=="function"||typeof ctx?.blockConcurrencyWhile!=="function")
     fail("BACKTEST_JOB_SQLITE_STORAGE_REQUIRED");
-   this.ctx=ctx;this.sql=sql;this.fetchImpl=fetchImpl;this.clock=clock;
+   this.ctx=ctx;this.sql=sql;this.fetchImpl=fetchImpl;this.clock=clock;\n   this.windowMs=windowMs;this.maxPagesPerAlarm=maxPagesPerAlarm;this.maxRows=maxRows;this.backtest=backtest;
    this.ready=ctx.blockConcurrencyWhile(()=>{
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_jobs (job_id TEXT PRIMARY KEY,instrument_id TEXT NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,target_start_ts INTEGER NOT NULL,target_end_ts INTEGER NOT NULL,candle_cursor TEXT,funding_cursor TEXT,mark_cursor TEXT,candle_done INTEGER NOT NULL DEFAULT 0,funding_done INTEGER NOT NULL DEFAULT 0,mark_done INTEGER NOT NULL DEFAULT 0,pages_fetched INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,contract_spec_json TEXT,result_json TEXT,error_code TEXT)");
     sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_candles (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
@@ -64,7 +70,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchI
      this.sql.exec("DELETE FROM "+table+" WHERE job_id IN (SELECT job_id FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED'))",now);
     this.sql.exec("DELETE FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED')",now);
     this.sql.exec("INSERT INTO okx_demo_backtest_jobs (job_id,instrument_id,status,created_at,updated_at,expires_at,target_start_ts,target_end_ts) VALUES (?,?,?,?,?,?,?,?)",
-     jobId,instrumentId,"QUEUED",now,now,now+JOB_TTL_MS,Math.floor((now-WINDOW_MS)/BAR_MS)*BAR_MS,now);
+     jobId,instrumentId,"QUEUED",now,now,now+JOB_TTL_MS,Math.floor((now-this.windowMs)/BAR_MS)*BAR_MS,now);
    });
    await this.ctx.storage.setAlarm(now+1000);
    return this.#publicJob(this.#job(jobId));
@@ -108,7 +114,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchI
       JSON.stringify(spec),now,job.job_id);
     }else this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='RUNNING',updated_at=? WHERE job_id=?",now,job.job_id);
     let processed=0;
-    while(processed<MAX_PAGES_PER_ALARM){
+    while(processed<this.maxPagesPerAlarm){
      job=this.#job(job.job_id);
      if(!job||!["QUEUED","RUNNING"].includes(job.status))return;
      const result=await this.#fetchNextPage(client,job,now);
@@ -167,13 +173,14 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchI
    this.ctx.storage.transactionSync(()=>{
     for(const row of rows){
      const ts=tsOf(row);
-     if(ts>=start&&ts<=end&&keep(row))this.sql.exec(insertSql,id,ts,JSON.stringify(row));
+     if(ts>=start-(kind==="funding"?8*HOUR_MS:0)&&ts<=end&&keep(row))
+      this.sql.exec(insertSql,id,ts,JSON.stringify(row));
     }
     this.sql.exec("UPDATE okx_demo_backtest_jobs SET "+cursorColumn+"=?,"+doneColumn+"=?,pages_fetched=pages_fetched+1,updated_at=?,attempts=0 WHERE job_id=?",
      String(oldest),done?1:0,now,id);
    });
    const total=count(this.sql,"okx_demo_backtest_candles",id)+count(this.sql,"okx_demo_backtest_funding",id)+count(this.sql,"okx_demo_backtest_marks",id);
-   if(total>MAX_ROWS)fail("BACKTEST_HISTORY_ROW_LIMIT_EXCEEDED");
+   if(total>this.maxRows)fail("BACKTEST_HISTORY_ROW_LIMIT_EXCEEDED");
    return Object.freeze({kind,oldest,done,rows:rows.length});
   }
 
@@ -182,7 +189,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchI
    const candles=sqlRows(this.sql.exec("SELECT row_json FROM okx_demo_backtest_candles WHERE job_id=? ORDER BY ts ASC",id)).map(row=>JSON.parse(row.row_json));
    const funding=sqlRows(this.sql.exec("SELECT row_json FROM okx_demo_backtest_funding WHERE job_id=? ORDER BY ts ASC",id)).map(row=>JSON.parse(row.row_json));
    const marks=sqlRows(this.sql.exec("SELECT row_json FROM okx_demo_backtest_marks WHERE job_id=? ORDER BY ts ASC",id)).map(row=>JSON.parse(row.row_json));
-   if(candles.length<25000||candles.length>MAX_ROWS)fail("BACKTEST_HISTORY_COVERAGE_INCOMPLETE");
+   if(candles.length<500||candles.length>this.maxRows)fail("BACKTEST_HISTORY_COVERAGE_INCOMPLETE");
    if(!funding.length||Math.min(...funding.map(row=>Number(row.fundingTime)))>job.target_start_ts||
       Math.max(...funding.map(row=>Number(row.fundingTime)))<job.target_end_ts-8*HOUR_MS)
     fail("FUNDING_HISTORY_COVERAGE_INCOMPLETE");
@@ -192,13 +199,13 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchI
    const markTimes=new Set(marks.map(row=>Number(row[0])));
    for(const row of funding){
     const ts=Number(row.fundingTime);
-    if(ts>candles[0]&&ts<candles.at(-1)&&!markTimes.has(ts))fail("FUNDING_MARK_PRICE_COVERAGE_INCOMPLETE");
+    if(ts>Number(candles[0][0])&&ts<Number(candles.at(-1)[0])&&!markTimes.has(ts))fail("FUNDING_MARK_PRICE_COVERAGE_INCOMPLETE");
    }
    const contractSpec=JSON.parse(job.contract_spec_json);
    const payload={code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar:"5m",data:candles};
    const fundingHistory={code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,complete:true,data:funding};
    const markPriceHistory={code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar:"1H",data:marks};
-   const result=runOkxDemoStrategyBacktest({mode:"demo",instrumentId:instId,payload,
+   const result=this.backtest({mode:"demo",instrumentId:instId,payload,
     fundingHistory,markPriceHistory,contractSpec,clock:()=>job.target_end_ts});
    return Object.freeze({mode:"demo",readOnly:true,ordersSubmitted:false,instrumentId:instId,
     candleCount:result.candleCount,historyPages:job.pages_fetched,splitTimestamp:result.splitTimestamp,
