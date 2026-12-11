@@ -135,8 +135,12 @@ export function createOkxLiveExecutionClient({
       const operation = (async () => {
         const response = await fetchImpl(API_BASE + ORDER_PATH, {
           method:"POST",headers:signed.headers,body:signed.body,
-          redirect:"error",signal:controller.signal
+          // Cloudflare Workers supports manual redirects; never follow a write redirect.
+          redirect:"manual",signal:controller.signal
         });
+        if ([301,302,303,307,308].includes(response?.status)) {
+          fail("OKX_LIVE_ORDER_REDIRECT_REJECTED");
+        }
         return await readJson(response);
       })();
       const body = await Promise.race([operation, timeout]);
