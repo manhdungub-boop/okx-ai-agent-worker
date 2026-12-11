@@ -43,7 +43,7 @@ jobs:
       - name: Unit tests
         run: npm test
       - name: Build complete Wrangler bundle (dry-run only)
-        run: npx --yes wrangler@4 deploy --dry-run --outdir dist/worker-bundle --config wrangler.jsonc
+        run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/worker-bundle --config wrangler.jsonc
       - name: Upload Preview bundle artifact
         uses: actions/upload-artifact@v4
         with:
