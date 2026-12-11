@@ -780,3 +780,24 @@ test("atomic daily-loss recheck consumes persisted exact modeled-loss units", as
     assert.equal(ledger.getIntent("intent-exact-loss").state,S.APPROVED);
   } finally {db.close();}
 });
+
+test("reconciles a short sell fill with favorable price improvement above the approved limit notional",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const p=proposal("BTC-USDT-SWAP",2,"cl-short-improve","algo-short-improve");
+  p.direction="short";p.side="short";p.orderBodyJson=JSON.stringify({...JSON.parse(p.orderBodyJson),side:"sell"});
+  const created=await ledger.createIntent({intentId:"short-improve",proposal:p,riskDecision:risk(),now,expiresAt:now+60000});
+  ledger.approveIntent({intentId:"short-improve",fingerprint:created.fingerprint,confirmationPhrase:"APPROVE short-improve",reviewer:"reviewer",authority,now});
+  ledger.claimSubmission({intentId:"short-improve",fingerprint:created.fingerprint,reconciledState:{observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50},policy,now});
+  ledger.recordSubmissionOutcome({intentId:"short-improve",outcome:"ACKNOWLEDGED",exchangeOrderId:"exchange-short-improve",now});
+  const result=ledger.recordReconciliation({intentId:"short-improve",now,observation:{
+   verified:true,state:"FILLED",clOrdId:"cl-short-improve",observedAt:now,exchangeOrderUpdatedAt:now,accountSnapshotAt:now,
+   filledSize:"1",remainingSize:"0",cumulativeFilledNotionalUsdt:2.1,remainingOrderNotionalUsdt:0,
+   positionNotionalUsdt:2.1,reconciledFilledNotionalUsdt:2.1,
+   protectionVerified:true,parentTerminal:true,positionReconciled:true
+  }});
+  assert.equal(result.state,"FILLED");
+  assert.equal(result.reservedNotionalUsdt,0);
+  assert.equal(ledger.getIntent("short-improve").reserved_notional_usdt,0);
+ }finally{db.close();}
+});
