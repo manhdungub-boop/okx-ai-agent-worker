@@ -20,13 +20,13 @@ function storage(){
   db
  };
 }
-function fixture({fetchImpl,windowMs=50*HOUR,maxPagesPerAlarm=8,backtest=()=>({
+function fixture({fetchImpl,windowMs=50*HOUR,maxPagesPerAlarm=8,maxRows=1000,backtest=()=>({
  candleCount:600,splitTimestamp:now-25*HOUR,assumptions:{fundingSource:"OKX_REALIZED_RATE_AND_HISTORICAL_MARK_PRICE"},
  inSample:{metrics:{tradeCount:4}},outOfSample:{metrics:{tradeCount:2}},
  gate:{passed:false,reason:"OUT_OF_SAMPLE_GATE_NOT_PASSED",fundingPaidUsdt:0,fundingReceivedUsdt:0}
 })}={}){
  let currentTime=now;
- const store=storage(),ctx={storage:store,blockConcurrencyWhile(callback){return callback();}};
+ let currentTime=now;\n const store=storage(),ctx={storage:store,blockConcurrencyWhile(callback){return callback();}};
  const Klass=createOkxDemoBacktestJobLedgerRpcClass(Base,{
   fetchImpl,clock:()=>currentTime,windowMs,maxPagesPerAlarm,maxRows:1000,backtest
  });
@@ -103,6 +103,8 @@ test("rejects a second active job and supports reviewer cancellation",async()=>{
  const {ledger,store}=fixture({fetchImpl:historyFetch()});
  const first=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000003",ownerSubject:"reviewer",instrumentId:"ETH-USDT-SWAP",now});
  await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000004",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now}),/BACKTEST_JOB_ALREADY_RUNNING/);
+ assert.equal(await ledger.getJob({jobId:first.jobId,ownerSubject:"different-reviewer",now}),null);
+ assert.equal(await ledger.cancelJob({jobId:first.jobId,ownerSubject:"different-reviewer",now}),null);
  const cancelled=await ledger.cancelJob({jobId:first.jobId,ownerSubject:"reviewer",now});
  assert.equal(cancelled.status,"CANCELLED");
  assert.equal(await store.getAlarm(),now+24*HOUR);
@@ -125,4 +127,15 @@ test("fails closed on empty history page and unsupported instrument",async()=>{
  assert.equal(job.status,"FAILED");
  assert.equal(job.errorCode,"BACKTEST_HISTORY_PAGE_EMPTY");
  await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000006",instrumentId:"DOGE-USDT-SWAP",now}),/BACKTEST_JOB_INPUT_INVALID/);
+});
+
+test("deletes expired job rows and their historical data on the expiry alarm",async()=>{
+ const {ledger,store,setNow}=fixture({fetchImpl:historyFetch()});
+ const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000007",
+  ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
+ setNow(now+24*HOUR);
+ await ledger.alarm();
+ assert.equal(await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now:now+24*HOUR}),null);
+ const rows=store.sql.exec("SELECT COUNT(*) AS n FROM okx_demo_backtest_jobs").toArray();
+ assert.equal(Number(rows[0].n),0);
 });
