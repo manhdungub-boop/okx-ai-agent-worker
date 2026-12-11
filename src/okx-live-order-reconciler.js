@@ -131,7 +131,7 @@ export function createOkxLiveOrderReconciler({
       const hasFills=compareDecimal(filledSize,"0")>0;
       let averagePrice="0";
       if(hasFills) {
-        if(typeof order.avgPx!=="string||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
+        if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
       const cumulativeFilledNotionalUsdt=hasFills
@@ -140,7 +140,6 @@ export function createOkxLiveOrderReconciler({
       const remainingContracts=terminal ? "0" : subtractDecimal(order.sz,filledSize);
       const remainingOrderNotionalUsdt=terminal ? 0 :
         moneyProduct([remainingContracts,proposal.contractValue,proposal.px]);
-
 
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
