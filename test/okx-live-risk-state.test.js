@@ -26,7 +26,10 @@ test("rejects missing market metadata",()=>{assert.throws(()=>run({instruments:{
 test("accepts distinct long and short rows for one instrument in hedge mode",()=>{
  const short={...positions.data[0],posSide:"short",pos:"0.005"};
  const s=run({positions:{...positions,data:[positions.data[0],short]}});
- assert.equal(s.openPositions.length,2);
+ assert.equal(s.openPositions.length,1);
+ assert.equal(s.openPositions[0].instrumentId,"BTC-USDT-SWAP");
+ assert.equal(s.openPositions[0].notionalUsdt,9.15);
+ assert.equal(s.openPositions[0].marginUsdt,7.5);
  assert.equal(s.positionRisk.length,2);
  assert.deepEqual(s.positionRisk.map(p=>p.side),["long","short"]);
  assert.equal(s.totalExposureUsdt,9.15);
