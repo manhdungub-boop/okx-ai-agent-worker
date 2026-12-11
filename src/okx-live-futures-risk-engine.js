@@ -75,7 +75,18 @@ const decimalDivide = (a, b) => a && b && b.numerator > 0n ? {
   numerator: a.numerator * b.denominator,
   denominator: a.denominator * b.numerator
 } : null;
-const decimalNumber = value => value ? Number(value.numerator) / Number(value.denominator) : NaN;
+const decimalNumber = value => {
+  if (!value || value.denominator <= 0n) return NaN;
+  if (value.numerator === 0n) return 0;
+  const numeratorText = value.numerator.toString();
+  const denominatorText = value.denominator.toString();
+  const numeratorHead = numeratorText.slice(0, 16);
+  const denominatorHead = denominatorText.slice(0, 16);
+  const numeratorMantissa = Number(numeratorHead) / (10 ** (numeratorHead.length - 1));
+  const denominatorMantissa = Number(denominatorHead) / (10 ** (denominatorHead.length - 1));
+  const exponent = numeratorText.length - denominatorText.length;
+  return (numeratorMantissa / denominatorMantissa) * (10 ** exponent);
+};
 const decimalMoneyUnits = (value, roundUp) => {
   if (!value || value.numerator < 0n || value.denominator <= 0n) return null;
   const scaled = value.numerator * (10n ** BigInt(MONEY_SCALE_DIGITS));

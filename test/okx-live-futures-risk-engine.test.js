@@ -191,3 +191,12 @@ test("Live risk evaluator computes large modeled costs without float intermediat
   const result = evaluateLiveFuturesProposal(largeProposal, { ...state, equityUsdt: 50000000 }, largePolicy, now);
   assert.deepEqual(result, { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
 });
+
+
+test("Live risk evaluator keeps bounded metrics finite when a valid reserve rate is extremely small", () => {
+  const tinyFeePolicy = { ...EXAMPLE_LIVE_FUTURES_POLICY, roundTripFeeReserveRate: 1e-310 };
+  const result = evaluateLiveFuturesProposal(proposal, state, tinyFeePolicy, now);
+  assert.equal(result.approved, true);
+  assert.equal(result.reasons.length, 0);
+  assert.ok(Number.isFinite(result.metrics.modeledLossUsdt));
+});
