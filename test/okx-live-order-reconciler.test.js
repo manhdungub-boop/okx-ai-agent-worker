@@ -14,19 +14,20 @@ const riskState=(overrides={})=>({
  mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",
  accountSnapshotTimestamp:now,openPositions:[],positionRisk:[],...overrides
 });
-function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false}={}){
+function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
+ const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0};
  const ledger={
-  async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal};},
+  async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal:activeProposal};},
   async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:recordedState||input.observation.state,scopeFrozen:recordedFrozen};},
   async freezeScope(input){calls.frozen.push(input);return {frozen:true};},
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
  };
  const accountClient={
-  async getOrderByClientId(instId,clOrdId){assert.equal(instId,proposal.instrumentId);assert.equal(clOrdId,proposal.clientOrderId);return tagged(orderRows);},
-  async getAlgoOrderByClientId(id){assert.equal(id,proposal.algoClientOrderId);return tagged(algo);},
-  async getOrderById(instId,ordId){assert.equal(instId,proposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
-  async getPositionsHistory(instId){assert.equal(instId,proposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
+  async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);return tagged(orderRows);},
+  async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);return tagged(algo);},
+  async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
+  async getPositionsHistory(instId){assert.equal(instId,activeProposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
  };
  const reconciler=createOkxLiveOrderReconciler({
   mode:"live",accountClient,ledger,getRiskState:async()=>{calls.risk++;return state;},
@@ -228,6 +229,29 @@ test("effective TP/SL with one canceled spawned child is not verified while anot
    {instId:proposal.instrumentId,ordId:"child-tp",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"},
    {instId:proposal.instrumentId,ordId:"child-sl",state:"canceled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}
   ],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
+ });
+ await reconciler.reconcileIntent("intent-1");
+ assert.equal(calls.recorded[0].observation.protectionVerified,false);
+});
+
+test("long/short closing child remains verifiable when OKX returns reduceOnly false",async()=>{
+ const hedgeProposal={...proposal,positionMode:"long_short_mode",posSide:"long"};
+ const algo={...liveAlgo,posSide:"long"};
+ const {reconciler,calls}=setup({
+  proposal:hedgeProposal,order:filledOrder,algo:[algo],
+  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"long",reduceOnly:"false",sz:"1",accFillSz:"0"}],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
+ });
+ await reconciler.reconcileIntent("intent-1");
+ assert.equal(calls.recorded[0].observation.protectionVerified,true);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("net-mode protective child with reduceOnly false is not verified",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[liveAlgo],
+  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"false",sz:"1",accFillSz:"0"}],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
  await reconciler.reconcileIntent("intent-1");
