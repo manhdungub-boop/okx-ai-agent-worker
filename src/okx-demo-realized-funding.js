@@ -15,7 +15,8 @@ export function applyOkxRealizedFundingToTrade(trade,{
  coverageStartTs,coverageEndTs
 }={}){
  if(!trade||!Number.isSafeInteger(trade.entryTimestamp)||!Number.isSafeInteger(trade.exitTimestamp)||
-    trade.exitTimestamp<=trade.entryTimestamp||!positive(trade.entryPrice))fail("FUNDING_TRADE_INVALID");
+    trade.exitTimestamp<=trade.entryTimestamp||!positive(trade.entryPrice)||
+    typeof trade.netReturnPct!=="number"||!Number.isFinite(trade.netReturnPct))fail("FUNDING_TRADE_INVALID");
  const instId=trade.instrumentId??contractSpec?.instrumentId;
  if(!ALLOWED.has(instId)||!fundingHistory||fundingHistory.code!=="0"||
     fundingHistory.source!=="OKX_PUBLIC_REST"||fundingHistory.authenticated!==false||
