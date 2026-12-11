@@ -117,6 +117,37 @@ test("submission claim rejects snapshots older than a committed position reconci
  } finally {db.close();}
 });
 
+test("validates residual contract size for canceled terminal orders",async()=>{
+ const invalid=fixture();
+ try{
+  const {result}=await prepared(invalid.ledger);
+  invalid.ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority:invalid.authority,now});
+  invalid.ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50},policy,now});
+  invalid.ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"UNKNOWN",now});
+  assert.throws(()=>invalid.ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"0",
+   cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
+   reconciledFilledNotionalUsdt:0,positionReconciled:true,protectionVerified:false,parentTerminal:true
+  }}),/RECONCILIATION_SIZE_MISMATCH/);
+ }finally{invalid.db.close();}
+ const valid=fixture();
+ try{
+  const {result}=await prepared(valid.ledger);
+  valid.ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority:valid.authority,now});
+  valid.ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50},policy,now});
+  valid.ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"UNKNOWN",now});
+  const reconciled=valid.ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"1",
+   cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
+   reconciledFilledNotionalUsdt:0,positionReconciled:true,protectionVerified:false,parentTerminal:true
+  }});
+  assert.equal(reconciled.state,S.CANCELED);
+  assert.equal(reconciled.scopeFrozen,false);
+ }finally{valid.db.close();}
+});
+
 test("stale observations, fingerprint mismatch, and expiry fail closed",async()=>{
  const {db,ledger,authority}=fixture();
  try {
