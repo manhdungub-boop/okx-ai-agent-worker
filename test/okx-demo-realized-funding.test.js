@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyOkxRealizedFundingToTrade } from "../src/okx-demo-realized-funding.js";
 
 const eventTime=1800000000000;
-const spec={instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"};
+const spec={instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1"};
 function context({rate="0.001",mark="61000",complete=true,events=true,contracts=2}={}){
  return {
   fundingHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:spec.instrumentId,complete,
