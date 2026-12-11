@@ -333,7 +333,9 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     for (const row of rows) {
       if (!Array.isArray(row) || row.length < 6 || typeof row[0] !== "string" ||
           !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[5])) ||
-          !Number.isFinite(Number(row[1])) || Number(row[1]) <= 0 ||
+          !row.slice(1,5).map(Number).every(value=>Number.isFinite(value)&&value>0) ||
+          Number(row[2])<Math.max(Number(row[1]),Number(row[4]),Number(row[3])) ||
+          Number(row[3])>Math.min(Number(row[1]),Number(row[4]),Number(row[2])) ||
           (after !== undefined && Number(row[0]) >= Number(after))) {
         fail("OKX_MARK_PRICE_HISTORY_ROW_INVALID");
       }
