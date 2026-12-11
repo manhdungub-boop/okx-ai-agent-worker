@@ -129,3 +129,12 @@ test("Live risk evaluator uses conservative fixed-point units at loss-budget bou
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, strategyDrawdownUsdt: 2.39 }, policy, now),
     { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
 });
+
+
+test("Live risk evaluator handles binary-float addition at exact daily hard-stop boundaries", () => {
+  const policy = { ...EXAMPLE_LIVE_FUTURES_POLICY, dailyLossLimitUsdt: 0.8 };
+  const observedLoss = 0.1 + 0.7;
+  assert.equal(observedLoss, 0.7999999999999999);
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: observedLoss }, policy, now),
+    { approved: false, reasons: ["DAILY_LOSS_STOP"] });
+});

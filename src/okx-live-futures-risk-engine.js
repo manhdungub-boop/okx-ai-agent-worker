@@ -20,24 +20,33 @@ export const EXAMPLE_LIVE_FUTURES_POLICY = Object.freeze({
   fundingReserveRate: 0.001
 });
 
-const MONEY_SCALE = 100000000;
+const MONEY_SCALE_DIGITS = 8;
+const MAX_MONEY_UNITS = BigInt(Number.MAX_SAFE_INTEGER);
 const positive = n => Number.isFinite(n) && n > 0;
 const nonNegative = n => Number.isFinite(n) && n >= 0;
-// Conservative fixed-point arithmetic: costs round up; available budgets round down.
-const moneyUnitsUp = value => {
+// Convert the number's shortest decimal representation without binary-float multiplication.
+// Costs round up; limits and available capital round down.
+const moneyUnits = (value, roundUp) => {
   if (!nonNegative(value)) return null;
-  const scaled = value * MONEY_SCALE;
-  if (!Number.isFinite(scaled) || scaled > Number.MAX_SAFE_INTEGER) return null;
-  const units = Math.ceil(scaled);
-  return Number.isSafeInteger(units) ? units : null;
+  const match = String(value).match(/^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+  if (!match) return null;
+  const fraction = match[2] || "";
+  const exponent = Number(match[3] || 0);
+  const digits = BigInt((match[1] + fraction).replace(/^0+(?=\d)/, ""));
+  const shift = exponent - fraction.length + MONEY_SCALE_DIGITS;
+  let units;
+  if (shift >= 0) {
+    units = digits * (10n ** BigInt(shift));
+  } else {
+    const divisor = 10n ** BigInt(-shift);
+    units = digits / divisor;
+    if (roundUp && digits % divisor !== 0n) units += 1n;
+  }
+  if (units > MAX_MONEY_UNITS) return null;
+  return Number(units);
 };
-const moneyUnitsDown = value => {
-  if (!nonNegative(value)) return null;
-  const scaled = value * MONEY_SCALE;
-  if (!Number.isFinite(scaled) || scaled > Number.MAX_SAFE_INTEGER) return null;
-  const units = Math.floor(scaled);
-  return Number.isSafeInteger(units) ? units : null;
-};
+const moneyUnitsUp = value => moneyUnits(value, true);
+const moneyUnitsDown = value => moneyUnits(value, false);
 const deny = reason => ({ approved: false, reasons: [reason] });
 const validPolicy = p =>
   p && typeof p === "object" &&
