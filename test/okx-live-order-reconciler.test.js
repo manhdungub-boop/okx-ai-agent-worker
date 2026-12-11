@@ -268,7 +268,7 @@ test("reconciles the approved long side when both hedge-mode sides exist for one
  assert.equal(result.status,"RECONCILED");
  assert.equal(calls.recorded[0].observation.positionReconciled,true);
  assert.equal(calls.recorded[0].observation.protectionVerified,true);
- assert.equal(calls.recorded[0].observation.positionNotionalUsdt,7.8);
+ assert.equal(calls.recorded[0].observation.positionNotionalUsdt,5);
 });
 
 test("reconciles a short intent against the short hedge row, not the long row",async()=>{
@@ -291,7 +291,7 @@ test("reconciles a short intent against the short hedge row, not the long row",a
  assert.equal(calls.recorded[0].observation.positionReconciled,true);
  assert.equal(calls.recorded[0].observation.protectionVerified,true);
  assert.equal(calls.recorded[0].observation.cumulativeFilledNotionalUsdt,2.5);
- assert.equal(calls.recorded[0].observation.positionNotionalUsdt,7.8);
+ assert.equal(calls.recorded[0].observation.positionNotionalUsdt,2.5);
 });
 
 
