@@ -95,7 +95,7 @@ test("caps page work per alarm and continues with a durable cursor",async()=>{
  assert.equal(job.pagesFetched,2);
  assert.equal(await store.getAlarm(),now+1000);
  await ledger.alarm();
- job=await ledger.getJob({jobId:started.jobId,now});
+ job=await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now});
  assert.equal(job.pagesFetched,4);
 });
 
@@ -121,7 +121,7 @@ test("fails closed on empty history page and unsupported instrument",async()=>{
  }});
  const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000005",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
  await ledger.alarm();
- const job=await ledger.getJob({jobId:started.jobId,now});
+ const job=await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now});
  assert.equal(job.status,"FAILED");
  assert.equal(job.errorCode,"BACKTEST_HISTORY_PAGE_EMPTY");
  await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000006",instrumentId:"DOGE-USDT-SWAP",now}),/BACKTEST_JOB_INPUT_INVALID/);
