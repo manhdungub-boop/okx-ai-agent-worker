@@ -689,7 +689,7 @@ export class OkxLiveExecutionLedger {
       const approvedUnits = moneyUnits(row.notional_usdt),approvedProposal=JSON.parse(row.proposal_json||"{}");
       const unfilledApprovedSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
       const terminalParent=observation.parentTerminal===true&&["FILLED","CANCELED","REJECTED"].includes(observation.state);
-      if(observation.state==="FILLED"&&unfilledApprovedSize!=="0") fail("FILLED_ORDER_SIZE_MISMATCH");
+      if(observation.state==="FILLED"&&unfilledApprovedSize!=="0") fail("FILLED_SIZE_MISMATCH");
       const expectedRemainingSize=terminalParent?"0":unfilledApprovedSize;
       const remainingSize=observation.remainingSize??expectedRemainingSize;
       if(!nonNegativeDecimalString(remainingSize)||compareDecimalStrings(remainingSize,expectedRemainingSize)!==0) fail("RECONCILIATION_SIZE_MISMATCH");
