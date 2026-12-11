@@ -118,7 +118,7 @@ test("Live risk evaluator rejects missing or malformed pending-order snapshots",
 
 test("Live risk evaluator uses conservative fixed-point units at loss-budget boundaries", () => {
   // The base proposal models 0.11 USDT of loss; binary floats can represent the sum slightly above 0.11.
-  const policy = { ...EXAMPLE_LIVE_FUTURES_POLICY, maxLossPerTradeUsdt: 0.12 };
+  const policy = { ...EXAMPLE_LIVE_FUTURES_POLICY, maxLossPerTradeUsdt: 0.12, roundTripFeeReserveRate: 0.00100000001 };
   assert.equal(evaluateLiveFuturesProposal(proposal, state, policy, now).approved, true);
   assert.deepEqual(evaluateLiveFuturesProposal(proposal, state, { ...policy, maxLossPerTradeUsdt: 0.109999999 }, now),
     { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
@@ -169,4 +169,25 @@ test("Live risk evaluator compares reward-risk thresholds without floating-point
   const edgeState = { ...state, equityUsdt: 10 };
   const result = evaluateLiveFuturesProposal(edgeProposal, edgeState, edgePolicy, now);
   assert.deepEqual(result, { approved: false, reasons: ["REWARD_RISK_TOO_LOW"] });
+});
+
+
+test("Live risk evaluator computes large modeled costs without float intermediates", () => {
+  const largeProposal = {
+    ...proposal, leverage: 1, contracts: 0.91113960, contractValue: 0.26291703,
+    entryPrice: 56482355.29456777, markPrice: 56482355.29456777,
+    stopLossPrice: 3839647.94843296, takeProfitPrice: 60000000,
+    liquidationPrice: 1000000
+  };
+  const largePolicy = {
+    ...EXAMPLE_LIVE_FUTURES_POLICY, capitalUsdt: 50000000,
+    maxLossPerTradeUsdt: 12637838.4651679,
+    dailyLossLimitUsdt: 50000000, weeklyLossLimitUsdt: 50000000,
+    maxDrawdownUsdt: 50000000, maxPositionNotionalUsdt: 50000000,
+    maxAggregateExposureUsdt: 50000000, maxLeverage: 1,
+    minRewardRisk: 0.000001, minLiquidationBufferPct: 0,
+    roundTripFeeReserveRate: 0.001, fundingReserveRate: 0.001
+  };
+  const result = evaluateLiveFuturesProposal(largeProposal, { ...state, equityUsdt: 50000000 }, largePolicy, now);
+  assert.deepEqual(result, { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
 });

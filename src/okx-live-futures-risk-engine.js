@@ -48,19 +48,47 @@ const moneyUnits = (value, roundUp) => {
 const moneyUnitsUp = value => moneyUnits(value, true);
 const moneyUnitsDown = value => moneyUnits(value, false);
 const decimalFraction = value => {
-  if (!positive(value)) return null;
+  if (!nonNegative(value)) return null;
   const match = String(value).match(/^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
   if (!match) return null;
   const fraction = match[2] || "";
-  const digits = BigInt((match[1] + fraction).replace(/^0+(?=\d)/, ""));
   const shift = Number(match[3] || 0) - fraction.length;
+  if (!Number.isSafeInteger(shift) || Math.abs(shift) > 1000) return null;
+  const digits = BigInt((match[1] + fraction).replace(/^0+(?=\d)/, ""));
   return shift >= 0
     ? { numerator: digits * (10n ** BigInt(shift)), denominator: 1n }
     : { numerator: digits, denominator: 10n ** BigInt(-shift) };
 };
+const decimalAdd = (a, b) => a && b ? {
+  numerator: a.numerator * b.denominator + b.numerator * a.denominator,
+  denominator: a.denominator * b.denominator
+} : null;
+const decimalSubtract = (a, b) => a && b && a.numerator * b.denominator >= b.numerator * a.denominator ? {
+  numerator: a.numerator * b.denominator - b.numerator * a.denominator,
+  denominator: a.denominator * b.denominator
+} : null;
+const decimalMultiply = (a, b) => a && b ? {
+  numerator: a.numerator * b.numerator,
+  denominator: a.denominator * b.denominator
+} : null;
+const decimalDivide = (a, b) => a && b && b.numerator > 0n ? {
+  numerator: a.numerator * b.denominator,
+  denominator: a.denominator * b.numerator
+} : null;
+const decimalNumber = value => value ? Number(value.numerator) / Number(value.denominator) : NaN;
+const decimalMoneyUnits = (value, roundUp) => {
+  if (!value || value.numerator < 0n || value.denominator <= 0n) return null;
+  const scaled = value.numerator * (10n ** BigInt(MONEY_SCALE_DIGITS));
+  let units = scaled / value.denominator;
+  if (roundUp && scaled % value.denominator !== 0n) units += 1n;
+  if (units > MAX_MONEY_UNITS) return null;
+  return Number(units);
+};
+const decimalMoneyUnitsUp = value => decimalMoneyUnits(value, true);
+const decimalMoneyUnitsDown = value => decimalMoneyUnits(value, false);
 const meetsRewardRisk = (rewardUnits, lossUnits, minimum) => {
   const threshold = decimalFraction(minimum);
-  return threshold !== null &&
+  return threshold !== null && threshold.numerator > 0n &&
     BigInt(rewardUnits) * threshold.denominator >= BigInt(lossUnits) * threshold.numerator;
 };
 const deny = reason => ({ approved: false, reasons: [reason] });
@@ -123,22 +151,45 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
     }
   }
 
-  const notional = p.contracts * p.contractValue * p.entryPrice;
-  const stopDistance = Math.abs(p.entryPrice - p.stopLossPrice);
-  const targetDistance = Math.abs(p.takeProfitPrice - p.entryPrice);
-  const grossLoss = p.contracts * p.contractValue * stopDistance;
-  const grossReward = p.contracts * p.contractValue * targetDistance;
-  const feeReserve = notional * policy.roundTripFeeReserveRate;
-  const fundingReserve = notional * policy.fundingReserveRate;
-  const modeledLoss = grossLoss + feeReserve + fundingReserve;
-  const marginRequired = notional / p.leverage;
+  // Build every money metric from exact decimal inputs. No binary-float
+  // multiplication, subtraction, or addition is allowed before hard-limit rounding.
+  const contracts = decimalFraction(p.contracts);
+  const contractValue = decimalFraction(p.contractValue);
+  const entryPrice = decimalFraction(p.entryPrice);
+  const stopPrice = decimalFraction(p.stopLossPrice);
+  const targetPrice = decimalFraction(p.takeProfitPrice);
+  const feeRate = decimalFraction(policy.roundTripFeeReserveRate);
+  const fundingRate = decimalFraction(policy.fundingReserveRate);
+  const stopDistanceExact = isLong
+    ? decimalSubtract(entryPrice, stopPrice)
+    : decimalSubtract(stopPrice, entryPrice);
+  const targetDistanceExact = isLong
+    ? decimalSubtract(targetPrice, entryPrice)
+    : decimalSubtract(entryPrice, targetPrice);
+  const contractNotional = decimalMultiply(contracts, contractValue);
+  const notionalExact = decimalMultiply(contractNotional, entryPrice);
+  const grossLossExact = decimalMultiply(contractNotional, stopDistanceExact);
+  const grossRewardExact = decimalMultiply(contractNotional, targetDistanceExact);
+  const feeReserveExact = decimalMultiply(notionalExact, feeRate);
+  const fundingReserveExact = decimalMultiply(notionalExact, fundingRate);
+  const modeledLossExact = decimalAdd(decimalAdd(grossLossExact, feeReserveExact), fundingReserveExact);
+  const marginExact = decimalDivide(notionalExact, decimalFraction(p.leverage));
+  if (![notionalExact, grossLossExact, grossRewardExact, modeledLossExact, marginExact]
+    .every(value => value && value.numerator > 0n)) return deny("INVALID_RISK_METRICS");
+  const notional = decimalNumber(notionalExact);
+  const grossLoss = decimalNumber(grossLossExact);
+  const grossReward = decimalNumber(grossRewardExact);
+  const feeReserve = decimalNumber(feeReserveExact);
+  const fundingReserve = decimalNumber(fundingReserveExact);
+  const modeledLoss = decimalNumber(modeledLossExact);
+  const marginRequired = decimalNumber(marginExact);
   if (![notional, grossLoss, grossReward, feeReserve, fundingReserve, modeledLoss, marginRequired].every(Number.isFinite) ||
       !positive(notional) || !positive(grossLoss) || !positive(grossReward) || !positive(modeledLoss)) {
     return deny("INVALID_RISK_METRICS");
   }
-  const notionalUnits = moneyUnitsUp(notional);
-  const modeledLossUnits = moneyUnitsUp(modeledLoss);
-  const grossRewardUnits = moneyUnitsDown(grossReward);
+  const notionalUnits = decimalMoneyUnitsUp(notionalExact);
+  const modeledLossUnits = decimalMoneyUnitsUp(modeledLossExact);
+  const grossRewardUnits = decimalMoneyUnitsDown(grossRewardExact);
   const positionLimitUnits = moneyUnitsDown(policy.maxPositionNotionalUsdt);
   const perTradeLimitUnits = moneyUnitsDown(policy.maxLossPerTradeUsdt);
   const dailyLossUnits = moneyUnitsUp(s.dailyRealizedLossUsdt);
@@ -147,7 +198,7 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
   const dailyLimitUnits = moneyUnitsDown(policy.dailyLossLimitUsdt);
   const weeklyLimitUnits = moneyUnitsDown(policy.weeklyLossLimitUsdt);
   const drawdownLimitUnits = moneyUnitsDown(policy.maxDrawdownUsdt);
-  const marginUnits = moneyUnitsUp(marginRequired);
+  const marginUnits = decimalMoneyUnitsUp(marginExact);
   if ([notionalUnits, modeledLossUnits, grossRewardUnits, positionLimitUnits, perTradeLimitUnits,
     dailyLossUnits, weeklyLossUnits, drawdownUnits, dailyLimitUnits, weeklyLimitUnits,
     drawdownLimitUnits, marginUnits].some(value => value === null)) return deny("INVALID_RISK_METRICS");
@@ -211,7 +262,7 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
   if (exposureInstruments.size >= policy.maxConcurrentPositions) return deny("CONCURRENT_POSITION_LIMIT");
   if (!Number.isSafeInteger(exposureUnits + notionalUnits) || exposureUnits + notionalUnits > aggregateLimitUnits) return deny("AGGREGATE_EXPOSURE_LIMIT");
   if (!Number.isSafeInteger(usedMarginUnits + marginUnits) || usedMarginUnits + marginUnits > riskCapitalUnits) return deny("INSUFFICIENT_LIVE_MARGIN");
-  const rewardRisk = grossRewardUnits / modeledLossUnits;
+  const rewardRisk = decimalNumber(decimalDivide(grossRewardExact, modeledLossExact));
   if (!Number.isFinite(rewardRisk) || !meetsRewardRisk(grossRewardUnits, modeledLossUnits, policy.minRewardRisk)) return deny("REWARD_RISK_TOO_LOW");
 
   return {
