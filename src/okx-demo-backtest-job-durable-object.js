@@ -176,22 +176,24 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    const timestamps=rows.map(tsOf);
    if(timestamps.some(ts=>!Number.isSafeInteger(ts)||ts<=0))fail("BACKTEST_HISTORY_TIMESTAMP_INVALID");
    if(new Set(timestamps).size!==timestamps.length)fail("BACKTEST_HISTORY_DUPLICATE_TIMESTAMP");
+   if(timestamps.some((ts,index)=>index>0&&ts>=timestamps[index-1]))
+    fail("BACKTEST_HISTORY_PAGE_ORDER_INVALID");
    const oldest=Math.min(...timestamps);
    if(cursor!==null&&cursor!==undefined&&oldest>=Number(cursor))fail("BACKTEST_HISTORY_CURSOR_NOT_PROGRESSING");
    if(rows.length<limit&&oldest>start)fail("BACKTEST_HISTORY_COVERAGE_INCOMPLETE");
    const done=oldest<=start;
    const insertSql="INSERT OR IGNORE INTO "+table+" (job_id,ts,row_json) VALUES (?,?,?)";
+   const storedRows=rows.filter(row=>{
+    const ts=tsOf(row);
+    return ts>=start-(kind==="funding"?8*HOUR_MS:0)&&ts<=end&&keep(row);
+   });
+   const total=count(this.sql,"okx_demo_backtest_candles",id)+count(this.sql,"okx_demo_backtest_funding",id)+count(this.sql,"okx_demo_backtest_marks",id);
+   if(total+storedRows.length>this.maxRows)fail("BACKTEST_HISTORY_ROW_LIMIT_EXCEEDED");
    this.ctx.storage.transactionSync(()=>{
-    for(const row of rows){
-     const ts=tsOf(row);
-     if(ts>=start-(kind==="funding"?8*HOUR_MS:0)&&ts<=end&&keep(row))
-      this.sql.exec(insertSql,id,ts,JSON.stringify(row));
-    }
+    for(const row of storedRows)this.sql.exec(insertSql,id,tsOf(row),JSON.stringify(row));
     this.sql.exec("UPDATE okx_demo_backtest_jobs SET "+cursorColumn+"=?,"+doneColumn+"=?,pages_fetched=pages_fetched+1,updated_at=?,attempts=0 WHERE job_id=?",
      String(oldest),done?1:0,now,id);
    });
-   const total=count(this.sql,"okx_demo_backtest_candles",id)+count(this.sql,"okx_demo_backtest_funding",id)+count(this.sql,"okx_demo_backtest_marks",id);
-   if(total>this.maxRows)fail("BACKTEST_HISTORY_ROW_LIMIT_EXCEEDED");
    return Object.freeze({kind,oldest,done,rows:rows.length});
   }
 
