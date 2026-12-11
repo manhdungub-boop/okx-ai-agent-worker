@@ -34,5 +34,5 @@ export async function runOkxLiveAccountingCron(env, clock = () => Date.now(), le
   if (response.status !== 200 && response.status !== 202) {
     return Object.freeze({ status: "FAILED", mode: "live", readOnly: true, exchangeOrderWrites: false, httpStatus: response.status, error: result?.error ?? "LIVE_ACCOUNTING_CRON_FAILED", diagnosticCode: result?.diagnosticCode ?? null });
   }
-  return Object.freeze({ status: response.status === 200 ? "OK" : "INCOMPLETE", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: result.completedPnlStreams, pnlImportStreams: result.pnlImportStreams, latestEquitySnapshotAt: result.latestEquitySnapshotAt });
+  return Object.freeze({ status: response.status === 200 ? "OK" : "INCOMPLETE", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: result.completedPnlStreams, pnlImportStreams: result.pnlImportStreams, equitySnapshotRecorded: result.equitySnapshotRecorded === true, equitySnapshotDuplicate: result.equitySnapshotDuplicate === true, latestEquitySnapshotAt: result.latestEquitySnapshotAt });
 }
