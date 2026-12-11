@@ -1,0 +1,214 @@
+import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
+import { runOkxDemoStrategyBacktest } from "./okx-demo-strategy-backtest.js";
+
+const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+const BAR_MS=300000,HOUR_MS=3600000,WINDOW_MS=89*24*HOUR_MS;
+const MAX_ROWS=30000,MAX_PAGES_PER_ALARM=8,MAX_ATTEMPTS=3,JOB_TTL_MS=24*HOUR_MS;
+function fail(code){throw new Error(code);}
+function validJobId(value){return typeof value==="string"&&/^[0-9a-f-]{36}$/i.test(value);}
+function sqlRows(cursor){if(!cursor||typeof cursor.toArray!=="function")fail("BACKTEST_JOB_SQL_CURSOR_INVALID");return cursor.toArray();}
+function safeCode(error){const value=typeof error?.message==="string"?error.message:"";return /^[A-Z0-9_]{3,80}$/.test(value)?value:"BACKTEST_JOB_FAILED";}
+function count(sql,table,jobId){return Number(sqlRows(sql.exec("SELECT COUNT(*) AS n FROM "+table+" WHERE job_id = ?",jobId))[0]?.n??0);}
+
+/**
+ * Isolated SQLite-backed Preview research job. It only fetches public market
+ * history and calculates a read-only backtest; it has no credentials, order
+ * client, or execution capability.
+ */
+export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{fetchImpl=globalThis.fetch,clock=()=>Date.now()}={}){
+ if(typeof DurableObjectBase!=="function"||typeof fetchImpl!=="function"||typeof clock!=="function")
+  fail("INVALID_BACKTEST_JOB_LEDGER_CONFIGURATION");
+ return class OkxDemoBacktestJobLedgerRpc extends DurableObjectBase{
+  constructor(ctx,env){
+   super(ctx,env);
+   const sql=ctx?.storage?.sql;
+   if(!sql||typeof sql.exec!=="function"||typeof ctx?.storage?.transactionSync!=="function"||
+      typeof ctx?.storage?.setAlarm!=="function"||typeof ctx?.blockConcurrencyWhile!=="function")
+    fail("BACKTEST_JOB_SQLITE_STORAGE_REQUIRED");
+   this.ctx=ctx;this.sql=sql;this.fetchImpl=fetchImpl;this.clock=clock;
+   this.ready=ctx.blockConcurrencyWhile(()=>{
+    sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_jobs (job_id TEXT PRIMARY KEY,instrument_id TEXT NOT NULL,status TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,target_start_ts INTEGER NOT NULL,target_end_ts INTEGER NOT NULL,candle_cursor TEXT,funding_cursor TEXT,mark_cursor TEXT,candle_done INTEGER NOT NULL DEFAULT 0,funding_done INTEGER NOT NULL DEFAULT 0,mark_done INTEGER NOT NULL DEFAULT 0,pages_fetched INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,contract_spec_json TEXT,result_json TEXT,error_code TEXT)");
+    sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_candles (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
+    sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_funding (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
+    sql.exec("CREATE TABLE IF NOT EXISTS okx_demo_backtest_marks (job_id TEXT NOT NULL,ts INTEGER NOT NULL,row_json TEXT NOT NULL,PRIMARY KEY(job_id,ts))");
+    sql.exec("CREATE INDEX IF NOT EXISTS idx_okx_backtest_candles_job_ts ON okx_demo_backtest_candles(job_id,ts)");
+    sql.exec("CREATE INDEX IF NOT EXISTS idx_okx_backtest_funding_job_ts ON okx_demo_backtest_funding(job_id,ts)");
+    sql.exec("CREATE INDEX IF NOT EXISTS idx_okx_backtest_marks_job_ts ON okx_demo_backtest_marks(job_id,ts)");
+   });
+  }
+
+  #job(jobId){
+   const row=sqlRows(this.sql.exec("SELECT * FROM okx_demo_backtest_jobs WHERE job_id = ?",jobId))[0];
+   return row??null;
+  }
+  #publicJob(row){
+   if(!row)return null;
+   return Object.freeze({jobId:row.job_id,instrumentId:row.instrument_id,status:row.status,
+    createdAt:row.created_at,updatedAt:row.updated_at,expiresAt:row.expires_at,
+    targetStartTs:row.target_start_ts,targetEndTs:row.target_end_ts,
+    candleCount:count(this.sql,"okx_demo_backtest_candles",row.job_id),
+    fundingEventCount:count(this.sql,"okx_demo_backtest_funding",row.job_id),
+    markCandleCount:count(this.sql,"okx_demo_backtest_marks",row.job_id),
+    pagesFetched:row.pages_fetched,errorCode:row.error_code??null,
+    result:row.result_json?JSON.parse(row.result_json):null});
+  }
+
+  async startJob({jobId,instrumentId,now=this.clock()}={}){
+   await this.ready;
+   if(!validJobId(jobId)||!ALLOWED.has(instrumentId)||!Number.isSafeInteger(now)||now<=0)
+    fail("BACKTEST_JOB_INPUT_INVALID");
+   const active=sqlRows(this.sql.exec("SELECT job_id,status,expires_at FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') AND expires_at > ? LIMIT 1",now))[0];
+   if(active)fail("BACKTEST_JOB_ALREADY_RUNNING");
+   this.ctx.storage.transactionSync(()=>{
+    for(const table of ["okx_demo_backtest_candles","okx_demo_backtest_funding","okx_demo_backtest_marks"])
+     this.sql.exec("DELETE FROM "+table+" WHERE job_id IN (SELECT job_id FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED'))",now);
+    this.sql.exec("DELETE FROM okx_demo_backtest_jobs WHERE expires_at <= ? OR status IN ('COMPLETED','FAILED','CANCELLED','GATE_NOT_PASSED')",now);
+    this.sql.exec("INSERT INTO okx_demo_backtest_jobs (job_id,instrument_id,status,created_at,updated_at,expires_at,target_start_ts,target_end_ts) VALUES (?,?,?,?,?,?,?,?)",
+     jobId,instrumentId,"QUEUED",now,now,now+JOB_TTL_MS,Math.floor((now-WINDOW_MS)/BAR_MS)*BAR_MS,now);
+   });
+   await this.ctx.storage.setAlarm(now+1000);
+   return this.#publicJob(this.#job(jobId));
+  }
+
+  async getJob({jobId,now=this.clock()}={}){
+   await this.ready;
+   if(!validJobId(jobId)||!Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
+   const row=this.#job(jobId);
+   if(!row||row.expires_at<=now)return null;
+   return this.#publicJob(row);
+  }
+
+  async cancelJob({jobId,now=this.clock()}={}){
+   await this.ready;
+   if(!validJobId(jobId)||!Number.isSafeInteger(now)||now<=0)fail("BACKTEST_JOB_INPUT_INVALID");
+   const row=this.#job(jobId);
+   if(!row)return null;
+   if(["QUEUED","RUNNING"].includes(row.status)){
+    this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='CANCELLED',updated_at=? WHERE job_id=?",now,jobId);
+    const active=sqlRows(this.sql.exec("SELECT job_id FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') LIMIT 1"))[0];
+    if(!active)await this.ctx.storage.deleteAlarm();
+   }
+   return this.#publicJob(this.#job(jobId));
+  }
+
+  async alarm(){
+   await this.ready;
+   const now=this.clock();
+   if(!Number.isSafeInteger(now)||now<=0)return;
+   let job=sqlRows(this.sql.exec("SELECT * FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') ORDER BY created_at LIMIT 1"))[0];
+   if(!job)return;
+   if(job.expires_at<=now){this.#failJob(job.job_id,"BACKTEST_JOB_EXPIRED",now);return;}
+   try{
+    const client=createOkxPublicSwapClient({fetchImpl:this.fetchImpl,timeoutMs:5000});
+    if(!job.contract_spec_json){
+     const spec=await client.getInstrument(job.instrument_id);
+     if(spec.ctType!=="linear"||spec.settleCcy!=="USDT"||spec.baseCcy!==spec.ctValCcy)
+      fail("BACKTEST_CONTRACT_SPEC_UNSUPPORTED");
+     this.sql.exec("UPDATE okx_demo_backtest_jobs SET contract_spec_json=?,status='RUNNING',updated_at=? WHERE job_id=?",
+      JSON.stringify(spec),now,job.job_id);
+    }else this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='RUNNING',updated_at=? WHERE job_id=?",now,job.job_id);
+    let processed=0;
+    while(processed<MAX_PAGES_PER_ALARM){
+     job=this.#job(job.job_id);
+     if(!job||!["QUEUED","RUNNING"].includes(job.status))return;
+     const result=await this.#fetchNextPage(client,job,now);
+     if(!result)break;
+     processed++;
+    }
+    job=this.#job(job.job_id);
+    if(job&&job.candle_done&&job.funding_done&&job.mark_done){
+     const result=this.#runBacktest(job);
+     this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='COMPLETED',result_json=?,updated_at=?,error_code=NULL WHERE job_id=?",
+      JSON.stringify(result),now,job.job_id);
+     await this.ctx.storage.deleteAlarm();
+    }else{
+     this.sql.exec("UPDATE okx_demo_backtest_jobs SET updated_at=?,attempts=0 WHERE job_id=?",now,job.job_id);
+     await this.ctx.storage.setAlarm(now+1000);
+    }
+   }catch(error){
+    const code=safeCode(error),latest=this.#job(job.job_id),attempts=(latest?.attempts??0)+1;
+    const retryable=code.startsWith("OKX_PUBLIC_NETWORK_")||
+      ["OKX_PUBLIC_HTTP_ERROR","OKX_PUBLIC_API_ERROR","OKX_PUBLIC_BODY_STREAM_REQUIRED"].includes(code);
+    if(retryable&&attempts<=MAX_ATTEMPTS){
+     this.sql.exec("UPDATE okx_demo_backtest_jobs SET attempts=?,updated_at=?,error_code=? WHERE job_id=?",
+      attempts,now,code,job.job_id);
+     await this.ctx.storage.setAlarm(now+Math.min(60000,5000*2**(attempts-1)));
+    }else this.#failJob(job.job_id,code,now);
+   }
+  }
+
+  async #fetchNextPage(client,job,now){
+   const id=job.job_id,instId=job.instrument_id,start=job.target_start_ts,end=job.target_end_ts;
+   let kind,limit,cursor,rows,table,doneColumn,cursorColumn,tsOf,keep;
+   if(!job.candle_done){
+    kind="candles";limit=100;cursor=job.candle_cursor;table="okx_demo_backtest_candles";
+    doneColumn="candle_done";cursorColumn="candle_cursor";
+    const page=await client.getHistoryCandles(instId,"5m",limit,cursor??undefined);rows=page.data;
+    tsOf=row=>Number(row[0]);keep=row=>String(row[8])==="1";
+   }else if(!job.funding_done){
+    kind="funding";limit=400;cursor=job.funding_cursor;table="okx_demo_backtest_funding";
+    doneColumn="funding_done";cursorColumn="funding_cursor";
+    const page=await client.getFundingRateHistory(instId,limit,cursor??undefined);rows=page.data;
+    tsOf=row=>Number(row.fundingTime);keep=()=>true;
+   }else if(!job.mark_done){
+    kind="marks";limit=100;cursor=job.mark_cursor;table="okx_demo_backtest_marks";
+    doneColumn="mark_done";cursorColumn="mark_cursor";
+    const page=await client.getHistoryMarkPriceCandles(instId,"1H",limit,cursor??undefined);rows=page.data;
+    tsOf=row=>Number(row[0]);keep=row=>String(row[5])==="1";
+   }else return null;
+   if(!Array.isArray(rows)||rows.length===0)fail("BACKTEST_HISTORY_PAGE_EMPTY");
+   const timestamps=rows.map(tsOf);
+   if(timestamps.some(ts=>!Number.isSafeInteger(ts)||ts<=0))fail("BACKTEST_HISTORY_TIMESTAMP_INVALID");
+   const oldest=Math.min(...timestamps);
+   if(cursor!==null&&cursor!==undefined&&oldest>=Number(cursor))fail("BACKTEST_HISTORY_CURSOR_NOT_PROGRESSING");
+   if(rows.length<limit&&oldest>start)fail("BACKTEST_HISTORY_COVERAGE_INCOMPLETE");
+   const done=oldest<=start;
+   const insertSql="INSERT OR IGNORE INTO "+table+" (job_id,ts,row_json) VALUES (?,?,?)";
+   this.ctx.storage.transactionSync(()=>{
+    for(const row of rows){
+     const ts=tsOf(row);
+     if(ts>=start&&ts<=end&&keep(row))this.sql.exec(insertSql,id,ts,JSON.stringify(row));
+    }
+    this.sql.exec("UPDATE okx_demo_backtest_jobs SET "+cursorColumn+"=?,"+doneColumn+"=?,pages_fetched=pages_fetched+1,updated_at=?,attempts=0 WHERE job_id=?",
+     String(oldest),done?1:0,now,id);
+   });
+   const total=count(this.sql,"okx_demo_backtest_candles",id)+count(this.sql,"okx_demo_backtest_funding",id)+count(this.sql,"okx_demo_backtest_marks",id);
+   if(total>MAX_ROWS)fail("BACKTEST_HISTORY_ROW_LIMIT_EXCEEDED");
+   return Object.freeze({kind,oldest,done,rows:rows.length});
+  }
+
+  #runBacktest(job){
+   const id=job.job_id,instId=job.instrument_id;
+   const candles=sqlRows(this.sql.exec("SELECT row_json FROM okx_demo_backtest_candles WHERE job_id=? ORDER BY ts ASC",id)).map(row=>JSON.parse(row.row_json));
+   const funding=sqlRows(this.sql.exec("SELECT row_json FROM okx_demo_backtest_funding WHERE job_id=? ORDER BY ts ASC",id)).map(row=>JSON.parse(row.row_json));
+   const marks=sqlRows(this.sql.exec("SELECT row_json FROM okx_demo_backtest_marks WHERE job_id=? ORDER BY ts ASC",id)).map(row=>JSON.parse(row.row_json));
+   if(candles.length<25000||candles.length>MAX_ROWS)fail("BACKTEST_HISTORY_COVERAGE_INCOMPLETE");
+   if(!funding.length||Math.min(...funding.map(row=>Number(row.fundingTime)))>job.target_start_ts||
+      Math.max(...funding.map(row=>Number(row.fundingTime)))<job.target_end_ts-8*HOUR_MS)
+    fail("FUNDING_HISTORY_COVERAGE_INCOMPLETE");
+   const fundingTimes=funding.map(row=>Number(row.fundingTime)).sort((a,b)=>a-b);
+   if(fundingTimes.some((time,index)=>index>0&&time-fundingTimes[index-1]>8*HOUR_MS))
+    fail("FUNDING_HISTORY_COVERAGE_INCOMPLETE");
+   const markTimes=new Set(marks.map(row=>Number(row[0])));
+   for(const row of funding){
+    const ts=Number(row.fundingTime);
+    if(ts>candles[0]&&ts<candles.at(-1)&&!markTimes.has(ts))fail("FUNDING_MARK_PRICE_COVERAGE_INCOMPLETE");
+   }
+   const contractSpec=JSON.parse(job.contract_spec_json);
+   const payload={code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar:"5m",data:candles};
+   const fundingHistory={code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,complete:true,data:funding};
+   const markPriceHistory={code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:instId,bar:"1H",data:marks};
+   const result=runOkxDemoStrategyBacktest({mode:"demo",instrumentId:instId,payload,
+    fundingHistory,markPriceHistory,contractSpec,clock:()=>job.target_end_ts});
+   return Object.freeze({mode:"demo",readOnly:true,ordersSubmitted:false,instrumentId:instId,
+    candleCount:result.candleCount,historyPages:job.pages_fetched,splitTimestamp:result.splitTimestamp,
+    assumptions:result.assumptions,inSample:result.inSample.metrics,outOfSample:result.outOfSample.metrics,gate:result.gate});
+  }
+
+  #failJob(jobId,code,now){
+   this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='FAILED',error_code=?,updated_at=? WHERE job_id=?",
+    code,now,jobId);
+   return null;
+  }
+ };
+}
