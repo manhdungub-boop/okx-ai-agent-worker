@@ -66,6 +66,8 @@ test("resumes bounded pages, stores complete history, and finalizes read-only ba
  assert.equal(started.status,"QUEUED");
  assert.equal(await store.getAlarm(),now+1000);
  await ledger.alarm();
+ const hidden=await ledger.getJob({jobId:started.jobId,ownerSubject:"different-reviewer",now});
+ assert.equal(hidden,null);
  const job=await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now});
  assert.equal(job.status,"COMPLETED");
  assert.equal(job.candleCount,600);
@@ -82,7 +84,7 @@ test("caps page work per alarm and continues with a durable cursor",async()=>{
  const {ledger,store}=fixture({fetchImpl:historyFetch(),maxPagesPerAlarm:2});
  const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000002",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
  await ledger.alarm();
- let job=await ledger.getJob({jobId:started.jobId,now});
+ let job=await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now});
  assert.equal(job.status,"RUNNING");
  assert.equal(job.pagesFetched,2);
  assert.equal(await store.getAlarm(),now+1000);
