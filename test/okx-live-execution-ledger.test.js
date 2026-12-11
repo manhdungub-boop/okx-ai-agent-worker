@@ -40,6 +40,27 @@ async function prepared(ledger, values={}) {
   return {result,p};
 }
 
+
+test("intent creation accepts high-precision existing position exposure using conservative rounding",async()=>{
+ const {db,ledger}=fixture();
+ try {
+  const decision=risk();
+  decision.snapshot={...decision.snapshot,openPositions:[{instrumentId:"ETH-USDT-SWAP",notionalUsdt:1.234567891,marginUsdt:0.5}]};
+  const result=await ledger.createIntent({intentId:"precision-intent",proposal:proposal("BTC-USDT-SWAP",20,"cl-precision","algo-precision"),riskDecision:decision,now,expiresAt:now+60000});
+  assert.equal(result.state,S.AWAITING_APPROVAL);
+ } finally {db.close();}
+});
+
+test("intent creation rounds high-precision existing exposure up before aggregate-limit enforcement",async()=>{
+ const {db,ledger}=fixture();
+ try {
+  const decision=risk();
+  decision.policy={...policy,maxAggregateExposureUsdt:21.23456789};
+  decision.snapshot={...decision.snapshot,openPositions:[{instrumentId:"ETH-USDT-SWAP",notionalUsdt:1.234567891,marginUsdt:0.5}]};
+  await assert.rejects(()=>ledger.createIntent({intentId:"precision-limit-intent",proposal:proposal("BTC-USDT-SWAP",20,"cl-precision-limit","algo-precision-limit"),riskDecision:decision,now,expiresAt:now+60000}),/AGGREGATE_EXPOSURE_LIMIT/);
+ } finally {db.close();}
+});
+
 test("persists immutable Live intent, approval, and one-time submission claim",async()=>{
  const {db,ledger,authority}=fixture();
  try {
