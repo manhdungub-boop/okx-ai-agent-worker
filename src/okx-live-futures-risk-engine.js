@@ -281,7 +281,7 @@ export function evaluateLiveFuturesProposal(p, s = {}, policy, now = Date.now())
     reasons: [],
     metrics: {
       notionalUsdt: notional, marginRequiredUsdt: marginRequired,
-      modeledLossUsdt: modeledLoss, grossRewardUsdt: grossReward,
+      modeledLossUsdt: modeledLoss, modeledLossUnits: String(modeledLossUnits), grossRewardUsdt: grossReward,
       feeReserveUsdt: feeReserve, fundingReserveUsdt: fundingReserve,
       rewardRisk, leverage: p.leverage, marginMode: p.marginMode, riskCapitalUsdt
     }

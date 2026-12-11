@@ -37,6 +37,8 @@ test("connects futures risk, exact SWAP payload and durable immutable intent wit
  assert.equal(saved.proposal.clientOrderId,"liveOrder0001");
  assert.equal(saved.proposal.algoClientOrderId,"liveProtect0001");
  assert.equal(saved.riskDecision.approved,true);
+ assert.equal(saved.proposal.modeledLossUnits,saved.riskDecision.metrics.modeledLossUnits);
+ assert.match(saved.proposal.modeledLossUnits,/^[1-9][0-9]*$/);
  assert.notEqual(saved.proposal.liquidationPrice,proposal.liquidationPrice);
  assert.equal(saved.proposal.liquidationEstimate.source,"OKX_ISOLATED_USDT_TIER_FORMULA");
  assert.equal(saved.riskDecision.snapshot.observedAt,now);
