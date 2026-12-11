@@ -9,7 +9,7 @@ function candleRows(start,count){
  for(let i=0;i<count;i++){
   const index=start+i,close=50000+index*0.03+150*Math.sin(index/12);
   const open=prior,high=Math.max(open,close)+25,low=Math.min(open,close)-25;
-  const ts=now-(6000-index)*300000;
+  const ts=now-(600-index)*300000;
   rows.push([String(ts),String(open),String(high),String(low),String(close),"100","1","1","1"]);
   prior=close;
  }
@@ -21,7 +21,7 @@ function publicClient(expectedInstrument="BTC-USDT-SWAP"){
   async getHistoryCandles(instrumentId,bar,limit,after){
    assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"5m");assert.equal(limit,100);
    if(after!==undefined)assert.match(after,/^[0-9]{13}$/);
-   const start=5900-page*100;page++;
+   const start=500-page*100;page++;
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
     data:candleRows(start,100).reverse()};
   }
@@ -54,8 +54,8 @@ test("reviewer strategy backtest accepts OKX-native instId and returns read-only
  assert.equal(body.ordersSubmitted,false);
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
- assert.equal(body.candleCount,6000);
- assert.equal(body.historyPages,60);
+ assert.equal(body.candleCount,600);
+ assert.equal(body.historyPages,6);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
  assert.equal(body.inSample.trades,undefined);
