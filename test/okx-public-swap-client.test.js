@@ -4,7 +4,7 @@ import { createOkxPublicSwapClient } from "../src/okx-public-swap-client.js";
 
 const instId = "BTC-USDT-SWAP";
 const instrument = {
-  instType: "SWAP", instId, settleCcy: "USDT", ctType: "linear", state: "live",
+  instType: "SWAP", instId, settleCcy: "USDT", ctType: "linear", state: "live", baseCcy: "BTC",
   ctVal: "0.01", ctValCcy: "BTC", lotSz: "1", minSz: "1", tickSz: "0.1"
 };
 const ticker = { instId, last: "60000", bidPx: "59999", askPx: "60001", ts: "1800000000000" };
