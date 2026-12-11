@@ -64,7 +64,8 @@ function protectionMatches(algo,proposal,positionContracts,childOrders=[]) {
   if(!Array.isArray(algo.ordIdList)||!algo.ordIdList.length||!Array.isArray(childOrders)) return false;
   const expectedSide=proposal.direction==="long"?"sell":"buy";
   const expectedPosSide=proposal.posSide||(proposal.positionMode==="long_short_mode"?proposal.direction:"net");
-  return childOrders.some(child=>{
+  if(childOrders.length!==algo.ordIdList.length||new Set(algo.ordIdList).size!==algo.ordIdList.length||new Set(childOrders.map(child=>child?.ordId)).size!==childOrders.length) return false;
+  return childOrders.every(child=>{
     if(!child||!algo.ordIdList.includes(child.ordId)||child.instId!==proposal.instrumentId||child.tdMode!=="isolated"||
        child.side!==expectedSide||!(child.reduceOnly===true||child.reduceOnly==="true")||child.posSide!==expectedPosSide||
        !["live","partially_filled"].includes(child.state)||typeof child.sz!=="string"||!DECIMAL.test(child.sz)) return false;
@@ -130,7 +131,7 @@ export function createOkxLiveOrderReconciler({
       const hasFills=compareDecimal(filledSize,"0")>0;
       let averagePrice="0";
       if(hasFills) {
-        if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
+        if(typeof order.avgPx!=="string||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
       const cumulativeFilledNotionalUsdt=hasFills
@@ -139,6 +140,7 @@ export function createOkxLiveOrderReconciler({
       const remainingContracts=terminal ? "0" : subtractDecimal(order.sz,filledSize);
       const remainingOrderNotionalUsdt=terminal ? 0 :
         moneyProduct([remainingContracts,proposal.contractValue,proposal.px]);
+
 
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
