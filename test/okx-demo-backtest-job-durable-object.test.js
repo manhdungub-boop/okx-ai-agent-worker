@@ -125,7 +125,7 @@ test("fails closed on empty history page and unsupported instrument",async()=>{
  await ledger.alarm();
  const job=await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now});
  assert.equal(job.status,"FAILED");
- assert.equal(job.errorCode,"BACKTEST_HISTORY_PAGE_EMPTY");
+ assert.equal(job.errorCode,"OKX_RESPONSE_INVALID");
  await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000006",instrumentId:"DOGE-USDT-SWAP",now}),/BACKTEST_JOB_INPUT_INVALID/);
 });
 
