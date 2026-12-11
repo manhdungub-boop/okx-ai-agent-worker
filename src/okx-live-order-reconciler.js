@@ -186,7 +186,7 @@ export function createOkxLiveOrderReconciler({
       const protectionVerified=hasFills && positionReconciled && protectionMatches(algo,proposal,positionContracts);
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
-        filledSize,remainingSize:remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
+        filledSize,remainingSize:terminal?"0":remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
       const recorded=await ledger.recordReconciliation({intentId,observation,now});
