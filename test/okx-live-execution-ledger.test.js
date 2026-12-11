@@ -126,7 +126,7 @@ test("validates residual contract size for canceled terminal orders",async()=>{
   invalid.ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"UNKNOWN",now});
   assert.throws(()=>invalid.ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
    verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,
-   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"0",
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"1",
    cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
    reconciledFilledNotionalUsdt:0,positionReconciled:true,protectionVerified:false,parentTerminal:true
   }}),/RECONCILIATION_SIZE_MISMATCH/);
