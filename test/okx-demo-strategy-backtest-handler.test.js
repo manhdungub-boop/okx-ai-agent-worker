@@ -68,7 +68,9 @@ test("reviewer strategy backtest accepts OKX-native instId and returns read-only
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
  assert.equal(body.candleCount,600);
- assert.equal(body.historyPages,6);\n assert.equal(body.fundingEventsAvailable,1);\n assert.equal(body.fundingMarkCandlesAvailable,100);
+ assert.equal(body.historyPages,6);
+ assert.equal(body.fundingEventsAvailable,1);
+ assert.equal(body.fundingMarkCandlesAvailable,100);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
  assert.equal(body.inSample.trades,undefined);
