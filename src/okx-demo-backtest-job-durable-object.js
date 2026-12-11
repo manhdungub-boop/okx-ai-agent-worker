@@ -166,6 +166,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    if(!Array.isArray(rows)||rows.length===0)fail("BACKTEST_HISTORY_PAGE_EMPTY");
    const timestamps=rows.map(tsOf);
    if(timestamps.some(ts=>!Number.isSafeInteger(ts)||ts<=0))fail("BACKTEST_HISTORY_TIMESTAMP_INVALID");
+   if(new Set(timestamps).size!==timestamps.length)fail("BACKTEST_HISTORY_DUPLICATE_TIMESTAMP");
    const oldest=Math.min(...timestamps);
    if(cursor!==null&&cursor!==undefined&&oldest>=Number(cursor))fail("BACKTEST_HISTORY_CURSOR_NOT_PROGRESSING");
    if(rows.length<limit&&oldest>start)fail("BACKTEST_HISTORY_COVERAGE_INCOMPLETE");
