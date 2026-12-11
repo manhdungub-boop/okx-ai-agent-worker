@@ -29,7 +29,8 @@ function publicClient(expectedInstrument="BTC-USDT-SWAP"){
   async getFundingRateHistory(instrumentId,limit){
    assert.equal(instrumentId,expectedInstrument);assert.equal(limit,400);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,
-    data:[{instId:instrumentId,fundingTime:String(now-60*3600000),realizedRate:"0.0001"}]};
+    data:[56,48,40,32,24,16,8].map(hours=>({instId:instrumentId,
+     fundingTime:String(now-hours*3600000),realizedRate:"0.0001"}))};
   },
   async getHistoryMarkPriceCandles(instrumentId,bar,limit){
    assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"1H");assert.equal(limit,100);
