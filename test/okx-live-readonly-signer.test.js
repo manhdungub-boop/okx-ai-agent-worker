@@ -35,6 +35,7 @@ test("Live read-only signer permits only validated order-detail GET lookups", as
   for (const path of [
     "/api/v5/trade/order?instId=BTC-USDT-SWAP&clOrdId=LiveOrder0001&ordId=123",
     "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=not-numeric",
+    "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=1234567890123456789012345",
     "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=123&ordId=456",
     "/api/v5/trade/order?instId=DOGE-USDT-SWAP&ordId=123",
     "/api/v5/trade/order?instId=DOGE-USDT-SWAP&clOrdId=LiveOrder0001",
