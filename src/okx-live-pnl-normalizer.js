@@ -77,7 +77,10 @@ export function normalizeOkxLiveFundingBill(row) {
   }
   const balanceChangeUsdt = finiteDecimal(row.balChg, "OKX_LIVE_FUNDING_BALANCE_CHANGE_INVALID");
   const reportedPnlUsdt = finiteDecimal(row.pnl, "OKX_LIVE_FUNDING_PNL_INVALID");
-  if ((row.subType === "173" && balanceChangeUsdt > 0) ||
+  // OKX directs clients to pnl for subtype 173 (funding expense).
+  // For subtype 174 (funding income), balChg is the signed account credit.
+  const fundingPnlUsdt = row.subType === "173" ? reportedPnlUsdt : balanceChangeUsdt;
+  if ((row.subType === "173" && reportedPnlUsdt > 0) ||
       (row.subType === "174" && balanceChangeUsdt < 0)) {
     fail("OKX_LIVE_FUNDING_SIGN_MISMATCH");
   }
@@ -86,7 +89,7 @@ export function normalizeOkxLiveFundingBill(row) {
   return Object.freeze({
     eventId: `${source}:${sourceRef}`,
     occurredAt: timestamp(row.ts, "OKX_LIVE_FUNDING_TIME_INVALID"),
-    pnlUsdt: balanceChangeUsdt,
+    pnlUsdt: fundingPnlUsdt,
     source,
     sourceRef,
     details: Object.freeze({
@@ -97,7 +100,7 @@ export function normalizeOkxLiveFundingBill(row) {
       marginMode: row.mgnMode,
       balanceChangeUsdt,
       reportedPnlUsdt,
-      accounting: "signed_balChg_only"
+      accounting: row.subType === "173" ? "okx_pnl_field_authoritative" : "okx_balChg_field_authoritative"
     })
   });
 }
