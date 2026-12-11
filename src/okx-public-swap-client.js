@@ -288,6 +288,52 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
+  async function getFundingRateHistory(instId, limit = 400, after) {
+    if (!ALLOWED_INSTRUMENTS.has(instId) || !Number.isSafeInteger(limit) || limit < 1 || limit > 400 ||
+        (after !== undefined && (typeof after !== "string" || !/^\\d{13}$/.test(after)))) {
+      fail("INVALID_FUNDING_HISTORY_QUERY");
+    }
+    const params = new URLSearchParams({instId,limit:String(limit)});
+    if (after !== undefined) params.set("after",after);
+    const rows = await requestJson(fetchImpl,"/api/v5/public/funding-rate-history?"+params.toString(),timeoutMs);
+    if (!Array.isArray(rows) || rows.length > limit) fail("OKX_FUNDING_HISTORY_COUNT_INVALID");
+    const seen = new Set();
+    for (const row of rows) {
+      if (!row || row.instId !== instId || typeof row.fundingTime !== "string" ||
+          !/^\\d{13}$/.test(row.fundingTime) ||
+          typeof row.realizedRate !== "string" ||
+          !/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row.realizedRate) ||
+          !Number.isFinite(Number(row.realizedRate)) ||
+          (after !== undefined && Number(row.fundingTime) >= Number(after)) ||
+          seen.has(row.fundingTime)) fail("OKX_FUNDING_HISTORY_ROW_INVALID");
+      seen.add(row.fundingTime);
+    }
+    return Object.freeze({code:"0",source:"OKX_PUBLIC_REST",authenticated:false,
+      instrumentId:instId,data:Object.freeze(rows.map(row=>Object.freeze({...row})))});
+  }
+
+  async function getHistoryMarkPriceCandles(instId, bar = "1H", limit = 100, after) {
+    if (!ALLOWED_INSTRUMENTS.has(instId) || bar !== "1H" ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+        (after !== undefined && (typeof after !== "string" || !/^\\d{13}$/.test(after)))) {
+      fail("INVALID_MARK_PRICE_HISTORY_QUERY");
+    }
+    const params = new URLSearchParams({instId,bar,limit:String(limit)});
+    if (after !== undefined) params.set("after",after);
+    const rows = await requestJson(fetchImpl,"/api/v5/market/history-mark-price-candles?"+params.toString(),timeoutMs);
+    if (!Array.isArray(rows) || rows.length > limit) fail("OKX_MARK_PRICE_HISTORY_COUNT_INVALID");
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length < 6 || typeof row[0] !== "string" ||
+          !/^\\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[5])) ||
+          !Number.isFinite(Number(row[1])) || Number(row[1]) <= 0 ||
+          (after !== undefined && Number(row[0]) >= Number(after))) {
+        fail("OKX_MARK_PRICE_HISTORY_ROW_INVALID");
+      }
+    }
+    return Object.freeze({code:"0",source:"OKX_PUBLIC_REST",authenticated:false,
+      instrumentId:instId,bar,data:Object.freeze(rows.map(row=>Object.freeze([...row])))});
+  }
+
   async function getPositionTiers(instId) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     const underlying = instId.replace(/-SWAP$/, "");
@@ -310,5 +356,5 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getHistoryCandles, getPositionTiers });
+  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getHistoryCandles, getFundingRateHistory, getHistoryMarkPriceCandles, getPositionTiers });
 }
