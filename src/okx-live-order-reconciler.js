@@ -64,7 +64,8 @@ function protectionMatches(algo,proposal,positionContracts,childOrders=[]) {
   if(!Array.isArray(algo.ordIdList)||!algo.ordIdList.length||!Array.isArray(childOrders)) return false;
   const expectedSide=proposal.direction==="long"?"sell":"buy";
   const expectedPosSide=proposal.posSide||(proposal.positionMode==="long_short_mode"?proposal.direction:"net");
-  return childOrders.some(child=>{
+  if(childOrders.length!==algo.ordIdList.length||new Set(algo.ordIdList).size!==algo.ordIdList.length||new Set(childOrders.map(child=>child?.ordId)).size!==childOrders.length) return false;
+  return childOrders.every(child=>{
     if(!child||!algo.ordIdList.includes(child.ordId)||child.instId!==proposal.instrumentId||child.tdMode!=="isolated"||
        child.side!==expectedSide||!(child.reduceOnly===true||child.reduceOnly==="true")||child.posSide!==expectedPosSide||
        !["live","partially_filled"].includes(child.state)||typeof child.sz!=="string"||!DECIMAL.test(child.sz)) return false;
