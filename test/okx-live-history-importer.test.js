@@ -11,7 +11,7 @@ const fill=(instId,billId)=>({
 });
 const bill=(instId,billId,subType)=>({
   instType:"SWAP",instId,billId,type:"8",subType,ts:"1799999998000",
-  ccy:"USDT",mgnMode:"isolated",balChg:subType==="174"?"0.02":"-0.01",pnl:subType==="174"?"0.02":"-0.01"
+  ccy:"USDT",mgnMode:"isolated",balChg:subType==="174"?"0.02":"-0.01",pnl:subType==="174"?"0.03":"-0.015"
 });
 
 function fakeLedger(){
@@ -156,4 +156,25 @@ test("fails closed on liquidation and ADL fills until liquidation penalties are 
  }
  assert.throws(()=>normalizeOkxLiveFill({...fill(instrument,"901"),tradeId:"-1"}),
   /OKX_LIVE_LIQUIDATION_REQUIRES_POSITION_HISTORY_RECONCILIATION/);
+});
+
+
+test("funding expense uses OKX pnl while funding income uses signed account balChg",async()=>{
+ const {normalizeOkxLiveFundingBill}=await import("../src/okx-live-pnl-normalizer.js");
+ const expense=normalizeOkxLiveFundingBill(bill("BTC-USDT-SWAP","900","173"));
+ const income=normalizeOkxLiveFundingBill(bill("ETH-USDT-SWAP","901","174"));
+ assert.equal(expense.pnlUsdt,-0.015);
+ assert.equal(expense.details.balanceChangeUsdt,-0.01);
+ assert.equal(expense.details.reportedPnlUsdt,-0.015);
+ assert.equal(expense.details.accounting,"okx_pnl_field_authoritative");
+ assert.equal(income.pnlUsdt,0.02);
+ assert.equal(income.details.balanceChangeUsdt,0.02);
+ assert.equal(income.details.reportedPnlUsdt,0.03);
+ assert.equal(income.details.accounting,"okx_balChg_field_authoritative");
+});
+
+test("rejects funding expense or income when the authoritative field has the wrong sign",async()=>{
+ const {normalizeOkxLiveFundingBill}=await import("../src/okx-live-pnl-normalizer.js");
+ assert.throws(()=>normalizeOkxLiveFundingBill({...bill("BTC-USDT-SWAP","902","173"),pnl:"0.01"}),/OKX_LIVE_FUNDING_SIGN_MISMATCH/);
+ assert.throws(()=>normalizeOkxLiveFundingBill({...bill("ETH-USDT-SWAP","903","174"),balChg:"-0.01"}),/OKX_LIVE_FUNDING_SIGN_MISMATCH/);
 });
