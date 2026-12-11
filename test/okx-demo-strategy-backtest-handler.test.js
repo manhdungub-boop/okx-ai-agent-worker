@@ -25,7 +25,7 @@ function publicClient(expectedInstrument="BTC-USDT-SWAP"){
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
     data:candleRows(start,100).reverse()};
   },
-  async getInstrument(instrumentId){return {instrumentId,ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"};},
+  async getInstrument(instrumentId){return {instrumentId,ctType:"linear",settleCcy:"USDT",baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1"};},
   async getFundingRateHistory(instrumentId,limit){
    assert.equal(instrumentId,expectedInstrument);assert.equal(limit,400);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,
