@@ -25,11 +25,12 @@ function fixture({fetchImpl,windowMs=50*HOUR,maxPagesPerAlarm=8,backtest=()=>({
  inSample:{metrics:{tradeCount:4}},outOfSample:{metrics:{tradeCount:2}},
  gate:{passed:false,reason:"OUT_OF_SAMPLE_GATE_NOT_PASSED",fundingPaidUsdt:0,fundingReceivedUsdt:0}
 })}={}){
+ let currentTime=now;
  const store=storage(),ctx={storage:store,blockConcurrencyWhile(callback){return callback();}};
  const Klass=createOkxDemoBacktestJobLedgerRpcClass(Base,{
-  fetchImpl,clock:()=>now,windowMs,maxPagesPerAlarm,maxRows:1000,backtest
+  fetchImpl,clock:()=>currentTime,windowMs,maxPagesPerAlarm,maxRows:1000,backtest
  });
- return {ledger:new Klass(ctx,{}),store};
+ return {ledger:new Klass(ctx,{}),store,setNow(value){currentTime=value;}};
 }
 function historyFetch(){
  const start=now-50*HOUR;
@@ -61,7 +62,7 @@ function historyFetch(){
 }
 
 test("resumes bounded pages, stores complete history, and finalizes read-only backtest result",async()=>{
- const {ledger,store}=fixture({fetchImpl:historyFetch()});
+ const {ledger,store,setNow}=fixture({fetchImpl:historyFetch()});
  const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000001",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
  assert.equal(started.status,"QUEUED");
  assert.equal(await store.getAlarm(),now+1000);
@@ -77,6 +78,9 @@ test("resumes bounded pages, stores complete history, and finalizes read-only ba
  assert.equal(job.result.readOnly,true);
  assert.equal(job.result.ordersSubmitted,false);
  assert.equal(job.result.gate.passed,false);
+ assert.equal(await store.getAlarm(),now+24*HOUR);
+ setNow(now+24*HOUR);await ledger.alarm();
+ assert.equal(await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now:now+24*HOUR}),null);
  assert.equal(await store.getAlarm(),null);
 });
 
@@ -99,7 +103,7 @@ test("rejects a second active job and supports reviewer cancellation",async()=>{
  await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000004",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now}),/BACKTEST_JOB_ALREADY_RUNNING/);
  const cancelled=await ledger.cancelJob({jobId:first.jobId,ownerSubject:"reviewer",now});
  assert.equal(cancelled.status,"CANCELLED");
- assert.equal(await store.getAlarm(),null);
+ assert.equal(await store.getAlarm(),now+24*HOUR);
 });
 
 test("fails closed on empty history page and unsupported instrument",async()=>{
