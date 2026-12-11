@@ -42,15 +42,15 @@ export function createOkxDemoBacktestJobHandler({authenticateRequest,ledgerBindi
        !INSTRUMENTS.has(body.instrumentId))return json({error:"BACKTEST_JOB_REQUEST_INVALID"},400);
     const jobId=cryptoProvider?.randomUUID?.();
     if(!validJobId(jobId))return json({error:"SECURE_RANDOM_UNAVAILABLE"},503);
-    const job=await stub.startJob({jobId,instrumentId:body.instrumentId,now:clock()});
+    const job=await stub.startJob({jobId,ownerSubject:reviewer.subject,instrumentId:body.instrumentId,now:clock()});
     return json({status:"ACCEPTED",mode:"demo",readOnly:true,ordersSubmitted:false,job});
    }
    const parts=url.pathname.split("/");
    const jobId=parts[parts.length-(cancel?2:1)];
    if(!validJobId(jobId))return json({error:"BACKTEST_JOB_NOT_FOUND"},404);
    const job=cancel
-    ?await stub.cancelJob({jobId,now:clock()})
-    :await stub.getJob({jobId,now:clock()});
+    ?await stub.cancelJob({jobId,ownerSubject:reviewer.subject,now:clock()})
+    :await stub.getJob({jobId,ownerSubject:reviewer.subject,now:clock()});
    if(!job)return json({error:"BACKTEST_JOB_NOT_FOUND"},404);
    return json({mode:"demo",readOnly:true,ordersSubmitted:false,job});
   }catch(error){
