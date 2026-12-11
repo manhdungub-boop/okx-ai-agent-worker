@@ -22,3 +22,12 @@ test("rejects unsupported instruments and inverse metadata",()=>{assert.throws((
 test("rejects stale snapshots and mark-price divergence",()=>{assert.throws(()=>run({marketSnapshots:{"BTC-USDT-SWAP":{...marketSnapshots["BTC-USDT-SWAP"],marketDataTimestamp:now-30001}}}),/MARKET_SNAPSHOT_STALE/);assert.throws(()=>run({marketSnapshots:{"BTC-USDT-SWAP":{...marketSnapshots["BTC-USDT-SWAP"],markPrice:50000}}}),/POSITION_MARK_PRICE_DIVERGENCE/);});
 test("rejects duplicate rows and malformed numbers",()=>{assert.throws(()=>run({positions:{...positions,data:[positions.data[0],positions.data[0]]}}),/DUPLICATE_POSITION_RECORD/);assert.throws(()=>run({positions:{...positions,data:[{...positions.data[0],margin:"NaN"}]}}),/OKX_LIVE_RISK_STATE_INVALID/);});
 test("rejects missing market metadata",()=>{assert.throws(()=>run({instruments:{}}),/INSTRUMENT_METADATA_UNTRUSTED/);assert.throws(()=>run({marketSnapshots:{}}),/MARKET_SNAPSHOT_MISSING/);});
+
+test("accepts distinct long and short rows for one instrument in hedge mode",()=>{
+ const short={...positions.data[0],posSide:"short",pos:"0.005"};
+ const s=run({positions:{...positions,data:[positions.data[0],short]}});
+ assert.equal(s.openPositions.length,2);
+ assert.equal(s.positionRisk.length,2);
+ assert.deepEqual(s.positionRisk.map(p=>p.side),["long","short"]);
+ assert.equal(s.totalExposureUsdt,9.15);
+});
