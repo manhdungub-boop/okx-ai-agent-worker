@@ -126,7 +126,7 @@ test("validates residual contract size for canceled terminal orders",async()=>{
   invalid.ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"UNKNOWN",now});
   assert.throws(()=>invalid.ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
    verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,
-   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"0",
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"1",
    cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
    reconciledFilledNotionalUsdt:0,positionReconciled:true,protectionVerified:false,parentTerminal:true
   }}),/RECONCILIATION_SIZE_MISMATCH/);
@@ -139,7 +139,7 @@ test("validates residual contract size for canceled terminal orders",async()=>{
   valid.ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"UNKNOWN",now});
   const reconciled=valid.ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
    verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,
-   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"1",
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0",remainingSize:"0",
    cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
    reconciledFilledNotionalUsdt:0,positionReconciled:true,protectionVerified:false,parentTerminal:true
   }});
@@ -904,5 +904,22 @@ test("high-precision approved notional survives submission and terminal reconcil
   }});
   assert.equal(reconciled.state,"FILLED");
   assert.equal(ledger.getIntent("precision-life").reserved_notional_usdt,0);
+ }finally{db.close();}
+});
+
+
+test("legacy approved intents retain fingerprint and conservatively derive missing exact loss units",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result}=await prepared(ledger);
+  ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority,now});
+  const stored=JSON.parse(db.prepare("SELECT proposal_json FROM okx_live_execution_intents WHERE intent_id=?").get("intent-1").proposal_json);
+  delete stored.modeledLossUnits;
+  db.prepare("UPDATE okx_live_execution_intents SET proposal_json=? WHERE intent_id=?").run(JSON.stringify(stored),"intent-1");
+  const claim=ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,
+   reconciledState:{observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50},policy,now});
+  assert.equal(claim.claimed,true);
+  assert.equal(claim.state,S.SUBMITTING);
+  assert.equal(ledger.getIntent("intent-1").fingerprint,result.fingerprint);
  }finally{db.close();}
 });

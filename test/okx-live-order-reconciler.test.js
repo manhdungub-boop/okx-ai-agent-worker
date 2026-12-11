@@ -89,14 +89,14 @@ test("acknowledged unfilled parent remains reserved without false TP/SL failure"
  assert.equal(calls.frozen.length,0);
 });
 
-test("preserves residual contracts for an unfilled canceled parent while zeroing active order notional",async()=>{
+test("reports zero residual contracts for an unfilled canceled terminal parent",async()=>{
  const {reconciler,calls}=setup({order:{...liveOrder,state:"canceled"},algo:[]});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"RECONCILED");
  const observation=calls.recorded[0].observation;
  assert.equal(observation.state,"CANCELED");
  assert.equal(observation.filledSize,"0");
- assert.equal(observation.remainingSize,"1");
+ assert.equal(observation.remainingSize,"0");
  assert.equal(observation.remainingOrderNotionalUsdt,0);
  assert.equal(observation.parentTerminal,true);
  assert.equal(observation.positionReconciled,true);
