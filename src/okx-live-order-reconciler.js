@@ -66,9 +66,13 @@ function protectionMatches(algo,proposal,positionContracts,childOrders=[]) {
   const expectedPosSide=proposal.posSide||(proposal.positionMode==="long_short_mode"?proposal.direction:"net");
   if(childOrders.length!==algo.ordIdList.length||new Set(algo.ordIdList).size!==algo.ordIdList.length||new Set(childOrders.map(child=>child?.ordId)).size!==childOrders.length) return false;
   return childOrders.every(child=>{
+    // OKX only applies the reduceOnly request flag to net-mode SWAP/FUTURES
+    // orders. In long/short mode, closing orders are inherently reduce-only;
+    // posSide plus the closing side are the authoritative direction checks.
     if(!child||!algo.ordIdList.includes(child.ordId)||child.instId!==proposal.instrumentId||child.tdMode!=="isolated"||
-       child.side!==expectedSide||!(child.reduceOnly===true||child.reduceOnly==="true")||child.posSide!==expectedPosSide||
-       !["live","partially_filled"].includes(child.state)||typeof child.sz!=="string"||!DECIMAL.test(child.sz)) return false;
+       child.side!==expectedSide||(expectedPosSide==="net"&&!(child.reduceOnly===true||child.reduceOnly==="true"))||
+       child.posSide!==expectedPosSide||!["live","partially_filled"].includes(child.state)||
+       typeof child.sz!=="string"||!DECIMAL.test(child.sz)) return false;
     const filled=child.accFillSz??"0";
     if(typeof filled!=="string"||!DECIMAL.test(filled)) return false;
     try{return compareDecimal(subtractDecimal(child.sz,filled),positionContracts)===0;}catch{return false;}
