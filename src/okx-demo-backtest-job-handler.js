@@ -63,7 +63,7 @@ export function createOkxDemoBacktestJobHandler({authenticateRequest,ledgerBindi
   }catch(error){
    const code=typeof error?.message==="string"?error.message:"BACKTEST_JOB_UNAVAILABLE";
    if(code==="BACKTEST_JOB_ALREADY_RUNNING")return json({error:code},409);
-   if(code==="BACKTEST_JOB_RATE_LIMITED")return json({error:code},429);
+   if(code==="BACKTEST_JOB_COOLDOWN_ACTIVE"||code==="BACKTEST_JOB_RATE_LIMITED")return json({error:code},429);
    if(code==="BACKTEST_JOB_INPUT_INVALID")return json({error:code},400);
    return json({error:"BACKTEST_JOB_UNAVAILABLE"},503);
   }
