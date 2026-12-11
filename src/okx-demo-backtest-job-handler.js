@@ -9,7 +9,13 @@ function sameOrigin(request,url){
  const fetchSite=request.headers.get("sec-fetch-site");
  return origin===url.origin&&(fetchSite===null||fetchSite==="same-origin");
 }
-function reviewerAllowed(value){return Boolean(value&&Array.isArray(value.roles)&&value.roles.includes("reviewer"));}
+function reviewerAllowed(value){return Boolean(value&&typeof value.subject==="string"&&value.subject.trim()&&
+ Array.isArray(value.roles)&&value.roles.includes("reviewer"));}
+async function reviewerOwnerKey(reviewer,cryptoProvider){
+ if(!cryptoProvider?.subtle||typeof cryptoProvider.subtle.digest!=="function")fail("SECURE_HASH_UNAVAILABLE");
+ const digest=await cryptoProvider.subtle.digest("SHA-256",new TextEncoder().encode(reviewer.subject));
+ return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,"0")).join("");
+}
 
 /** Authenticated, same-origin control surface for read-only Preview backtest jobs. */
 export function createOkxDemoBacktestJobHandler({authenticateRequest,ledgerBinding,cryptoProvider=globalThis.crypto,
@@ -27,7 +33,7 @@ export function createOkxDemoBacktestJobHandler({authenticateRequest,ledgerBindi
   if((start||cancel)&&!sameOrigin(request,url))return json({error:"BACKTEST_JOB_CSRF_REJECTED"},403);
   if(!ledgerBinding||typeof ledgerBinding.idFromName!=="function"||typeof ledgerBinding.get!=="function")
    return json({error:"BACKTEST_JOB_LEDGER_UNAVAILABLE"},503);
-  const stub=ledgerBinding.get(ledgerBinding.idFromName("okx-demo-backtest-jobs-v1"));
+  const stub=ledgerBinding.get(ledgerBinding.idFromName("okx-demo-backtest-jobs-v1"));\n  const ownerSubject=await reviewerOwnerKey(reviewer,cryptoProvider);
   if(!stub)return json({error:"BACKTEST_JOB_LEDGER_UNAVAILABLE"},503);
   try{
    if(start){
@@ -42,7 +48,7 @@ export function createOkxDemoBacktestJobHandler({authenticateRequest,ledgerBindi
        !INSTRUMENTS.has(body.instrumentId))return json({error:"BACKTEST_JOB_REQUEST_INVALID"},400);
     const jobId=cryptoProvider?.randomUUID?.();
     if(!validJobId(jobId))return json({error:"SECURE_RANDOM_UNAVAILABLE"},503);
-    const job=await stub.startJob({jobId,ownerSubject:reviewer.subject,instrumentId:body.instrumentId,now:clock()});
+    const job=await stub.startJob({jobId,ownerSubject,instrumentId:body.instrumentId,now:clock()});
     return json({status:"ACCEPTED",mode:"demo",readOnly:true,ordersSubmitted:false,job});
    }
    const parts=url.pathname.split("/");
