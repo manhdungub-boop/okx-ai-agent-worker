@@ -2,7 +2,7 @@ const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
 const HOUR_MS=3600000;
 function fail(code){throw new Error(code);}
 function positive(value){return typeof value==="number"&&Number.isFinite(value)&&value>0;}
-function decimal(value){return typeof value==="string"&&/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(value)&&Number.isFinite(Number(value));}
+function decimal(value){return typeof value==="string"&&/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)&&Number.isFinite(Number(value));}
 
 /**
  * Apply only settled funding cashflows to one simulated linear USDT-SWAP trade.
@@ -31,7 +31,7 @@ export function applyOkxRealizedFundingToTrade(trade,{
  if(!positive(contracts)||!["long","short"].includes(side))fail("FUNDING_POSITION_SPEC_INVALID");
  const events=new Map();
  for(const row of fundingHistory.data){
-  if(!row||row.instId!==instId||typeof row.fundingTime!=="string"||!/^\\d{13}$/.test(row.fundingTime)||
+  if(!row||row.instId!==instId||typeof row.fundingTime!=="string"||!/^\d{13}$/.test(row.fundingTime)||
      !decimal(row.realizedRate))fail("FUNDING_HISTORY_ROW_INVALID");
   const ts=Number(row.fundingTime);
   if(ts%HOUR_MS!==0)fail("FUNDING_SETTLEMENT_TIME_UNSUPPORTED");
@@ -40,7 +40,7 @@ export function applyOkxRealizedFundingToTrade(trade,{
  }
  const marks=new Map();
  for(const row of markPriceHistory.data){
-  if(!Array.isArray(row)||row.length<6||typeof row[0]!=="string"||!/^\\d{13}$/.test(row[0])||
+  if(!Array.isArray(row)||row.length<6||typeof row[0]!=="string"||!/^\d{13}$/.test(row[0])||
      String(row[5])!=="1"||!positive(Number(row[1])))fail("MARK_PRICE_HISTORY_ROW_INVALID");
   const ts=Number(row[0]);
   if(ts%HOUR_MS!==0||marks.has(ts))fail("MARK_PRICE_HISTORY_TIMESTAMP_INVALID");
