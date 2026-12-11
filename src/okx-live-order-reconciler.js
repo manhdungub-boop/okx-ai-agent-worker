@@ -55,6 +55,7 @@ function protectionMatches(algo,proposal,positionContracts) {
   // does not prove the opposite TP/SL leg is still protecting residual exposure.
   // Only a still-live attached OCO can attest ongoing protection.
   if(!algo || algo.state!=="live" ||
+      (algo.ordIdList!==undefined && (!Array.isArray(algo.ordIdList) || algo.ordIdList.length!==0)) ||
       algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
       !DECIMAL.test(algo.tpTriggerPx) || !DECIMAL.test(algo.slTriggerPx) ||
