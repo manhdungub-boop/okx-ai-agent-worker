@@ -768,3 +768,22 @@ test("intent creation conservatively rounds valid position exposure with more th
   assert.equal(result.state,S.AWAITING_APPROVAL);
  }finally{db.close();}
 });
+
+test("FILLED terminal parent must account for the full approved contract size",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result}=await prepared(ledger);
+  ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority,now});
+  ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{
+   observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,
+   openPositions:[],openOrders:[],equityUsdt:50
+  },policy,now});
+  ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"ACKNOWLEDGED",exchangeOrderId:"exchange-1",now});
+  assert.throws(()=>ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+   verified:true,state:"FILLED",clOrdId:"cl-1",observedAt:now+1000,
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0.5",remainingSize:"0",
+   cumulativeFilledNotionalUsdt:10,remainingOrderNotionalUsdt:0,positionNotionalUsdt:10,
+   reconciledFilledNotionalUsdt:10,positionReconciled:true,protectionVerified:true,parentTerminal:true
+  }}),/FILLED_SIZE_MISMATCH/);
+ }finally{db.close();}
+});
