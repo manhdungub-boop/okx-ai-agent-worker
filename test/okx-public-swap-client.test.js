@@ -372,3 +372,14 @@ test("rejects history candle pagination outside the OKX limit and malformed rows
  const malformed=createOkxPublicSwapClient({fetchImpl:async()=>response([["bad-ts","1","2","0","1","1","1","1","1"]])});
  await assert.rejects(()=>malformed.getHistoryCandles(instId,"5m",100),/OKX_HISTORY_CANDLE_ROW_INVALID/);
 });
+
+
+test("classifies history-candle network and body-stream failures as candle diagnostics",async()=>{
+ const network=createOkxPublicSwapClient({fetchImpl:async()=>{throw new TypeError("network unavailable");}});
+ await assert.rejects(()=>network.getHistoryCandles(instId,"5m",100),/OKX_PUBLIC_NETWORK_CANDLES_ERROR/);
+ const bodyStream=createOkxPublicSwapClient({fetchImpl:async()=>{
+  const body=new ReadableStream({start(controller){controller.error(new TypeError("history body disconnected"));}});
+  return new Response(body,{status:200,headers:{"content-type":"application/json"}});
+ }});
+ await assert.rejects(()=>bodyStream.getHistoryCandles(instId,"5m",100),/OKX_PUBLIC_NETWORK_CANDLES_ERROR/);
+});
