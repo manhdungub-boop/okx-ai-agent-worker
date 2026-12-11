@@ -14,19 +14,20 @@ const riskState=(overrides={})=>({
  mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",
  accountSnapshotTimestamp:now,openPositions:[],positionRisk:[],...overrides
 });
-function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false}={}){
+function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
+ const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0};
  const ledger={
-  async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal};},
+  async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal:activeProposal};},
   async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:recordedState||input.observation.state,scopeFrozen:recordedFrozen};},
   async freezeScope(input){calls.frozen.push(input);return {frozen:true};},
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
  };
  const accountClient={
-  async getOrderByClientId(instId,clOrdId){assert.equal(instId,proposal.instrumentId);assert.equal(clOrdId,proposal.clientOrderId);return tagged(orderRows);},
-  async getAlgoOrderByClientId(id){assert.equal(id,proposal.algoClientOrderId);return tagged(algo);},
-  async getOrderById(instId,ordId){assert.equal(instId,proposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
-  async getPositionsHistory(instId){assert.equal(instId,proposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
+  async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);return tagged(orderRows);},
+  async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);return tagged(algo);},
+  async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
+  async getPositionsHistory(instId){assert.equal(instId,activeProposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
  };
  const reconciler=createOkxLiveOrderReconciler({
   mode:"live",accountClient,ledger,getRiskState:async()=>{calls.risk++;return state;},
@@ -38,7 +39,7 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  side:"buy",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
-const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"effective",ordIdList:["child-1"],
+const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:["child-1"],
  sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
@@ -88,7 +89,7 @@ test("acknowledged unfilled parent remains reserved without false TP/SL failure"
 
 test("reconciles a partially reduced same-side position when the remaining quantity stays protected",async()=>{
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[liveAlgo],childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.5"}],
+  order:filledOrder,algo:[{...liveAlgo,sz:"0.5"}],childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.5"}],
   state:riskState({
    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.6,marginUsdt:1.3}],
    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.5"}]
@@ -105,7 +106,7 @@ test("reconciles a partially reduced same-side position when the remaining quant
 });
 test("effective TP/SL with canceled spawned child order is not verified as protection",async()=>{
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[liveAlgo],
+  order:filledOrder,algo:[{...liveAlgo,state:"effective"}],
   childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"canceled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
@@ -218,4 +219,32 @@ test("exchange or risk-state mismatch freezes the entire account scope",async()=
 
 test("rejects invalid mode and incomplete dependencies",()=>{
  assert.throws(()=>createOkxLiveOrderReconciler({mode:"demo"}),/LIVE_MODE_REQUIRED/);
+});
+
+test("effective TP/SL with one canceled spawned child is not verified while another child remains live",async()=>{
+ const algo={...liveAlgo,state:"effective",ordIdList:["child-tp","child-sl"]};
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[algo],
+  childOrders:[
+   {instId:proposal.instrumentId,ordId:"child-tp",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"},
+   {instId:proposal.instrumentId,ordId:"child-sl",state:"canceled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}
+  ],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
+ });
+ await reconciler.reconcileIntent("intent-1");
+ assert.equal(calls.recorded[0].observation.protectionVerified,false);
+});
+
+test("triggered OCO is not verified as ongoing protection even when its spawned child remains live",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[triggeredAlgo],
+  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"partially_filled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.4"}],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:3.1,marginUsdt:1.55}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.6"}]})
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
+ assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ assert.equal(calls.frozen.length,0);
 });
