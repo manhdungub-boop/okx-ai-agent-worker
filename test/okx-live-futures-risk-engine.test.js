@@ -114,3 +114,89 @@ test("Live risk evaluator rejects missing or malformed pending-order snapshots",
   assert.deepEqual(evaluateLiveFuturesProposal(proposal,{...state,openOrders:[{instrumentId:"ETH-USDT-SWAP",reduceOnly:false}]},EXAMPLE_LIVE_FUTURES_POLICY,now),
     {approved:false,reasons:["INVALID_LIVE_OPEN_ORDER_STATE"]});
 });
+
+
+test("Live risk evaluator uses conservative fixed-point units at loss-budget boundaries", () => {
+  // The base proposal models 0.11 USDT of loss; binary floats can represent the sum slightly above 0.11.
+  const policy = { ...EXAMPLE_LIVE_FUTURES_POLICY, maxLossPerTradeUsdt: 0.12, roundTripFeeReserveRate: 0.00100000001 };
+  assert.equal(evaluateLiveFuturesProposal(proposal, state, policy, now).approved, true);
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, state, { ...policy, maxLossPerTradeUsdt: 0.109999999 }, now),
+    { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: 0.39 }, policy, now),
+    { approved: false, reasons: ["DAILY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, weeklyRealizedLossUsdt: 0.89 }, policy, now),
+    { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, strategyDrawdownUsdt: 2.39 }, policy, now),
+    { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
+  // These cases would pass with the previous floating-point boundary checks.
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, state,
+    { ...policy, maxLossPerTradeUsdt: 0.110000005 }, now),
+    { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,
+    { ...state, dailyRealizedLossUsdt: 0.389999995 }, policy, now),
+    { approved: false, reasons: ["DAILY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,
+    { ...state, weeklyRealizedLossUsdt: 0.889999995 }, policy, now),
+    { approved: false, reasons: ["WEEKLY_LOSS_BUDGET_EXCEEDED"] });
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal,
+    { ...state, strategyDrawdownUsdt: 2.389999995 }, policy, now),
+    { approved: false, reasons: ["DRAWDOWN_BUDGET_EXCEEDED"] });
+});
+
+
+test("Live risk evaluator handles binary-float addition at exact daily hard-stop boundaries", () => {
+  const policy = { ...EXAMPLE_LIVE_FUTURES_POLICY, dailyLossLimitUsdt: 0.8 };
+  const observedLoss = 0.1 + 0.7;
+  assert.equal(observedLoss, 0.7999999999999999);
+  assert.deepEqual(evaluateLiveFuturesProposal(proposal, { ...state, dailyRealizedLossUsdt: observedLoss }, policy, now),
+    { approved: false, reasons: ["DAILY_LOSS_STOP"] });
+});
+
+
+test("Live risk evaluator compares reward-risk thresholds without floating-point division approval drift", () => {
+  const edgeProposal = {
+    ...proposal, leverage: 1, contracts: 1, contractValue: 1, entryPrice: 1, markPrice: 1,
+    stopLossPrice: 0.999999999, takeProfitPrice: 1.0000001,
+    liquidationPrice: 0.9
+  };
+  const edgePolicy = {
+    ...EXAMPLE_LIVE_FUTURES_POLICY, capitalUsdt: 10, maxLossPerTradeUsdt: 0.1,
+    dailyLossLimitUsdt: 1, weeklyLossLimitUsdt: 2, maxDrawdownUsdt: 5,
+    maxPositionNotionalUsdt: 2, maxAggregateExposureUsdt: 2, maxLeverage: 1,
+    minRewardRisk: 10 / 3, minLiquidationBufferPct: 0,
+    roundTripFeeReserveRate: 2.9e-8, fundingReserveRate: 0
+  };
+  const edgeState = { ...state, equityUsdt: 10 };
+  const result = evaluateLiveFuturesProposal(edgeProposal, edgeState, edgePolicy, now);
+  assert.deepEqual(result, { approved: false, reasons: ["REWARD_RISK_TOO_LOW"] });
+});
+
+
+test("Live risk evaluator computes large modeled costs without float intermediates", () => {
+  const largeProposal = {
+    ...proposal, leverage: 1, contracts: 0.91113960, contractValue: 0.26291703,
+    entryPrice: 56482355.29456777, markPrice: 56482355.29456777,
+    stopLossPrice: 3839647.94843296, takeProfitPrice: 60000000,
+    liquidationPrice: 1000000
+  };
+  const largePolicy = {
+    ...EXAMPLE_LIVE_FUTURES_POLICY, capitalUsdt: 50000000,
+    maxLossPerTradeUsdt: 12637838.4651679,
+    dailyLossLimitUsdt: 50000000, weeklyLossLimitUsdt: 50000000,
+    maxDrawdownUsdt: 50000000, maxPositionNotionalUsdt: 50000000,
+    maxAggregateExposureUsdt: 50000000, maxLeverage: 1,
+    minRewardRisk: 0.000001, minLiquidationBufferPct: 0,
+    roundTripFeeReserveRate: 0.001, fundingReserveRate: 0.001
+  };
+  const result = evaluateLiveFuturesProposal(largeProposal, { ...state, equityUsdt: 50000000 }, largePolicy, now);
+  assert.deepEqual(result, { approved: false, reasons: ["PER_TRADE_LOSS_LIMIT"] });
+});
+
+
+test("Live risk evaluator keeps bounded metrics finite when a valid reserve rate is extremely small", () => {
+  const tinyFeePolicy = { ...EXAMPLE_LIVE_FUTURES_POLICY, roundTripFeeReserveRate: 1e-310 };
+  const result = evaluateLiveFuturesProposal(proposal, state, tinyFeePolicy, now);
+  assert.equal(result.approved, true);
+  assert.equal(result.reasons.length, 0);
+  assert.ok(Number.isFinite(result.metrics.modeledLossUsdt));
+});

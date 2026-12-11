@@ -34,22 +34,45 @@ function compareDecimalStrings(a,b) {
   const right=y.units*(10n**BigInt(scale-y.scale));
   return left<right?-1:left>right?1:0;
 }
-const moneyUnits = value => {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
-  const units = Math.round(value * 100000000);
-  if (!Number.isSafeInteger(units) || Math.abs(value - units / 100000000) > 1e-10) return null;
-  return units;
+const exactMoneyUnits = value => {
+  if (typeof value !== "string" || !/^(?:0|[1-9][0-9]*)$/.test(value)) return null;
+  try {
+    const units = BigInt(value);
+    return units > 0n && units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null;
+  } catch { return null; }
 };
-const moneyUnitsDown = value => {
+const scaledMoneyFraction = value => {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
-  const scaled=value*100000000,tolerance=Number.EPSILON*Math.max(1,Math.abs(scaled))*4;
-  const units=Math.floor(scaled+tolerance);return Number.isSafeInteger(units)?units:null;
+  const match = String(value).match(/^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+  if (!match) return null;
+  const fraction = match[2] || "";
+  const shift = Number(match[3] || 0) - fraction.length + 8;
+  if (!Number.isSafeInteger(shift) || Math.abs(shift) > 1000) return null;
+  const digits = BigInt((match[1] + fraction).replace(/^0+(?=\d)/, ""));
+  return shift >= 0
+    ? { numerator: digits * (10n ** BigInt(shift)), denominator: 1n }
+    : { numerator: digits, denominator: 10n ** BigInt(-shift) };
 };
-const moneyUnitsUp = value => {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
-  const scaled=value*100000000,tolerance=Number.EPSILON*Math.max(1,Math.abs(scaled))*4;
-  const units=Math.ceil(scaled-tolerance);return Number.isSafeInteger(units)?units:null;
+const boundedMoneyUnits = (value, mode) => {
+  const fraction = scaledMoneyFraction(value);
+  if (!fraction) return null;
+  let units = fraction.numerator / fraction.denominator;
+  const remainder = fraction.numerator % fraction.denominator;
+  if (mode === "up" && remainder !== 0n) units += 1n;
+  if (mode === "nearest") {
+    const distance = remainder < fraction.denominator - remainder
+      ? remainder : fraction.denominator - remainder;
+    // Preserve the legacy precision guard (within 0.01 of one 1e-8 unit),
+    // but compare it exactly instead of using a magnitude-scaled float epsilon.
+    if (distance * 100n > fraction.denominator) return null;
+    if (remainder * 2n >= fraction.denominator) units += 1n;
+  }
+  if (units > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(units);
 };
+const moneyUnits = value => boundedMoneyUnits(value, "nearest");
+const moneyUnitsDown = value => boundedMoneyUnits(value, "down");
+const moneyUnitsUp = value => boundedMoneyUnits(value, "up");
 function subtractDecimalStrings(a,b) {
   if(!nonNegativeDecimalString(a)||!nonNegativeDecimalString(b)) fail("INVALID_DECIMAL_STRING");
   const [aw,af=""]=a.split("."),[bw,bf=""]=b.split("."),scale=Math.max(af.length,bf.length);
@@ -242,7 +265,12 @@ export class OkxLiveExecutionLedger {
   async createIntent({ intentId, proposal, riskDecision, now = this.clock(), expiresAt } = {}) {
     if (!text(intentId) || intentId.length > 128 || !integer(now) || !integer(expiresAt) || expiresAt <= now) fail("INVALID_EXECUTION_INTENT");
     if (!riskDecision || riskDecision.approved !== true || !riskDecision.policy || !riskDecision.snapshot) fail("RISK_APPROVAL_REQUIRED");
-    const canonical = canonicalize({...proposal,modeledLossUsdt:riskDecision.metrics?.modeledLossUsdt??riskDecision.policy?.maxLossPerTradeUsdt});
+    const exactLossUnits = exactMoneyUnits(riskDecision.metrics?.modeledLossUnits);
+    if (exactLossUnits === null) fail("EXACT_MODELED_LOSS_UNITS_REQUIRED");
+    const canonical = canonicalize({...proposal,
+      modeledLossUsdt:riskDecision.metrics?.modeledLossUsdt??riskDecision.policy?.maxLossPerTradeUsdt,
+      modeledLossUnits:String(exactLossUnits)
+    });
     if (canonical.mode !== "live" || canonical.product !== "SWAP" || canonical.marginMode !== "isolated" ||
         canonical.orderType !== "limit" || canonical.accountScopeId !== this.scopeId ||
         !text(canonical.instrumentId) || !text(canonical.clientOrderId) ||
@@ -383,7 +411,7 @@ export class OkxLiveExecutionLedger {
       }
       let rowProposal;
       try { rowProposal = JSON.parse(row.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
-      const modeledLossUnits=moneyUnitsUp(rowProposal.modeledLossUsdt),dailyLossUnits=moneyUnitsUp(reconciledState.dailyRealizedLossUsdt);
+      const modeledLossUnits=exactMoneyUnits(rowProposal.modeledLossUnits),dailyLossUnits=moneyUnitsUp(reconciledState.dailyRealizedLossUsdt);
       const weeklyLossUnits=moneyUnitsUp(reconciledState.weeklyRealizedLossUsdt),drawdownUnits=moneyUnitsUp(reconciledState.strategyDrawdownUsdt);
       const dailyLimitUnits=moneyUnitsDown(policy.dailyLossLimitUsdt),weeklyLimitUnits=moneyUnitsDown(policy.weeklyLossLimitUsdt),drawdownLimitUnits=moneyUnitsDown(policy.maxDrawdownUsdt);
       if([modeledLossUnits,dailyLossUnits,weeklyLossUnits,drawdownUnits,dailyLimitUnits,weeklyLimitUnits,drawdownLimitUnits].some(value=>value===null)) fail("INVALID_ATOMIC_LOSS_BUDGET");

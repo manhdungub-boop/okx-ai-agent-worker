@@ -26,7 +26,7 @@ function liveProposal() {
   const order = {instId:"BTC-USDT-SWAP",tdMode:"isolated",clOrdId:"live-cl-1",side:"buy",ordType:"limit",px:"20000",sz:"1",attachAlgoOrds:[{attachAlgoClOrdId:"live-algo-1",tpTriggerPx:"22000",tpTriggerPxType:"mark",tpOrdPx:"-1",slTriggerPx:"19000",slTriggerPxType:"mark",slOrdPx:"-1"}]};
   return {mode:"live",product:"SWAP",marginMode:"isolated",orderType:"limit",direction:"long",accountScopeId:"okx-live-execution-preview-v1",instrumentId:"BTC-USDT-SWAP",notionalUsdt:20,leverage:2,contractValue:"0.0001",clientOrderId:"live-cl-1",algoClientOrderId:"live-algo-1",positionMode:"net_mode",posSide:"net",side:"long",sz:"1",px:"20000",tpTriggerPx:"22000",slTriggerPx:"19000",triggerPxType:"mark",orderBodyJson:JSON.stringify(order)};
 }
-function riskDecision() { return {approved:true,policy:{capitalUsdt:50,maxAggregateExposureUsdt:50,maxConcurrentPositions:3,maxSnapshotAgeMs:10000,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxDrawdownUsdt:2.5,maxLossPerTradeUsdt:0.25},metrics:{marginRequiredUsdt:10,modeledLossUsdt:0.1},snapshot:{observedAt:now,equityUsdt:50,openPositions:[],openOrders:[]}}; }
+function riskDecision() { return {approved:true,policy:{capitalUsdt:50,maxAggregateExposureUsdt:50,maxConcurrentPositions:3,maxSnapshotAgeMs:10000,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxDrawdownUsdt:2.5,maxLossPerTradeUsdt:0.25},metrics:{marginRequiredUsdt:10,modeledLossUsdt:0.1,modeledLossUnits:"10000000"},snapshot:{observedAt:now,equityUsdt:50,openPositions:[],openOrders:[]}}; }
 async function makeReviewer() {
   const {db,ctx}=contextFixture();
   const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
