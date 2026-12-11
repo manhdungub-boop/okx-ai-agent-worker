@@ -68,6 +68,8 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
     fail("BACKTEST_JOB_INPUT_INVALID");
    const active=sqlRows(this.sql.exec("SELECT job_id,status,expires_at FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') AND expires_at > ? LIMIT 1",now))[0];
    if(active)fail("BACKTEST_JOB_ALREADY_RUNNING");
+   const recent=sqlRows(this.sql.exec("SELECT created_at FROM okx_demo_backtest_jobs ORDER BY created_at DESC LIMIT 1"))[0];
+   if(recent&&now-recent.created_at<JOB_TTL_MS)fail("BACKTEST_JOB_COOLDOWN_ACTIVE");
    const control=sqlRows(this.sql.exec("SELECT last_started_at FROM okx_demo_backtest_job_control WHERE id=1"))[0];
    if(control&&now-control.last_started_at<JOB_TTL_MS)fail("BACKTEST_JOB_RATE_LIMITED");
    this.ctx.storage.transactionSync(()=>{
