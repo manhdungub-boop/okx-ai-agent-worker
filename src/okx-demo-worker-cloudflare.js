@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import worker from "./okx-demo-worker.js";
+import { createOkxDemoBacktestJobLedgerRpcClass } from "./okx-demo-backtest-job-durable-object.js";
 import { createOkxDemoSnapshotLedgerRpcClass } from "./okx-demo-worker-durable-object.js";
 import { createOkxDemoExecutionLedgerRpcClass } from "./okx-demo-execution-durable-object.js";
 import { createOkxLiveReviewerLedgerRpcClass } from "./okx-live-reviewer-durable-object.js";
@@ -15,6 +16,7 @@ import { createOkxLiveAccountingCronAuthHandler } from "./okx-live-accounting-cr
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
+export const OkxDemoBacktestJobLedger = createOkxDemoBacktestJobLedgerRpcClass(DurableObject);
 export const OkxDemoExecutionLedger = createOkxDemoExecutionLedgerRpcClass(DurableObject);
 export const OkxLiveReviewerLedger = createOkxLiveReviewerLedgerRpcClass(DurableObject);
 

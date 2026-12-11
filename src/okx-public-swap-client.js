@@ -82,9 +82,13 @@ async function requestJson(fetchImpl, path, timeoutMs) {
             ? "INSTRUMENTS"
             : path.startsWith("/api/v5/public/mark-price?")
               ? "MARK_PRICE"
-              : path.startsWith("/api/v5/public/funding-rate?")
-                ? "FUNDING_RATE"
-                : "UNKNOWN";
+               : path.startsWith("/api/v5/public/funding-rate-history?")
+                ? "FUNDING_RATE_HISTORY"
+                : path.startsWith("/api/v5/public/funding-rate?")
+                  ? "FUNDING_RATE"
+                  : path.startsWith("/api/v5/market/history-mark-price-candles?")
+                    ? "MARK_PRICE_CANDLES"
+                    : "UNKNOWN";
       fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
     }
     if (!response || response.status !== 200 || response.ok !== true) fail("OKX_PUBLIC_HTTP_ERROR");
@@ -114,9 +118,13 @@ async function requestJson(fetchImpl, path, timeoutMs) {
                   ? "INSTRUMENTS"
                   : path.startsWith("/api/v5/public/mark-price?")
                     ? "MARK_PRICE"
-                    : path.startsWith("/api/v5/public/funding-rate?")
-                      ? "FUNDING_RATE"
-                      : "UNKNOWN";
+                     : path.startsWith("/api/v5/public/funding-rate-history?")
+                      ? "FUNDING_RATE_HISTORY"
+                      : path.startsWith("/api/v5/public/funding-rate?")
+                        ? "FUNDING_RATE"
+                        : path.startsWith("/api/v5/market/history-mark-price-candles?")
+                          ? "MARK_PRICE_CANDLES"
+                          : "UNKNOWN";
             fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
           }
           throw error;
@@ -172,6 +180,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
         instrument.ctType !== "linear" || instrument.state !== "live") fail("OKX_INSTRUMENT_NOT_TRADABLE");
     return Object.freeze({
       instrumentId: instrument.instId,
+      baseCcy: instrument.baseCcy,
       // Preserve the exchange's exact decimal strings for the order payload
       // validator; numeric aliases below are for risk arithmetic only.
       instType: instrument.instType,
@@ -288,6 +297,54 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
+  async function getFundingRateHistory(instId, limit = 400, after) {
+    if (!ALLOWED_INSTRUMENTS.has(instId) || !Number.isSafeInteger(limit) || limit < 1 || limit > 400 ||
+        (after !== undefined && (typeof after !== "string" || !/^\d{13}$/.test(after)))) {
+      fail("INVALID_FUNDING_HISTORY_QUERY");
+    }
+    const params = new URLSearchParams({instId,limit:String(limit)});
+    if (after !== undefined) params.set("after",after);
+    const rows = await requestJson(fetchImpl,"/api/v5/public/funding-rate-history?"+params.toString(),timeoutMs);
+    if (!Array.isArray(rows) || rows.length > limit) fail("OKX_FUNDING_HISTORY_COUNT_INVALID");
+    const seen = new Set();
+    for (const row of rows) {
+      if (!row || row.instId !== instId || typeof row.fundingTime !== "string" ||
+          !/^\d{13}$/.test(row.fundingTime) ||
+          typeof row.realizedRate !== "string" ||
+          !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row.realizedRate) ||
+          !Number.isFinite(Number(row.realizedRate)) ||
+          (after !== undefined && Number(row.fundingTime) >= Number(after)) ||
+          seen.has(row.fundingTime)) fail("OKX_FUNDING_HISTORY_ROW_INVALID");
+      seen.add(row.fundingTime);
+    }
+    return Object.freeze({code:"0",source:"OKX_PUBLIC_REST",authenticated:false,
+      instrumentId:instId,data:Object.freeze(rows.map(row=>Object.freeze({...row})))});
+  }
+
+  async function getHistoryMarkPriceCandles(instId, bar = "1H", limit = 100, after) {
+    if (!ALLOWED_INSTRUMENTS.has(instId) || bar !== "1H" ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+        (after !== undefined && (typeof after !== "string" || !/^\d{13}$/.test(after)))) {
+      fail("INVALID_MARK_PRICE_HISTORY_QUERY");
+    }
+    const params = new URLSearchParams({instId,bar,limit:String(limit)});
+    if (after !== undefined) params.set("after",after);
+    const rows = await requestJson(fetchImpl,"/api/v5/market/history-mark-price-candles?"+params.toString(),timeoutMs);
+    if (!Array.isArray(rows) || rows.length > limit) fail("OKX_MARK_PRICE_HISTORY_COUNT_INVALID");
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length < 6 || typeof row[0] !== "string" ||
+          !/^\d{13}$/.test(row[0]) || !["0","1"].includes(String(row[5])) ||
+          !row.slice(1,5).map(Number).every(value=>Number.isFinite(value)&&value>0) ||
+          Number(row[2])<Math.max(Number(row[1]),Number(row[4]),Number(row[3])) ||
+          Number(row[3])>Math.min(Number(row[1]),Number(row[4]),Number(row[2])) ||
+          (after !== undefined && Number(row[0]) >= Number(after))) {
+        fail("OKX_MARK_PRICE_HISTORY_ROW_INVALID");
+      }
+    }
+    return Object.freeze({code:"0",source:"OKX_PUBLIC_REST",authenticated:false,
+      instrumentId:instId,bar,data:Object.freeze(rows.map(row=>Object.freeze([...row])))});
+  }
+
   async function getPositionTiers(instId) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     const underlying = instId.replace(/-SWAP$/, "");
@@ -310,5 +367,5 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getHistoryCandles, getPositionTiers });
+  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getHistoryCandles, getFundingRateHistory, getHistoryMarkPriceCandles, getPositionTiers });
 }

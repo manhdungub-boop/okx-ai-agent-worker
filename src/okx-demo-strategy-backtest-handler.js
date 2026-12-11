@@ -3,6 +3,7 @@ import { loadOkxDemoHistoryCandles } from "./okx-demo-history-candle-loader.js";
 import { runOkxDemoStrategyBacktest } from "./okx-demo-strategy-backtest.js";
 
 const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+const BAR_MS=5*60*1000;
 const SAFE_FAILURE_CODES=new Set([
  "INVALID_HISTORY_CANDLE_LOADER","UNTRUSTED_LATEST_CANDLE_PAGE",
  "UNTRUSTED_HISTORY_CANDLE_PAGE","HISTORY_CANDLE_ROW_INVALID",
@@ -11,9 +12,17 @@ const SAFE_FAILURE_CODES=new Set([
  "HISTORICAL_CANDLE_COUNT_INVALID","HISTORICAL_CANDLE_GAP","HISTORICAL_CANDLE_DUPLICATE_TIMESTAMP",
  "HISTORICAL_CANDLE_DATA_STALE","INVALID_BACKTEST_CONFIGURATION",
  "DEMO_MODE_REQUIRED","OKX_PUBLIC_REQUEST_TIMEOUT","OKX_PUBLIC_HTTP_ERROR",
- "OKX_PUBLIC_NETWORK_CANDLES_ERROR","OKX_PUBLIC_REDIRECT_REJECTED","OKX_PUBLIC_REDIRECT_LIMIT",
+ "OKX_PUBLIC_NETWORK_CANDLES_ERROR","OKX_PUBLIC_NETWORK_INSTRUMENTS_ERROR",
+ "OKX_PUBLIC_NETWORK_FUNDING_RATE_HISTORY_ERROR","OKX_PUBLIC_NETWORK_MARK_PRICE_CANDLES_ERROR","OKX_PUBLIC_REDIRECT_REJECTED","OKX_PUBLIC_REDIRECT_LIMIT",
  "OKX_PUBLIC_RESPONSE_TOO_LARGE","OKX_PUBLIC_CONTENT_TYPE_INVALID","OKX_PUBLIC_JSON_INVALID",
- "OKX_PUBLIC_API_ERROR","OKX_PUBLIC_BODY_STREAM_REQUIRED","OKX_PUBLIC_BODY_INVALID","OKX_CANDLE_COUNT_INVALID","OKX_CANDLE_ROW_INVALID",
+ "OKX_PUBLIC_API_ERROR","OKX_PUBLIC_BODY_STREAM_REQUIRED","INVALID_FUNDING_HISTORY_QUERY",
+ "OKX_FUNDING_HISTORY_COUNT_INVALID","OKX_FUNDING_HISTORY_ROW_INVALID","INVALID_MARK_PRICE_HISTORY_QUERY",
+ "OKX_MARK_PRICE_HISTORY_COUNT_INVALID","OKX_MARK_PRICE_HISTORY_ROW_INVALID","FUNDING_HISTORY_PAGE_LIMIT_REACHED",
+ "FUNDING_HISTORY_COVERAGE_INCOMPLETE","FUNDING_MARK_PRICE_COVERAGE_INCOMPLETE","TRUSTED_FUNDING_HISTORY_REQUIRED",
+ "FUNDING_HISTORY_ROW_INVALID","FUNDING_SETTLEMENT_TIME_UNSUPPORTED","FUNDING_HISTORY_DUPLICATE",
+ "MARK_PRICE_HISTORY_ROW_INVALID","MARK_PRICE_HISTORY_TIMESTAMP_INVALID","FUNDING_SETTLEMENT_MARK_PRICE_MISSING",
+ "FUNDING_SETTLEMENT_BOUNDARY_AMBIGUOUS","FUNDING_CONTRACT_SPEC_INVALID","FUNDING_POSITION_SPEC_INVALID",
+ "FUNDING_TRADE_INVALID","OKX_INSTRUMENT_NOT_TRADABLE","FUNDING_ENTRY_NOTIONAL_INVALID","FUNDING_CASHFLOW_INVALID","OKX_PUBLIC_BODY_INVALID","OKX_CANDLE_COUNT_INVALID","OKX_CANDLE_ROW_INVALID",
  "OKX_CANDLE_VALUES_INVALID","OKX_CANDLE_CURSOR_NOT_OLDER","INVALID_HISTORY_CANDLE_QUERY","OKX_HISTORY_CANDLE_COUNT_INVALID",
  "OKX_HISTORY_CANDLE_ROW_INVALID","OKX_HISTORY_CANDLE_VALUES_INVALID"
 ]);
@@ -62,15 +71,35 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
   const history=await loadOkxDemoHistoryCandles({
    mode:"demo",publicClient,instrumentId,clock,pageSize:100,maxPages:6,minCandles:500
   });
+  const contractSpec=await publicClient.getInstrument(instrumentId);
+  const rawFunding=await publicClient.getFundingRateHistory(instrumentId,400);
+  const coverageStartTs=Number(history.data[0][0]),coverageEndTs=Number(history.data.at(-1)[0])+BAR_MS;
+  const fundingTimes=rawFunding.data.map(row=>Number(row.fundingTime));
+  fundingTimes.sort((a,b)=>a-b);
+  if(!fundingTimes.length||Math.min(...fundingTimes)>coverageStartTs||
+     Math.max(...fundingTimes)<coverageEndTs-8*3600000||
+     fundingTimes.some((time,index)=>index>0&&time-fundingTimes[index-1]>8*3600000))
+   throw new Error("FUNDING_HISTORY_COVERAGE_INCOMPLETE");
+  const fundingHistory=Object.freeze({...rawFunding,complete:true});
+  const rawMarks=await publicClient.getHistoryMarkPriceCandles(instrumentId,"1H",100);
+  const completedMarks=rawMarks.data.filter(row=>String(row[5])==="1");
+  const markTimes=new Set(completedMarks.map(row=>Number(row[0])));
+  for(const row of rawFunding.data){
+   const ts=Number(row.fundingTime);
+   if(ts>coverageStartTs&&ts<coverageEndTs&&!markTimes.has(ts))
+    throw new Error("FUNDING_MARK_PRICE_COVERAGE_INCOMPLETE");
+  }
+  const markPriceHistory=Object.freeze({...rawMarks,data:Object.freeze(completedMarks)});
   const backtest=runOkxDemoStrategyBacktest({
-   mode:"demo",instrumentId,payload:history,clock
+   mode:"demo",instrumentId,payload:history,clock,fundingHistory,markPriceHistory,contractSpec
   });
   return json({
    mode:"demo",source:"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST",
    readOnly:true,ordersSubmitted:false,proposalCreated:false,
    strategy:backtest.strategy,instrumentId:backtest.instrumentId,
    bar:backtest.bar,candleCount:backtest.candleCount,
-   historyPages:history.pagesFetched,splitTimestamp:backtest.splitTimestamp,
+   historyPages:history.pagesFetched,fundingEventsAvailable:fundingHistory.data.length,
+   fundingMarkCandlesAvailable:markPriceHistory.data.length,splitTimestamp:backtest.splitTimestamp,
    assumptions:backtest.assumptions,
    inSample:backtest.inSample.metrics,
    outOfSample:backtest.outOfSample.metrics,

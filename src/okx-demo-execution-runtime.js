@@ -9,6 +9,7 @@ import { createOkxDemoCancellationClient } from "./okx-demo-cancellation-client.
 import { createOkxDemoWorkerAccountClient } from "./okx-demo-worker-account-client.js";
 import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
 import { handleOkxDemoStrategyBacktestRequest } from "./okx-demo-strategy-backtest-handler.js";
+import { createOkxDemoBacktestJobHandler } from "./okx-demo-backtest-job-handler.js";
 import { createOkxDemoRiskStateProvider } from "./okx-demo-risk-state-provider.js";
 import { createStrategyRiskMetricsProvider } from "./strategy-risk-metrics-provider.js";
 import { createOkxDemoExecutionCoordinator } from "./okx-demo-execution-coordinator.js";
@@ -111,12 +112,18 @@ export async function createOkxDemoExecutionRuntime({
   }
  };
  if(!executionEnabled||!orderWritesEnabled){
+  const backtestJobHandler=createOkxDemoBacktestJobHandler({
+   authenticateRequest,ledgerBinding:env.OKX_DEMO_BACKTEST_JOB_LEDGER,cryptoProvider,clock,
+   enabled:env.OKX_DEMO_BACKTEST_JOBS_ENABLED==="true"
+  });
   return async request=>{
    const url=new URL(request.url);
    if(request.method==="GET"&&url.pathname==="/auth/session")return sessionStatus(request);
    if(request.method==="GET"&&url.pathname==="/api/demo/account/health")return accountHealth(request);
    const oauthResponse=await oauthHandler(request);
    if(oauthResponse)return oauthResponse;
+   const jobResponse=await backtestJobHandler(request);
+   if(jobResponse)return jobResponse;
    const backtestResponse=await handleOkxDemoStrategyBacktestRequest(request,{authenticateRequest,fetchImpl,clock});
    return backtestResponse||new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   };

@@ -181,15 +181,27 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
   assert.equal(init.redirect,"manual");
   assert.equal("authorization" in init.headers,false);
   assert.equal("OK-ACCESS-KEY" in init.headers,false);
-  assert.equal(parsed.pathname,"/api/v5/market/history-candles");
-  assert.equal(parsed.searchParams.get("instId"),"BTC-USDT-SWAP");
-  assert.equal(parsed.searchParams.get("bar"),"5m");
-  assert.equal(parsed.searchParams.get("limit"),"100");
-  const after=parsed.searchParams.get("after");
-  assert.equal(after,previousCursor);
-  const data=candleRows(500-page*100,100);
-  previousCursor=String(now-(600-(500-page*100))*300000);
-  page++;
+  let data;
+  if(parsed.pathname==="/api/v5/market/history-candles"){
+   assert.equal(parsed.searchParams.get("instId"),"BTC-USDT-SWAP");
+   assert.equal(parsed.searchParams.get("bar"),"5m");
+   assert.equal(parsed.searchParams.get("limit"),"100");
+   const after=parsed.searchParams.get("after");
+   assert.equal(after,previousCursor);
+   data=candleRows(500-page*100,100);
+   previousCursor=String(now-(600-(500-page*100))*300000);
+   page++;
+  }else if(parsed.pathname==="/api/v5/public/instruments"){
+   data=[{instType:"SWAP",instId:"BTC-USDT-SWAP",settleCcy:"USDT",ctType:"linear",state:"live",
+    baseCcy:"BTC",ctVal:"0.01",ctValCcy:"BTC",lotSz:"1",minSz:"1",tickSz:"0.1"}];
+  }else if(parsed.pathname==="/api/v5/public/funding-rate-history"){
+   data=[56,48,40,32,24,16,8].map(hours=>({instId:"BTC-USDT-SWAP",
+    fundingTime:String(now-hours*3600000),realizedRate:"0.0001"}));
+  }else if(parsed.pathname==="/api/v5/market/history-mark-price-candles"){
+   assert.equal(parsed.searchParams.get("bar"),"1H");
+   assert.equal(parsed.searchParams.get("limit"),"100");
+   data=Array.from({length:100},(_,i)=>[String(now-i*3600000),"60000","61000","59000","60000","1"]);
+  }else throw new Error("UNEXPECTED_PUBLIC_ENDPOINT");
   return new Response(JSON.stringify({code:"0",msg:"",data}),{
    status:200,headers:{"content-type":"application/json"}
   });
@@ -211,6 +223,6 @@ test("authenticated Reviewer reaches the read-only backtest through the Preview 
  assert.equal(body.candleCount,600);
  assert.equal(body.historyPages,6);
  assert.equal(typeof body.researchGate.passed,"boolean");
- assert.equal(calls.length,6);
+ assert.equal(calls.length,9);
  assert.ok(calls.every(call=>call.path.includes("BTC-USDT-SWAP")));
 });
