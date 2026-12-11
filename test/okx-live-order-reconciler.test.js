@@ -219,3 +219,17 @@ test("exchange or risk-state mismatch freezes the entire account scope",async()=
 test("rejects invalid mode and incomplete dependencies",()=>{
  assert.throws(()=>createOkxLiveOrderReconciler({mode:"demo"}),/LIVE_MODE_REQUIRED/);
 });
+
+test("effective TP/SL with one canceled spawned child is not verified while another child remains live",async()=>{
+ const algo={...liveAlgo,ordIdList:["child-tp","child-sl"]};
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[algo],
+  childOrders:[
+   {instId:proposal.instrumentId,ordId:"child-tp",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"},
+   {instId:proposal.instrumentId,ordId:"child-sl",state:"canceled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}
+  ],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
+ });
+ await reconciler.reconcileIntent("intent-1");
+ assert.equal(calls.recorded[0].observation.protectionVerified,false);
+});
