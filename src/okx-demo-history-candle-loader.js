@@ -13,7 +13,7 @@ export async function loadOkxDemoHistoryCandles({
  if(!ALLOWED.has(instrumentId)||!publicClient||
   typeof publicClient.getHistoryCandles!=="function"||
   typeof clock!=="function"||!Number.isSafeInteger(pageSize)||pageSize<30||pageSize>100||
-  !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>40||
+  !Number.isSafeInteger(maxPages)||maxPages<1||maxPages>80||
   !Number.isSafeInteger(minCandles)||minCandles<500||minCandles>pageSize*maxPages)
   fail("INVALID_HISTORY_CANDLE_LOADER");
  const first=await publicClient.getHistoryCandles(instrumentId,"5m",pageSize);
