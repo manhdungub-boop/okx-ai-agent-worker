@@ -24,7 +24,7 @@ test("rejects duplicate rows and malformed numbers",()=>{assert.throws(()=>run({
 test("rejects missing market metadata",()=>{assert.throws(()=>run({instruments:{}}),/INSTRUMENT_METADATA_UNTRUSTED/);assert.throws(()=>run({marketSnapshots:{}}),/MARKET_SNAPSHOT_MISSING/);});
 
 test("accepts distinct long and short rows for one instrument in hedge mode",()=>{
- const short={...positions.data[0],posSide:"short",pos:"0.005"};
+ const short={...positions.data[0],posSide:"short",pos:"0.005",margin:"2.5"};
  const s=run({positions:{...positions,data:[positions.data[0],short]}});
  assert.equal(s.openPositions.length,1);
  assert.equal(s.openPositions[0].instrumentId,"BTC-USDT-SWAP");
