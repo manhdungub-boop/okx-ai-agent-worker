@@ -24,6 +24,18 @@ function publicClient(expectedInstrument="BTC-USDT-SWAP"){
    const start=500-page*100;page++;
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,
     data:candleRows(start,100).reverse()};
+  },
+  async getInstrument(instrumentId){return {instrumentId,ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"};},
+  async getFundingRateHistory(instrumentId,limit){
+   assert.equal(instrumentId,expectedInstrument);assert.equal(limit,400);
+   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,
+    data:[{instId:instrumentId,fundingTime:String(now-60*3600000),realizedRate:"0.0001"}]};
+  },
+  async getHistoryMarkPriceCandles(instrumentId,bar,limit){
+   assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"1H");assert.equal(limit,100);
+   const data=Array.from({length:100},(_,i)=>{const ts=now-i*3600000;
+    return [String(ts),"60000","61000","59000","60000","1"];});
+   return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data};
   }
  };
 }
@@ -55,7 +67,7 @@ test("reviewer strategy backtest accepts OKX-native instId and returns read-only
  assert.equal(body.proposalCreated,false);
  assert.equal(body.instrumentId,"BTC-USDT-SWAP");
  assert.equal(body.candleCount,600);
- assert.equal(body.historyPages,6);
+ assert.equal(body.historyPages,6);\n assert.equal(body.fundingEventsAvailable,1);\n assert.equal(body.fundingMarkCandlesAvailable,100);
  assert.equal(body.source,"OKX_PUBLIC_CLOSED_CANDLE_BACKTEST");
  assert.equal(typeof body.researchGate.passed,"boolean");
  assert.equal(body.inSample.trades,undefined);
