@@ -411,7 +411,8 @@ export class OkxLiveExecutionLedger {
       }
       let rowProposal;
       try { rowProposal = JSON.parse(row.proposal_json || "{}"); } catch { fail("INVALID_STORED_RESERVATION"); }
-      // Legacy approved intents predate exact units. Preserve their immutable fingerprint and derive a conservative upward-rounded budget from the stored USDT amount.\n      const modeledLossUnits=exactMoneyUnits(rowProposal.modeledLossUnits)??moneyUnitsUp(rowProposal.modeledLossUsdt),dailyLossUnits=moneyUnitsUp(reconciledState.dailyRealizedLossUsdt);
+      // Legacy approved intents predate exact units. Preserve their immutable fingerprint and derive a conservative upward-rounded budget from the stored USDT amount.
+      const modeledLossUnits=exactMoneyUnits(rowProposal.modeledLossUnits)??moneyUnitsUp(rowProposal.modeledLossUsdt),dailyLossUnits=moneyUnitsUp(reconciledState.dailyRealizedLossUsdt);
       const weeklyLossUnits=moneyUnitsUp(reconciledState.weeklyRealizedLossUsdt),drawdownUnits=moneyUnitsUp(reconciledState.strategyDrawdownUsdt);
       const dailyLimitUnits=moneyUnitsDown(policy.dailyLossLimitUsdt),weeklyLimitUnits=moneyUnitsDown(policy.weeklyLossLimitUsdt),drawdownLimitUnits=moneyUnitsDown(policy.maxDrawdownUsdt);
       if([modeledLossUnits,dailyLossUnits,weeklyLossUnits,drawdownUnits,dailyLimitUnits,weeklyLimitUnits,drawdownLimitUnits].some(value=>value===null)) fail("INVALID_ATOMIC_LOSS_BUDGET");
