@@ -21,9 +21,12 @@ function allowedPath(path) {
   if (url.pathname === "/api/v5/trade/order" && entries.length === 2) {
     const instIds = url.searchParams.getAll("instId");
     const clOrdIds = url.searchParams.getAll("clOrdId");
-    return instIds.length === 1 && clOrdIds.length === 1 &&
-      ALLOWED_INSTRUMENTS.has(instIds[0]) && CLIENT_ID.test(clOrdIds[0]) &&
-      entries.every(([key]) => key === "instId" || key === "clOrdId");
+    const ordIds = url.searchParams.getAll("ordId");
+    const byClientId = clOrdIds.length === 1 && ordIds.length === 0 && CLIENT_ID.test(clOrdIds[0]);
+    const byOrderId = ordIds.length === 1 && clOrdIds.length === 0 && /^\\d{1,24}$/.test(ordIds[0]);
+    return instIds.length === 1 && ALLOWED_INSTRUMENTS.has(instIds[0]) &&
+      (byClientId || byOrderId) &&
+      entries.every(([key]) => key === "instId" || key === "clOrdId" || key === "ordId");
   }
   if (url.pathname === "/api/v5/trade/order-algo" && entries.length === 1) {
     const ids = url.searchParams.getAll("algoClOrdId");
