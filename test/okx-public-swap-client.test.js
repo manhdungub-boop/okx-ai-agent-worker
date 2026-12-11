@@ -405,8 +405,8 @@ test("reads realized funding history and completed historical mark-price candles
  assert.equal(marks.data[0][5],"1");
  assert.equal(marks.authenticated,false);
  assert.equal(calls.length,2);
- assert.match(calls[0].url,/funding-rate-history\\?instId=BTC-USDT-SWAP&limit=400/);
- assert.match(calls[1].url,/history-mark-price-candles\\?instId=BTC-USDT-SWAP&bar=1H&limit=100/);
+ assert.match(calls[0].url,/funding-rate-history\?instId=BTC-USDT-SWAP&limit=400/);
+ assert.match(calls[1].url,/history-mark-price-candles\?instId=BTC-USDT-SWAP&bar=1H&limit=100/);
  assert.ok(calls.every(x=>x.options.method==="GET"&&x.options.redirect==="manual"));
 });
 
