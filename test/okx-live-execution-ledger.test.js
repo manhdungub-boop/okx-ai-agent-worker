@@ -161,7 +161,7 @@ test("unknown submission freezes new entries until read-only reconciliation prov
   assert.equal(acknowledged.scopeFrozen,true);
   const terminal=ledger.recordReconciliation({intentId:"intent-1",now:now+2000,observation:{
    verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+2000,
-   exchangeOrderUpdatedAt:now+2000,accountSnapshotAt:now+2000,filledSize:"0",
+   exchangeOrderUpdatedAt:now+2000,accountSnapshotAt:now+2000,filledSize:"0",remainingSize:"0",
    cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
    reconciledFilledNotionalUsdt:0,positionReconciled:true,protectionVerified:false,parentTerminal:true
   }});
@@ -232,7 +232,7 @@ test("unprotected partial fill freezes the whole scope until terminal position a
   assert.equal(partial.state,S.PARTIALLY_FILLED_UNPROTECTED);
   assert.equal(partial.scopeFrozen,true);
   const terminal=ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
-   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0.2",
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0.2",remainingSize:"0",
    cumulativeFilledNotionalUsdt:4,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,reconciledFilledNotionalUsdt:4,
    protectionVerified:false,parentTerminal:true,positionReconciled:true
   }});
@@ -756,4 +756,15 @@ test("operator emergency STOP is authority-gated, durable across restart, and bl
   await assert.rejects(()=>prepared(restarted,{intentId:"blocked-after-stop",clientOrderId:"stop-cl",algoClientOrderId:"stop-algo"}),/ACCOUNT_SCOPE_FROZEN/);
   assert.throws(()=>db.exec("DELETE FROM okx_live_operator_kill_switch"),/append-only/);
  } finally {db.close();}
+});
+
+test("intent creation conservatively rounds valid position exposure with more than eight decimals",async()=>{
+ const {db,ledger}=fixture();
+ try{
+  const decision=risk();
+  decision.snapshot.openPositions=[{instrumentId:"ETH-USDT-SWAP",notionalUsdt:1.234567891}];
+  const p=proposal("BTC-USDT-SWAP",20,"cl-precision","algo-precision");
+  const result=await ledger.createIntent({intentId:"intent-precision",proposal:p,riskDecision:decision,now,expiresAt:now+60000});
+  assert.equal(result.state,S.AWAITING_APPROVAL);
+ }finally{db.close();}
 });
