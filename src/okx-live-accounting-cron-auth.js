@@ -52,7 +52,10 @@ export function createOkxLiveAccountingCronAuthHandler({ runCron } = {}) {
     }
     return json({
       status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false,
-      completedPnlStreams: Number.isSafeInteger(result.completedPnlStreams) ? result.completedPnlStreams : 0
+      completedPnlStreams: Number.isSafeInteger(result.completedPnlStreams) ? result.completedPnlStreams : 0,
+      equitySnapshotRecorded: result.equitySnapshotRecorded === true,
+      equitySnapshotDuplicate: result.equitySnapshotDuplicate === true,
+      latestEquitySnapshotAt: Number.isSafeInteger(result.latestEquitySnapshotAt) ? result.latestEquitySnapshotAt : null
     }, 200);
   };
 }
