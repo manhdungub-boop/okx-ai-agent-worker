@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleOkxDemoStrategyBacktestRequest } from "../src/okx-demo-strategy-backtest-handler.js";
 
-const now=1800000000000;
+const now=1800000300000;
 function candleRows(start,count){
  const rows=[];let prior=50000;
  for(let i=0;i<start;i++)prior=50000+i*0.03+150*Math.sin(i/12);
@@ -15,7 +15,7 @@ function candleRows(start,count){
  }
  return rows;
 }
-function publicClient(expectedInstrument="BTC-USDT-SWAP"){
+function publicClient(expectedInstrument="BTC-USDT-SWAP",fundingHours=[55+5/60,47+5/60,39+5/60,31+5/60,23+5/60,15+5/60,7+5/60]){
  let page=0;
  return {
   async getHistoryCandles(instrumentId,bar,limit,after){
@@ -29,12 +29,12 @@ function publicClient(expectedInstrument="BTC-USDT-SWAP"){
   async getFundingRateHistory(instrumentId,limit){
    assert.equal(instrumentId,expectedInstrument);assert.equal(limit,400);
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,
-    data:[56,48,40,32,24,16,8].map(hours=>({instId:instrumentId,
+    data:fundingHours.map(hours=>({instId:instrumentId,
      fundingTime:String(now-hours*3600000),realizedRate:"0.0001"}))};
   },
   async getHistoryMarkPriceCandles(instrumentId,bar,limit){
    assert.equal(instrumentId,expectedInstrument);assert.equal(bar,"1H");assert.equal(limit,100);
-   const data=Array.from({length:100},(_,i)=>{const ts=now-i*3600000;
+   const data=Array.from({length:100},(_,i)=>{const ts=now-5*60000-i*3600000;
     return [String(ts),"60000","61000","59000","60000","1"];});
    return {code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId,bar,data};
   }
@@ -76,6 +76,30 @@ test("reviewer strategy backtest accepts OKX-native instId and returns read-only
  assert.equal(body.inSample.trades,undefined);
  assert.equal(body.outOfSample.trades,undefined);
  assert.equal(dataCalls,1);
+});
+
+test("accepts a full 400-row funding page when timestamps cover the requested candle window",async()=>{
+ const fundingHours=Array.from({length:400},(_,i)=>7+5/60+(399-i)*8);
+ const response=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP"),
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+   publicClientFactory:()=>publicClient("BTC-USDT-SWAP",fundingHours)}
+ );
+ assert.equal(response.status,200);
+ const body=await response.json();
+ assert.equal(body.fundingEventsAvailable,400);
+ assert.equal(body.ordersSubmitted,false);
+});
+
+test("rejects funding history that ends before the final candle close coverage boundary",async()=>{
+ const fundingHours=[56+5/60,48+5/60,40+5/60,32+5/60,24+5/60,16+5/60,8+5/60];
+ const response=await handleOkxDemoStrategyBacktestRequest(
+  new Request("https://preview.invalid/api/demo/strategy/backtest?instId=BTC-USDT-SWAP"),
+  {authenticateRequest:async()=>({subject:"reviewer",roles:["reviewer"]}),clock:()=>now,
+   publicClientFactory:()=>publicClient("BTC-USDT-SWAP",fundingHours)}
+ );
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:"STRATEGY_BACKTEST_UNAVAILABLE",reason:"FUNDING_HISTORY_COVERAGE_INCOMPLETE"});
 });
 
 test("strategy backtest rejects unapproved instruments, duplicate aliases and extra query parameters",async()=>{

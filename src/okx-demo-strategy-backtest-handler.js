@@ -3,6 +3,7 @@ import { loadOkxDemoHistoryCandles } from "./okx-demo-history-candle-loader.js";
 import { runOkxDemoStrategyBacktest } from "./okx-demo-strategy-backtest.js";
 
 const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+const BAR_MS=5*60*1000;
 const SAFE_FAILURE_CODES=new Set([
  "INVALID_HISTORY_CANDLE_LOADER","UNTRUSTED_LATEST_CANDLE_PAGE",
  "UNTRUSTED_HISTORY_CANDLE_PAGE","HISTORY_CANDLE_ROW_INVALID",
@@ -72,8 +73,7 @@ export async function handleOkxDemoStrategyBacktestRequest(request,{
   });
   const contractSpec=await publicClient.getInstrument(instrumentId);
   const rawFunding=await publicClient.getFundingRateHistory(instrumentId,400);
-  if(rawFunding.data.length>=400)throw new Error("FUNDING_HISTORY_PAGE_LIMIT_REACHED");
-  const coverageStartTs=Number(history.data[0][0]),coverageEndTs=Number(history.data.at(-1)[0]);
+  const coverageStartTs=Number(history.data[0][0]),coverageEndTs=Number(history.data.at(-1)[0])+BAR_MS;
   const fundingTimes=rawFunding.data.map(row=>Number(row.fundingTime));
   fundingTimes.sort((a,b)=>a-b);
   if(!fundingTimes.length||Math.min(...fundingTimes)>coverageStartTs||
