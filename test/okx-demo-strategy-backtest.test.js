@@ -41,6 +41,8 @@ test("runs chronological in-sample and out-of-sample backtest without any execut
  assert.equal(typeof result.eligibleForDemoProposal,"boolean");
  assert.equal(result.gate.passed,result.eligibleForDemoProposal);
  assert.equal(result.assumptions.sameCandleBarrierOrder,"STOP_FIRST");
+ assert.equal(result.assumptions.fundingSettlementPrice,"MARK_PRICE_1H_CANDLE_OPEN_AT_FUNDING_TIME");
+ assert.equal(result.assumptions.fundingPricePrecision,"1H_MARK_CANDLE_OPEN_PROXY");
  assert.equal(result.submitOrder,undefined);
 });
 
