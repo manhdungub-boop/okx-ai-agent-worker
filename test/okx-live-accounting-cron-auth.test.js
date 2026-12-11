@@ -29,10 +29,12 @@ test("internal accounting cron fails closed unless the exact Preview scope and f
 });
 
 test("internal accounting cron invokes only the supplied accounting runner and returns compact read-only metadata", async () => {
-  let calls = 0; const handler = createOkxLiveAccountingCronAuthHandler({ runCron: async receivedEnv => { calls++; assert.equal(receivedEnv, env); return { status: "OK", completedPnlStreams: 4, equityUsdt: 999, accountPayload: { private: true } }; } });
+  const latestEquitySnapshotAt = 1796960000000;
+  let calls = 0; const handler = createOkxLiveAccountingCronAuthHandler({ runCron: async receivedEnv => { calls++; assert.equal(receivedEnv, env); return { status: "OK", completedPnlStreams: 4, equitySnapshotRecorded: true, equitySnapshotDuplicate: false, latestEquitySnapshotAt, equityUsdt: 999, accountPayload: { private: true } }; } });
   const response = await handler(request(), env); const body = await response.json();
   assert.equal(response.status, 200); assert.equal(calls, 1);
-  assert.deepEqual(body, { status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: 4 });
+  assert.deepEqual(body, { status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: 4, equitySnapshotRecorded: true, equitySnapshotDuplicate: false, latestEquitySnapshotAt });
+  assert.equal("equityUsdt" in body, false); assert.equal("accountPayload" in body, false);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
