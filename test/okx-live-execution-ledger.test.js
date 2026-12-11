@@ -919,7 +919,7 @@ test("legacy approved intents retain fingerprint and conservatively derive missi
   const claim=ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,
    reconciledState:{observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50},policy,now});
   assert.equal(claim.claimed,true);
-  assert.equal(claim.state,OKX_LIVE_EXECUTION_STATES.SUBMITTING);
+  assert.equal(claim.state,S.SUBMITTING);
   assert.equal(ledger.getIntent("intent-1").fingerprint,result.fingerprint);
  }finally{db.close();}
 });
