@@ -801,3 +801,77 @@ test("reconciles a short sell fill with favorable price improvement above the ap
   assert.equal(ledger.getIntent("short-improve").reserved_notional_usdt,0);
  }finally{db.close();}
 });
+
+
+test("intent creation conservatively rounds valid position exposure with more than eight decimals",async()=>{
+ const {db,ledger}=fixture();
+ try{
+  const decision=risk();
+  decision.snapshot.openPositions=[{instrumentId:"ETH-USDT-SWAP",notionalUsdt:1.234567891}];
+  const p=proposal("BTC-USDT-SWAP",20,"cl-precision","algo-precision");
+  const result=await ledger.createIntent({intentId:"intent-precision",proposal:p,riskDecision:decision,now,expiresAt:now+60000});
+  assert.equal(result.state,S.AWAITING_APPROVAL);
+ }finally{db.close();}
+});
+
+test("FILLED terminal parent must account for the full approved contract size",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result}=await prepared(ledger);
+  ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority,now});
+  ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{
+   observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,
+   openPositions:[],openOrders:[],equityUsdt:50
+  },policy,now});
+  ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"ACKNOWLEDGED",exchangeOrderId:"exchange-1",now});
+  assert.throws(()=>ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+   verified:true,state:"FILLED",clOrdId:"cl-1",observedAt:now+1000,
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"0.5",remainingSize:"0",
+   cumulativeFilledNotionalUsdt:10,remainingOrderNotionalUsdt:0,positionNotionalUsdt:10,
+   reconciledFilledNotionalUsdt:10,positionReconciled:true,protectionVerified:true,parentTerminal:true
+  }}),/FILLED_SIZE_MISMATCH/);
+ }finally{db.close();}
+});
+
+
+test("high-precision proposal reservation is stored conservatively and remains readable",async()=>{
+ const {db,ledger}=fixture();
+ try{
+  const first=await ledger.createIntent({
+   intentId:"precision-first",proposal:proposal("BTC-USDT-SWAP",5.123456789,"cl-precision-first","algo-precision-first"),
+   riskDecision:risk(),now,expiresAt:now+60000
+  });
+  const stored=ledger.getIntent("precision-first");
+  assert.equal(stored.notional_usdt,5.12345679);
+  assert.equal(stored.reserved_notional_usdt,5.12345679);
+  const second=await ledger.createIntent({
+   intentId:"precision-second",proposal:proposal("ETH-USDT-SWAP",5.123456789,"cl-precision-second","algo-precision-second"),
+   riskDecision:risk(),now,expiresAt:now+60000
+  });
+  assert.equal(second.state,S.AWAITING_APPROVAL);
+  assert.equal(ledger.getIntent("precision-second").reserved_notional_usdt,5.12345679);
+  assert.equal(first.state,S.AWAITING_APPROVAL);
+ }finally{db.close();}
+});
+
+test("high-precision approved notional survives submission and terminal reconciliation",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const p=proposal("BTC-USDT-SWAP",5.123456789,"cl-precision-life","algo-precision-life");
+  const created=await ledger.createIntent({intentId:"precision-life",proposal:p,riskDecision:risk(),now,expiresAt:now+60000});
+  ledger.approveIntent({intentId:"precision-life",fingerprint:created.fingerprint,confirmationPhrase:"APPROVE precision-life",reviewer:"reviewer",authority,now});
+  const claim=ledger.claimSubmission({intentId:"precision-life",fingerprint:created.fingerprint,reconciledState:{
+   observedAt:now,dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0,openPositions:[],openOrders:[],equityUsdt:50
+  },policy,now});
+  assert.equal(claim.claimed,true);
+  ledger.recordSubmissionOutcome({intentId:"precision-life",outcome:"ACKNOWLEDGED",exchangeOrderId:"exchange-precision-life",now});
+  const reconciled=ledger.recordReconciliation({intentId:"precision-life",now:now+1000,observation:{
+   verified:true,state:"FILLED",clOrdId:"cl-precision-life",observedAt:now+1000,exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,
+   filledSize:"1",remainingSize:"0",cumulativeFilledNotionalUsdt:5.12345679,remainingOrderNotionalUsdt:0,
+   positionNotionalUsdt:5.12345679,reconciledFilledNotionalUsdt:5.12345679,
+   positionReconciled:true,protectionVerified:true,parentTerminal:true
+  }});
+  assert.equal(reconciled.state,"FILLED");
+  assert.equal(ledger.getIntent("precision-life").reserved_notional_usdt,0);
+ }finally{db.close();}
+});

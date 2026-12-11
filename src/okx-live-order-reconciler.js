@@ -21,7 +21,7 @@ function subtractDecimal(a,b) {
   const whole=units/base, fraction=(units%base).toString().padStart(scale,"0").replace(/0+$/,"");
   return fraction ? whole.toString()+"."+fraction : whole.toString();
 }
-function moneyProduct(values) {
+function moneyProduct(values,rounding="nearest") {
   const parts=values.map(value=>parseDecimal(String(value),"INVALID_NOTIONAL_COMPONENT"));
   const product=parts.reduce((total,part)=>total*part.units,1n);
   const scale=parts.reduce((total,part)=>total+part.scale,0);
@@ -30,7 +30,7 @@ function moneyProduct(values) {
   if(scale<=targetScale) units=product*(10n**BigInt(targetScale-scale));
   else {
     const divisor=10n**BigInt(scale-targetScale);
-    units=(product + divisor/2n)/divisor;
+    units=rounding==="up"?(product+divisor-1n)/divisor:(product+divisor/2n)/divisor;
   }
   if(units>BigInt(Number.MAX_SAFE_INTEGER)) fail("NOTIONAL_OVERFLOW");
   return Number(units)/100000000;
@@ -50,8 +50,11 @@ function mapOrderState(state) {
   if(state==="order_failed") return "REJECTED";
   fail("UNKNOWN_EXCHANGE_ORDER_STATE");
 }
-function protectionMatches(algo,proposal,positionContracts,childOrders=[]) {
-  if(!algo || !["live","effective"].includes(algo.state) ||
+function protectionMatches(algo,proposal,positionContracts) {
+  // An OCO in "effective" has already triggered one leg. Its spawned child
+  // does not prove the opposite TP/SL leg is still protecting residual exposure.
+  // Only a still-live attached OCO can attest ongoing protection.
+  if(!algo || algo.state!=="live" ||
       algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
       !DECIMAL.test(algo.tpTriggerPx) || !DECIMAL.test(algo.slTriggerPx) ||
@@ -60,18 +63,7 @@ function protectionMatches(algo,proposal,positionContracts,childOrders=[]) {
       algo.tpTriggerPxType!=="mark" || algo.slTriggerPxType!=="mark" ||
       algo.tpOrdPx!=="-1" || algo.slOrdPx!=="-1" ||
       typeof algo.sz!=="string") return false;
-  if(algo.state==="live") return compareDecimal(algo.sz,positionContracts)===0;
-  if(!Array.isArray(algo.ordIdList)||!algo.ordIdList.length||!Array.isArray(childOrders)) return false;
-  const expectedSide=proposal.direction==="long"?"sell":"buy";
-  const expectedPosSide=proposal.posSide||(proposal.positionMode==="long_short_mode"?proposal.direction:"net");
-  return childOrders.some(child=>{
-    if(!child||!algo.ordIdList.includes(child.ordId)||child.instId!==proposal.instrumentId||child.tdMode!=="isolated"||
-       child.side!==expectedSide||!(child.reduceOnly===true||child.reduceOnly==="true")||child.posSide!==expectedPosSide||
-       !["live","partially_filled"].includes(child.state)||typeof child.sz!=="string"||!DECIMAL.test(child.sz)) return false;
-    const filled=child.accFillSz??"0";
-    if(typeof filled!=="string"||!DECIMAL.test(filled)) return false;
-    try{return compareDecimal(subtractDecimal(child.sz,filled),positionContracts)===0;}catch{return false;}
-  });
+  return compareDecimal(algo.sz,positionContracts)===0;
 }
 
 /**
@@ -154,18 +146,35 @@ export function createOkxLiveOrderReconciler({
       }
       const matchingRisk=riskState.positionRisk.filter(p=>p.instrumentId===proposal.instrumentId);
       const matchingPositions=riskState.openPositions.filter(p=>p.instrumentId===proposal.instrumentId);
-      if(matchingRisk.length>1||matchingPositions.length>1) fail("AMBIGUOUS_INSTRUMENT_POSITION");
-      const positionRisk=matchingRisk[0]||null;
-      const positionNotionalUsdt=matchingPositions.length ? numericMoney(matchingPositions[0].notionalUsdt) : 0;
+      if(matchingPositions.length>1) fail("AMBIGUOUS_INSTRUMENT_POSITION");
+      let positionRisk=null;
+      if(riskState.positionMode==="long_short_mode"){
+        const seenSides=new Set();
+        for(const item of matchingRisk){
+          if(!item||!["long","short"].includes(item.side)||seenSides.has(item.side)) fail("AMBIGUOUS_INSTRUMENT_POSITION");
+          seenSides.add(item.side);
+        }
+        // Hedge mode legitimately has two rows for one instrument. Reconcile
+        // only the side belonging to this approved intent; retain aggregate
+        // instrument notional separately for account-level exposure limits.
+        positionRisk=matchingRisk.find(item=>item.side===proposal.direction)||null;
+      }else{
+        if(matchingRisk.length>1) fail("AMBIGUOUS_INSTRUMENT_POSITION");
+        positionRisk=matchingRisk[0]||null;
+      }
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
+      // Keep the account-wide instrument notional for risk limits in riskState,
+      // but use only this intent's hedge side for protection and reconciliation.
+      // An unrelated opposite-side position must not make an unfilled intent
+      // appear exposed or trigger a false protection failure.
+      const positionNotionalUsdt=positionRisk
+        ? moneyProduct([positionContracts,proposal.contractValue,String(positionRisk.markPrice)],"up")
+        : 0;
       const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
-      // The account position is an aggregate, not an order-sized lot. Once a
-      // fresh snapshot includes the exchange order update, any positive same-side
-      // position is reflected exposure; TP/SL must still match its current size.
       let positionReconciled=snapshotIncludesOrderUpdate && (hasFills
         ? !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
-        : !positionRisk && positionNotionalUsdt===0);
+        : !positionRisk);
       // positions-history has no order/client-order identifier. Similar
       // instrument/side/time/size is not sufficient to attribute a close to
       // this intent; retain the reservation until independent attribution exists.
@@ -174,15 +183,7 @@ export function createOkxLiveOrderReconciler({
       }
       const reconciledFilledNotionalUsdt=positionReconciled ? cumulativeFilledNotionalUsdt : 0;
       const algo=algoResult.data[0]||null;
-      let childOrders=[];
-      if(algo?.state==="effective"&&Array.isArray(algo.ordIdList)&&algo.ordIdList.length&&typeof accountClient.getOrderById==="function"){
-        childOrders=await Promise.all(algo.ordIdList.map(async ordId=>{
-          const result=await accountClient.getOrderById(proposal.instrumentId,ordId);
-          if(!trusted(result,"OKX_LIVE_PRIVATE_READ")||result.data.length!==1) fail("UNTRUSTED_PROTECTIVE_CHILD_ORDER");
-          return result.data[0];
-        }));
-      }
-      const protectionVerified=hasFills && positionReconciled && protectionMatches(algo,proposal,positionContracts,childOrders);
+      const protectionVerified=hasFills && positionReconciled && protectionMatches(algo,proposal,positionContracts);
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
         filledSize,remainingSize:remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
