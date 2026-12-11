@@ -62,11 +62,11 @@ function historyFetch(){
 
 test("resumes bounded pages, stores complete history, and finalizes read-only backtest result",async()=>{
  const {ledger,store}=fixture({fetchImpl:historyFetch()});
- const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000001",instrumentId:"BTC-USDT-SWAP",now});
+ const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000001",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
  assert.equal(started.status,"QUEUED");
  assert.equal(await store.getAlarm(),now+1000);
  await ledger.alarm();
- const job=await ledger.getJob({jobId:started.jobId,now});
+ const job=await ledger.getJob({jobId:started.jobId,ownerSubject:"reviewer",now});
  assert.equal(job.status,"COMPLETED");
  assert.equal(job.candleCount,600);
  assert.equal(job.fundingEventCount,7);
@@ -80,7 +80,7 @@ test("resumes bounded pages, stores complete history, and finalizes read-only ba
 
 test("caps page work per alarm and continues with a durable cursor",async()=>{
  const {ledger,store}=fixture({fetchImpl:historyFetch(),maxPagesPerAlarm:2});
- const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000002",instrumentId:"BTC-USDT-SWAP",now});
+ const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000002",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
  await ledger.alarm();
  let job=await ledger.getJob({jobId:started.jobId,now});
  assert.equal(job.status,"RUNNING");
@@ -93,9 +93,9 @@ test("caps page work per alarm and continues with a durable cursor",async()=>{
 
 test("rejects a second active job and supports reviewer cancellation",async()=>{
  const {ledger,store}=fixture({fetchImpl:historyFetch()});
- const first=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000003",instrumentId:"ETH-USDT-SWAP",now});
- await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000004",instrumentId:"BTC-USDT-SWAP",now}),/BACKTEST_JOB_ALREADY_RUNNING/);
- const cancelled=await ledger.cancelJob({jobId:first.jobId,now});
+ const first=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000003",ownerSubject:"reviewer",instrumentId:"ETH-USDT-SWAP",now});
+ await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000004",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now}),/BACKTEST_JOB_ALREADY_RUNNING/);
+ const cancelled=await ledger.cancelJob({jobId:first.jobId,ownerSubject:"reviewer",now});
  assert.equal(cancelled.status,"CANCELLED");
  assert.equal(await store.getAlarm(),null);
 });
@@ -111,7 +111,7 @@ test("fails closed on empty history page and unsupported instrument",async()=>{
    status:200,headers:{"content-type":"application/json"}
   });
  }});
- const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000005",instrumentId:"BTC-USDT-SWAP",now});
+ const started=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000005",ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
  await ledger.alarm();
  const job=await ledger.getJob({jobId:started.jobId,now});
  assert.equal(job.status,"FAILED");
