@@ -7,9 +7,9 @@ const reviewer={subject:"reviewer",roles:["reviewer"]};
 function fixture({enabled=true,reviewerValue=reviewer}={}){
  const calls=[];
  const stub={
-  async startJob(input){calls.push(["start",input]);return {jobId:input.jobId,status:"QUEUED",instrumentId:input.instrumentId};},
-  async getJob(input){calls.push(["get",input]);return {jobId:input.jobId,status:"RUNNING",pagesFetched:2};},
-  async cancelJob(input){calls.push(["cancel",input]);return {jobId:input.jobId,status:"CANCELLED"};}
+  async startJob(input){assert.equal(input.ownerSubject,"reviewer");calls.push(["start",input]);return {jobId:input.jobId,status:"QUEUED",instrumentId:input.instrumentId};},
+  async getJob(input){assert.equal(input.ownerSubject,"reviewer");calls.push(["get",input]);return {jobId:input.jobId,status:"RUNNING",pagesFetched:2};},
+  async cancelJob(input){assert.equal(input.ownerSubject,"reviewer");calls.push(["cancel",input]);return {jobId:input.jobId,status:"CANCELLED"};}
  };
  const binding={idFromName(name){assert.equal(name,"okx-demo-backtest-jobs-v1");return "job-object";},
   get(id){assert.equal(id,"job-object");return stub;}};
