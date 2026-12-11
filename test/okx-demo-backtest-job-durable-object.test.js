@@ -131,8 +131,9 @@ test("fails closed on empty history page and unsupported instrument",async()=>{
 
 test("enforces a 24-hour cooldown between full history jobs",async()=>{
  const {ledger}=fixture({fetchImpl:historyFetch()});
- await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000008",
+ const first=await ledger.startJob({jobId:"00000000-0000-4000-8000-000000000008",
   ownerSubject:"reviewer",instrumentId:"BTC-USDT-SWAP",now});
+ await ledger.cancelJob({jobId:first.jobId,ownerSubject:"reviewer",now});
  await assert.rejects(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000009",
   ownerSubject:"reviewer",instrumentId:"ETH-USDT-SWAP",now:now+23*HOUR}),/BACKTEST_JOB_COOLDOWN_ACTIVE/);
  await assert.doesNotReject(()=>ledger.startJob({jobId:"00000000-0000-4000-8000-000000000010",
