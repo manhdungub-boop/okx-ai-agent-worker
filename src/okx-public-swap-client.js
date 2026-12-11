@@ -82,9 +82,13 @@ async function requestJson(fetchImpl, path, timeoutMs) {
             ? "INSTRUMENTS"
             : path.startsWith("/api/v5/public/mark-price?")
               ? "MARK_PRICE"
-              : path.startsWith("/api/v5/public/funding-rate?")
-                ? "FUNDING_RATE"
-                : "UNKNOWN";
+               : path.startsWith("/api/v5/public/funding-rate-history?")
+                ? "FUNDING_RATE_HISTORY"
+                : path.startsWith("/api/v5/public/funding-rate?")
+                  ? "FUNDING_RATE"
+                  : path.startsWith("/api/v5/market/history-mark-price-candles?")
+                    ? "MARK_PRICE_CANDLES"
+                    : "UNKNOWN";
       fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
     }
     if (!response || response.status !== 200 || response.ok !== true) fail("OKX_PUBLIC_HTTP_ERROR");
@@ -114,9 +118,13 @@ async function requestJson(fetchImpl, path, timeoutMs) {
                   ? "INSTRUMENTS"
                   : path.startsWith("/api/v5/public/mark-price?")
                     ? "MARK_PRICE"
-                    : path.startsWith("/api/v5/public/funding-rate?")
-                      ? "FUNDING_RATE"
-                      : "UNKNOWN";
+                     : path.startsWith("/api/v5/public/funding-rate-history?")
+                      ? "FUNDING_RATE_HISTORY"
+                      : path.startsWith("/api/v5/public/funding-rate?")
+                        ? "FUNDING_RATE"
+                        : path.startsWith("/api/v5/market/history-mark-price-candles?")
+                          ? "MARK_PRICE_CANDLES"
+                          : "UNKNOWN";
             fail("OKX_PUBLIC_NETWORK_" + endpoint + "_ERROR");
           }
           throw error;
