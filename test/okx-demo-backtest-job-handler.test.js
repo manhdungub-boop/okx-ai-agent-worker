@@ -7,14 +7,14 @@ const reviewer={subject:"reviewer",roles:["reviewer"]};
 function fixture({enabled=true,reviewerValue=reviewer}={}){
  const calls=[];
  const stub={
-  async startJob(input){assert.equal(input.ownerSubject,"reviewer");calls.push(["start",input]);return {jobId:input.jobId,status:"QUEUED",instrumentId:input.instrumentId};},
+  async startJob(input){assert.equal(input.ownerSubject,"01".repeat(32));calls.push(["start",input]);return {jobId:input.jobId,status:"QUEUED",instrumentId:input.instrumentId};},
   async getJob(input){assert.equal(input.ownerSubject,"reviewer");calls.push(["get",input]);return {jobId:input.jobId,status:"RUNNING",pagesFetched:2};},
   async cancelJob(input){assert.equal(input.ownerSubject,"reviewer");calls.push(["cancel",input]);return {jobId:input.jobId,status:"CANCELLED"};}
  };
  const binding={idFromName(name){assert.equal(name,"okx-demo-backtest-jobs-v1");return "job-object";},
   get(id){assert.equal(id,"job-object");return stub;}};
  const handler=createOkxDemoBacktestJobHandler({authenticateRequest:async()=>reviewerValue,
-  ledgerBinding:binding,cryptoProvider:{randomUUID:()=>jobId},clock:()=>now,enabled});
+  ledgerBinding:binding,cryptoProvider:{randomUUID:()=>jobId,subtle:{async digest(){return new Uint8Array(32).fill(1).buffer;}}},clock:()=>now,enabled});
  return {handler,calls};
 }
 const post=(url,body,headers={})=>new Request(url,{method:"POST",headers:{
