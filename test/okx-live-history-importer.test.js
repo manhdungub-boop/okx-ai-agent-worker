@@ -10,7 +10,7 @@ const fill=(instId,billId)=>({
 });
 const bill=(instId,billId,subType)=>({
   instType:"SWAP",instId,billId,type:"8",subType,ts:"1799999998000",
-  ccy:"USDT",mgnMode:"isolated",balChg:subType==="174"?"0.02":"-0.01",pnl:subType==="174"?"0.02":"-0.01"
+  ccy:"USDT",mgnMode:"isolated",balChg:subType==="174"?"0.02":"-0.01",pnl:subType==="174"?"0.03":"-0.015"
 });
 
 function fakeLedger(){
@@ -72,7 +72,7 @@ test("imports four independent Live streams with bounded pages and durable curso
   assert.equal(second.streams.every(x=>x.complete),true);
   assert.equal(ledger.commits.length,8);
   assert.deepEqual(client.calls.filter(x=>x.after!==undefined).map(x=>x.after),["199","199","299","299"]);
-  assert.equal(ledger.commits.find(x=>x.streamKey==="okx_live_funding:ETH-USDT-SWAP"&&x.cursorBillId==="298").events[0].pnlUsdt,0.02);
+  assert.equal(ledger.commits.find(x=>x.streamKey==="okx_live_funding:ETH-USDT-SWAP"&&x.cursorBillId==="298").events[0].pnlUsdt,0.03);
 });
 
 test("skips already complete streams and does not make unnecessary API calls",async()=>{
@@ -144,4 +144,24 @@ test("incremental importer awaits every Durable Object RPC before inspecting or 
   assert.equal(calls.filter(call=>call.startsWith("commit:")).length,4);
   assert.equal(calls.filter(call=>call.startsWith("state:")).length,8);
   assert.equal(commits.every(value=>value.historyExhausted===true&&value.pageLimit===10),true);
+});
+
+
+test("funding PnL uses OKX pnl field, not account-level balChg, for expense and income",async()=>{
+ const {normalizeOkxLiveFundingBill}=await import("../src/okx-live-pnl-normalizer.js");
+ const expense=normalizeOkxLiveFundingBill(bill("BTC-USDT-SWAP","900","173"));
+ const income=normalizeOkxLiveFundingBill(bill("ETH-USDT-SWAP","901","174"));
+ assert.equal(expense.pnlUsdt,-0.015);
+ assert.equal(expense.details.balanceChangeUsdt,-0.01);
+ assert.equal(expense.details.reportedPnlUsdt,-0.015);
+ assert.equal(expense.details.accounting,"okx_pnl_field_authoritative");
+ assert.equal(income.pnlUsdt,0.03);
+ assert.equal(income.details.balanceChangeUsdt,0.02);
+ assert.equal(income.details.reportedPnlUsdt,0.03);
+});
+
+test("rejects funding subtype when the OKX pnl sign contradicts expense or income",async()=>{
+ const {normalizeOkxLiveFundingBill}=await import("../src/okx-live-pnl-normalizer.js");
+ assert.throws(()=>normalizeOkxLiveFundingBill({...bill("BTC-USDT-SWAP","902","173"),pnl:"0.01"}),/OKX_LIVE_FUNDING_SIGN_MISMATCH/);
+ assert.throws(()=>normalizeOkxLiveFundingBill({...bill("ETH-USDT-SWAP","903","174"),pnl:"-0.01"}),/OKX_LIVE_FUNDING_SIGN_MISMATCH/);
 });
