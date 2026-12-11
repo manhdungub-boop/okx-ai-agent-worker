@@ -318,7 +318,7 @@ export class OkxLiveExecutionLedger {
       const instruments = new Set();
       const reservedInstruments = new Set();
       for (const p of open) {
-        const positionUnits = moneyUnits(p?.notionalUsdt);
+        const positionUnits = moneyUnitsUp(p?.notionalUsdt);
         if (!p || !text(p.instrumentId) || positionUnits === null || positionUnits <= 0) fail("INVALID_RECONCILED_POSITION");
         if (instruments.has(p.instrumentId)) fail("DUPLICATE_RECONCILED_POSITION");
         instruments.add(p.instrumentId); exposureUnits += positionUnits;
@@ -680,9 +680,12 @@ export class OkxLiveExecutionLedger {
         }
       }
       const approvedUnits = moneyUnits(row.notional_usdt),approvedProposal=JSON.parse(row.proposal_json||"{}");
-      const expectedRemainingSize=subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
-      const remainingSize=observation.remainingSize??expectedRemainingSize;
-      if(!nonNegativeDecimalString(remainingSize)||compareDecimalStrings(remainingSize,expectedRemainingSize)!==0) fail("RECONCILIATION_SIZE_MISMATCH");
+      const unfilledApprovedSize = subtractDecimalStrings(approvedProposal.sz,observation.filledSize);
+      const terminalParent = observation.parentTerminal === true && ["FILLED","CANCELED","REJECTED"].includes(observation.state);
+      if (observation.state === "FILLED" && compareDecimalStrings(unfilledApprovedSize,"0") !== 0) fail("FILLED_ORDER_SIZE_MISMATCH");
+      const expectedRemainingSize = terminalParent ? "0" : unfilledApprovedSize;
+      const remainingSize = observation.remainingSize ?? expectedRemainingSize;
+      if (!nonNegativeDecimalString(remainingSize) || compareDecimalStrings(remainingSize,expectedRemainingSize) !== 0) fail("RECONCILIATION_SIZE_MISMATCH");
       if (cumulativeUnits === null || remainingUnits === null || positionUnits === null || reconciledFilledUnits === null || approvedUnits === null ||
           remainingUnits > approvedUnits ||
           reconciledFilledUnits > cumulativeUnits ||
