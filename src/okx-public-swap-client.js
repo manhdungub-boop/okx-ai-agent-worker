@@ -180,6 +180,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
         instrument.ctType !== "linear" || instrument.state !== "live") fail("OKX_INSTRUMENT_NOT_TRADABLE");
     return Object.freeze({
       instrumentId: instrument.instId,
+      baseCcy: instrument.baseCcy,
       // Preserve the exchange's exact decimal strings for the order payload
       // validator; numeric aliases below are for risk arithmetic only.
       instType: instrument.instType,
