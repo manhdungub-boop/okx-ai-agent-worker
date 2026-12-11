@@ -4,13 +4,13 @@ import { applyOkxRealizedFundingToTrade } from "../src/okx-demo-realized-funding
 
 const eventTime=1800000000000;
 const spec={instrumentId:"BTC-USDT-SWAP",ctType:"linear",settleCcy:"USDT",ctVal:"0.01",ctValCcy:"BTC"};
-function context({rate="0.001",mark="61000",complete=true,events=true}={}){
+function context({rate="0.001",mark="61000",complete=true,events=true,contracts=2}={}){
  return {
   fundingHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:spec.instrumentId,complete,
    data:events?[{instId:spec.instrumentId,fundingTime:String(eventTime),realizedRate:rate}]:[]},
   markPriceHistory:{code:"0",source:"OKX_PUBLIC_REST",authenticated:false,instrumentId:spec.instrumentId,bar:"1H",
    data:[ [String(eventTime),mark,"62000","60000",mark,"1"] ]},
-  contractSpec:spec,coverageStartTs:eventTime-3600000,coverageEndTs:eventTime+3600000
+  contractSpec:spec,contracts,coverageStartTs:eventTime-3600000,coverageEndTs:eventTime+3600000
  };
 }
 const trade={instrumentId:spec.instrumentId,side:"long",entryTimestamp:eventTime-3600000,
