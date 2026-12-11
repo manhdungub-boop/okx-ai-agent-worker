@@ -10,10 +10,12 @@ const proposal={
  tpTriggerPx:"52000",slTriggerPx:"49000"
 };
 const tagged=data=>({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data});
-const riskState=(overrides={})=>({
- mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",
- accountSnapshotTimestamp:now,openPositions:[],positionRisk:[],...overrides
-});
+const riskState=(overrides={})=>{
+ const state={mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",
+  accountSnapshotTimestamp:now,openPositions:[],positionRisk:[],...overrides};
+ state.positionRisk=state.positionRisk.map(item=>({markPrice:50000,...item}));
+ return state;
+};
 function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0};
@@ -55,7 +57,7 @@ test("reconciles a filled order and verifies protection against a fresh position
  const observation=calls.recorded[0].observation;
  assert.equal(observation.state,"FILLED");
  assert.equal(observation.cumulativeFilledNotionalUsdt,5);
- assert.equal(observation.positionNotionalUsdt,5.2);
+ assert.equal(observation.positionNotionalUsdt,5);
  assert.equal(observation.reconciledFilledNotionalUsdt,5);
  assert.equal(observation.positionReconciled,true);
  assert.equal(observation.protectionVerified,true);
@@ -101,7 +103,7 @@ test("reconciles a partially reduced same-side position when the remaining quant
  assert.equal(observation.positionReconciled,true);
  assert.equal(observation.protectionVerified,true);
  assert.equal(observation.reconciledFilledNotionalUsdt,observation.cumulativeFilledNotionalUsdt);
- assert.equal(observation.positionNotionalUsdt,2.6);
+ assert.equal(observation.positionNotionalUsdt,2.5);
  assert.equal(calls.frozen.length,0);
 });
 test("effective TP/SL with canceled spawned child order is not verified as protection",async()=>{
@@ -290,4 +292,24 @@ test("reconciles a short intent against the short hedge row, not the long row",a
  assert.equal(calls.recorded[0].observation.protectionVerified,true);
  assert.equal(calls.recorded[0].observation.cumulativeFilledNotionalUsdt,2.5);
  assert.equal(calls.recorded[0].observation.positionNotionalUsdt,7.8);
+});
+
+
+test("an unfilled long intent ignores an unrelated existing short hedge position",async()=>{
+ const {reconciler,calls}=setup({
+  order:liveOrder,algo:[],
+  state:riskState({
+   positionMode:"long_short_mode",
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.5,marginUsdt:1.25}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"short",contracts:"0.5"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ const observation=calls.recorded[0].observation;
+ assert.equal(observation.state,"ACKNOWLEDGED");
+ assert.equal(observation.positionReconciled,true);
+ assert.equal(observation.positionNotionalUsdt,0);
+ assert.equal(observation.protectionVerified,false);
+ assert.equal(calls.frozen.length,0);
 });
