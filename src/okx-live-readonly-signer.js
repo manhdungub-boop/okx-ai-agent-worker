@@ -23,7 +23,7 @@ function allowedPath(path) {
     const clOrdIds = url.searchParams.getAll("clOrdId");
     const ordIds = url.searchParams.getAll("ordId");
     const byClientId = clOrdIds.length === 1 && ordIds.length === 0 && CLIENT_ID.test(clOrdIds[0]);
-    const byOrderId = ordIds.length === 1 && clOrdIds.length === 0 && /^\\d{1,32}$/.test(ordIds[0]);
+    const byOrderId = ordIds.length === 1 && clOrdIds.length === 0 && /^\d{1,32}$/.test(ordIds[0]);
     return instIds.length === 1 && ALLOWED_INSTRUMENTS.has(instIds[0]) &&
       (byClientId || byOrderId) &&
       entries.every(([key]) => key === "instId" || key === "clOrdId" || key === "ordId");
