@@ -106,7 +106,7 @@ test("reconciles a partially reduced same-side position when the remaining quant
 });
 test("effective TP/SL with canceled spawned child order is not verified as protection",async()=>{
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[liveAlgo],
+  order:filledOrder,algo:[{...liveAlgo,state:"effective"}],
   childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"canceled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
@@ -222,7 +222,7 @@ test("rejects invalid mode and incomplete dependencies",()=>{
 });
 
 test("effective TP/SL with one canceled spawned child is not verified while another child remains live",async()=>{
- const algo={...liveAlgo,ordIdList:["child-tp","child-sl"]};
+ const algo={...liveAlgo,state:"effective",ordIdList:["child-tp","child-sl"]};
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[algo],
   childOrders:[
