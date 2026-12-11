@@ -21,8 +21,9 @@ function payload(count=1200){
 }
 
 test("runs chronological in-sample and out-of-sample backtest without any execution capability",()=>{
+ const history=payload();
  const result=runOkxDemoStrategyBacktest({
-  mode:"demo",instrumentId:"BTC-USDT-SWAP",payload:payload(),clock:()=>now,...fundingContext(),
+  mode:"demo",instrumentId:"BTC-USDT-SWAP",payload:history,clock:()=>now,...fundingContext(),
   minOutOfSampleTrades:1
  });
  assert.equal(result.readOnly,true);
@@ -30,8 +31,13 @@ test("runs chronological in-sample and out-of-sample backtest without any execut
  assert.equal(result.strategy,"EMA_CROSS_LONG_V1");
  assert.equal(result.candleCount,1200);
  assert.equal(result.outOfSample.metrics.tradeCount,result.outOfSample.trades.length);
- assert.ok(result.inSample.trades.every(t=>t.entryTimestamp<t.exitTimestamp));
- assert.ok(result.outOfSample.trades.every(t=>t.entryTimestamp<t.exitTimestamp));
+ assert.ok(result.inSample.trades.every(t=>t.entryTimestamp<=t.exitTimestamp));
+ assert.ok(result.outOfSample.trades.every(t=>t.entryTimestamp<=t.exitTimestamp));
+ const candleTimes=new Set(history.data.map(row=>Number(row[0])));
+ for(const trade of [...result.inSample.trades,...result.outOfSample.trades]){
+  const exitOpen=trade.exitTimestamp-(trade.reason==="TIME_EXIT"||trade.reason==="TREND_EXIT"?300000:0);
+  assert.ok(candleTimes.has(exitOpen));
+ }
  assert.equal(typeof result.eligibleForDemoProposal,"boolean");
  assert.equal(result.gate.passed,result.eligibleForDemoProposal);
  assert.equal(result.assumptions.sameCandleBarrierOrder,"STOP_FIRST");

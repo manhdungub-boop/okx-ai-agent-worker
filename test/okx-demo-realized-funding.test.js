@@ -36,6 +36,35 @@ test("credits a short position when realized funding is positive and charges it 
  assert.equal(paid.fundingPaidUsdt,1.22);
 });
 
+test("reports gross paid and received funding separately before netting",()=>{
+ const mixed=context();
+ mixed.fundingHistory.data=[
+  {instId:spec.instrumentId,fundingTime:String(eventTime),realizedRate:"0.0005"},
+  {instId:spec.instrumentId,fundingTime:String(eventTime+3600000),realizedRate:"-0.0005"}
+ ];
+ mixed.markPriceHistory.data=[
+  [String(eventTime),"61000","62000","60000","61000","1"],
+  [String(eventTime+3600000),"61000","62000","60000","61000","1"]
+ ];
+ const result=applyOkxRealizedFundingToTrade({...trade,exitTimestamp:eventTime+2*3600000},{...mixed,coverageEndTs:eventTime+2*3600000});
+ assert.ok(Math.abs(result.fundingCashflowUsdt)<1e-12);
+ assert.ok(Math.abs(result.fundingPaidUsdt-0.61)<1e-12);
+ assert.ok(Math.abs(result.fundingReceivedUsdt-0.61)<1e-12);
+});
+
+test("accepts a same-candle intrabar exit away from a funding settlement",()=>{
+ const same={...trade,entryTimestamp:eventTime,exitTimestamp:eventTime};
+ const noEvents=context({events:false});noEvents.coverageStartTs=eventTime;noEvents.coverageEndTs=eventTime;
+ assert.equal(applyOkxRealizedFundingToTrade(same,noEvents).fundingEventsApplied,0);
+});
+
+test("accepts OKX SWAP metadata when baseCcy is empty but ctValCcy is authoritative",()=>{
+ const blankBase=context({events:false});blankBase.contractSpec={...spec,baseCcy:""};
+ assert.equal(applyOkxRealizedFundingToTrade(trade,blankBase).fundingEventsApplied,0);
+ const wrongValueCurrency=context({events:false});wrongValueCurrency.contractSpec={...spec,ctValCcy:"USDT"};
+ assert.throws(()=>applyOkxRealizedFundingToTrade(trade,wrongValueCurrency),/FUNDING_CONTRACT_SPEC_INVALID/);
+});
+
 test("does not invent funding when there is no settlement inside the holding interval",()=>{
  const result=applyOkxRealizedFundingToTrade(trade,context({events:false}));
  assert.equal(result.fundingEventsApplied,0);

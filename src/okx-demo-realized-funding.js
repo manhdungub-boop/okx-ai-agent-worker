@@ -1,4 +1,5 @@
 const ALLOWED=new Set(["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
+const EXPECTED_CTV_CCY=Object.freeze({"BTC-USDT-SWAP":"BTC","ETH-USDT-SWAP":"ETH"});
 const HOUR_MS=3600000;
 function fail(code){throw new Error(code);}
 function positive(value){return typeof value==="number"&&Number.isFinite(value)&&value>0;}
@@ -15,7 +16,7 @@ export function applyOkxRealizedFundingToTrade(trade,{
  coverageStartTs,coverageEndTs
 }={}){
  if(!trade||!Number.isSafeInteger(trade.entryTimestamp)||!Number.isSafeInteger(trade.exitTimestamp)||
-    trade.exitTimestamp<=trade.entryTimestamp||!positive(trade.entryPrice)||
+    trade.exitTimestamp<trade.entryTimestamp||!positive(trade.entryPrice)||
     typeof trade.netReturnPct!=="number"||!Number.isFinite(trade.netReturnPct))fail("FUNDING_TRADE_INVALID");
  const instId=trade.instrumentId??contractSpec?.instrumentId;
  if(!ALLOWED.has(instId)||!fundingHistory||fundingHistory.code!=="0"||
@@ -26,10 +27,11 @@ export function applyOkxRealizedFundingToTrade(trade,{
     markPriceHistory.bar!=="1H"||!Array.isArray(markPriceHistory.data))fail("TRUSTED_FUNDING_HISTORY_REQUIRED");
  if(fundingHistory.complete!==true||!Number.isSafeInteger(coverageStartTs)||!Number.isSafeInteger(coverageEndTs)||
     coverageStartTs>trade.entryTimestamp||coverageEndTs<trade.exitTimestamp)fail("FUNDING_HISTORY_COVERAGE_INCOMPLETE");
+ const expectedCtValCcy=EXPECTED_CTV_CCY[instId];
  if(!contractSpec||contractSpec.instrumentId!==instId||contractSpec.ctType!=="linear"||
     contractSpec.settleCcy!=="USDT"||!decimal(contractSpec.ctVal)||Number(contractSpec.ctVal)<=0||
-    typeof contractSpec.baseCcy!=="string"||!contractSpec.baseCcy||
-    contractSpec.ctValCcy!==contractSpec.baseCcy||
+    contractSpec.ctValCcy!==expectedCtValCcy||
+    (contractSpec.baseCcy!=null&&contractSpec.baseCcy!==""&&contractSpec.baseCcy!==expectedCtValCcy)||
     !decimal(contractSpec.lotSz)||Number(contractSpec.lotSz)<=0||
     !decimal(contractSpec.minSz)||Number(contractSpec.minSz)<=0)fail("FUNDING_CONTRACT_SPEC_INVALID");
  if(!positive(contracts)||contracts<Number(contractSpec.minSz)||
@@ -54,7 +56,7 @@ export function applyOkxRealizedFundingToTrade(trade,{
  }
  const ctVal=Number(contractSpec.ctVal),entryNotional=contracts*ctVal*trade.entryPrice;
  if(!positive(entryNotional))fail("FUNDING_ENTRY_NOTIONAL_INVALID");
- let fundingCashflowUsdt=0,fundingEventsApplied=0;
+ let fundingCashflowUsdt=0,fundingPaidUsdt=0,fundingReceivedUsdt=0,fundingEventsApplied=0;
  const applied=[];
  for(const [fundingTime,realizedRate] of [...events.entries()].sort((a,b)=>a[0]-b[0])){
   if(fundingTime===trade.entryTimestamp||fundingTime===trade.exitTimestamp)
@@ -65,11 +67,13 @@ export function applyOkxRealizedFundingToTrade(trade,{
   const notional=contracts*ctVal*markPrice;
   const cashflow=(side==="long"?-1:1)*realizedRate*notional;
   if(!Number.isFinite(cashflow))fail("FUNDING_CASHFLOW_INVALID");
-  fundingCashflowUsdt+=cashflow;fundingEventsApplied++;
+  fundingCashflowUsdt+=cashflow;
+  if(cashflow<0)fundingPaidUsdt+=-cashflow;else fundingReceivedUsdt+=cashflow;
+  fundingEventsApplied++;
   applied.push(Object.freeze({fundingTime,realizedRate,markPrice,notionalUsdt:notional,cashflowUsdt:cashflow}));
  }
  const fundingReturnPct=fundingCashflowUsdt/entryNotional*100;
- return Object.freeze({fundingCashflowUsdt,fundingPaidUsdt:Math.max(0,-fundingCashflowUsdt),
-  fundingReceivedUsdt:Math.max(0,fundingCashflowUsdt),fundingEventsApplied,fundingReturnPct,
+ return Object.freeze({fundingCashflowUsdt,fundingPaidUsdt,fundingReceivedUsdt,
+  fundingEventsApplied,fundingReturnPct,
   netReturnPct:trade.netReturnPct+fundingReturnPct,events:Object.freeze(applied)});
 }

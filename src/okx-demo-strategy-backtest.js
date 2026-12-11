@@ -63,8 +63,9 @@ function runSegment(candles,ind,start,end,config,fundingContext){
   }
   const grossReturn=exitPrice/entry-1;
   const netReturn=grossReturn-config.roundTripFeeRate-config.roundTripSlippageRate;
+  const exitTimestamp=(reason==="TIME_EXIT"||reason==="TREND_EXIT")?candles[exitIndex].ts+BAR_MS:candles[exitIndex].ts;
   const baseTrade={instrumentId:config.instrumentId,side:"long",entryTimestamp:candles[entryIndex].ts,
-   exitTimestamp:candles[exitIndex].ts,entryPrice:entry,exitPrice,stopPrice:stop,targetPrice:target,reason,
+   exitTimestamp,entryPrice:entry,exitPrice,stopPrice:stop,targetPrice:target,reason,
    grossReturnPct:grossReturn*100,netReturnPct:netReturn*100,holdingBars:exitIndex-entryIndex};
   const funding=applyOkxRealizedFundingToTrade(baseTrade,fundingContext);
   trades.push(Object.freeze({...baseTrade,...funding}));
@@ -105,7 +106,7 @@ export function runOkxDemoStrategyBacktest({mode,instrumentId,payload,clock=()=>
   fail("INVALID_BACKTEST_CONFIGURATION");
  const candles=parseCandles(payload,instrumentId),now=clock();
  const fundingContext={fundingHistory,markPriceHistory,contractSpec,contracts:1,side:"long",
-  coverageStartTs:candles[0].ts,coverageEndTs:candles.at(-1).ts};
+  coverageStartTs:candles[0].ts,coverageEndTs:candles.at(-1).ts+BAR_MS};
  if(!Number.isSafeInteger(now)||now<=0||candles.at(-1).ts>now||now-(candles.at(-1).ts+BAR_MS)>BAR_MS*3)
   fail("HISTORICAL_CANDLE_DATA_STALE");
  const split=Math.floor(candles.length*trainFraction);
