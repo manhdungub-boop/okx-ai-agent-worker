@@ -1106,8 +1106,9 @@ export class OkxLiveExecutionLedger {
     // Re-check append-only historical fill metadata before exposing risk metrics.
     // A liquidation/ADL may already sit below a completed import cursor, so a
     // normalizer-only block cannot protect previously imported history.
+    const earliestLossWindowStart=Math.min(baseline.occurred_at,effectiveDayStart,effectiveWeekStart);
     const historicalFills=rows(sql.exec("SELECT details_json FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='realized_pnl' AND source='okx_live_fills' AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at,event_id",
-      this.scopeId,baseline.occurred_at,now));
+      this.scopeId,earliestLossWindowStart,now));
     const liquidationSubtypes=new Set(["100","101","102","103","104","105","106","107","125","126","127","128"]);
     for(const event of historicalFills){
       let details;
