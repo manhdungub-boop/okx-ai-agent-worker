@@ -96,7 +96,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    if(["QUEUED","RUNNING"].includes(row.status)){
     this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='CANCELLED',updated_at=? WHERE job_id=?",now,jobId);
     const active=sqlRows(this.sql.exec("SELECT job_id FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') LIMIT 1"))[0];
-    if(!active)await this.ctx.storage.deleteAlarm();
+    if(!active)await this.ctx.storage.setAlarm(row.expires_at);
    }
    return this.#publicJob(this.#job(jobId));
   }
@@ -105,9 +105,11 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
    await this.ready;
    const now=this.clock();
    if(!Number.isSafeInteger(now)||now<=0)return;
+   const expired=sqlRows(this.sql.exec("SELECT job_id FROM okx_demo_backtest_jobs WHERE expires_at<=? ORDER BY expires_at LIMIT 1",now))[0];
+   if(expired)this.#deleteJob(expired.job_id);
    let job=sqlRows(this.sql.exec("SELECT * FROM okx_demo_backtest_jobs WHERE status IN ('QUEUED','RUNNING') ORDER BY created_at LIMIT 1"))[0];
    if(!job)return;
-   if(job.expires_at<=now){this.#failJob(job.job_id,"BACKTEST_JOB_EXPIRED",now);return;}
+   if(job.expires_at<=now){this.#deleteJob(job.job_id);return;}
    try{
     const client=createOkxPublicSwapClient({fetchImpl:this.fetchImpl,timeoutMs:5000});
     if(!job.contract_spec_json){
@@ -130,7 +132,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
      const result=this.#runBacktest(job);
      this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='COMPLETED',result_json=?,updated_at=?,error_code=NULL WHERE job_id=?",
       JSON.stringify(result),now,job.job_id);
-     await this.ctx.storage.deleteAlarm();
+     await this.ctx.storage.setAlarm(job.expires_at);
     }else{
      this.sql.exec("UPDATE okx_demo_backtest_jobs SET updated_at=?,attempts=0 WHERE job_id=?",now,job.job_id);
      await this.ctx.storage.setAlarm(now+1000);
@@ -143,7 +145,7 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
      this.sql.exec("UPDATE okx_demo_backtest_jobs SET attempts=?,updated_at=?,error_code=? WHERE job_id=?",
       attempts,now,code,job.job_id);
      await this.ctx.storage.setAlarm(now+Math.min(60000,5000*2**(attempts-1)));
-    }else this.#failJob(job.job_id,code,now);
+    }else await this.#failJob(job.job_id,code,now);
    }
   }
 
@@ -217,10 +219,21 @@ export function createOkxDemoBacktestJobLedgerRpcClass(DurableObjectBase,{
     assumptions:result.assumptions,inSample:result.inSample.metrics,outOfSample:result.outOfSample.metrics,gate:result.gate});
   }
 
-  #failJob(jobId,code,now){
+  async #failJob(jobId,code,now){
+   const row=this.#job(jobId);
+   if(!row)return null;
    this.sql.exec("UPDATE okx_demo_backtest_jobs SET status='FAILED',error_code=?,updated_at=? WHERE job_id=?",
     code,now,jobId);
+   await this.ctx.storage.setAlarm(row.expires_at);
    return null;
+  }
+
+  #deleteJob(jobId){
+   this.ctx.storage.transactionSync(()=>{
+    for(const table of ["okx_demo_backtest_candles","okx_demo_backtest_funding","okx_demo_backtest_marks"])
+     this.sql.exec("DELETE FROM "+table+" WHERE job_id=?",jobId);
+    this.sql.exec("DELETE FROM okx_demo_backtest_jobs WHERE job_id=?",jobId);
+   });
   }
  };
 }
