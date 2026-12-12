@@ -416,6 +416,25 @@ test("rejects an amended OCO limit exit even when child quantity matches residua
  assert.equal(calls.recorded.length,0);
 });
 
+test("rejects child timestamps that are reversed or newer than the reconciliation clock",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
+  cTime:String(now-1000),uTime:String(now-500),state:"live",side:"sell",tdMode:"isolated",
+  posSide:"long",sz:"1",accFillSz:"0"};
+ for(const invalid of [
+  {...child,uTime:String(now+1)},
+  {...child,uTime:String(now-1500)}
+ ]){
+  const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[invalid]});
+  const result=await reconciler.reconcileIntent("intent-1");
+  assert.equal(result.status,"ATTENTION_REQUIRED");
+  assert.equal(result.reason,"OCO_CHILD_IDENTITY_INVALID");
+  assert.equal(calls.recorded.length,0);
+  assert.equal(calls.frozen.length,1);
+ }
+});
+
 test("rejects an OCO child order that is not linked to the approved attached algo",async()=>{
  const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
