@@ -70,7 +70,8 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
       oldestBillId=row.billId;oldestTimestamp=timestamp;
       if(row.ordId===order.ordId) {
         if(row.side!==order.side||row.posSide!==order.posSide||
-            (row.clOrdId!==undefined&&row.clOrdId!==proposal.clientOrderId)||timestamp<createdAt||timestamp>now) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+            (row.clOrdId!==undefined&&row.clOrdId!==proposal.clientOrderId)||timestamp<createdAt) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+        if(timestamp>now) fail("ORDER_FILL_HISTORY_FROM_FUTURE");
         total=addDecimal(total,row.fillSz);
       }
     }
@@ -184,9 +185,52 @@ export function createOkxLiveOrderReconciler({
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
-      const fillHistory=hasFills
-        ? await verifyCumulativeFills({accountClient,order,proposal,now:clock()})
-        : Object.freeze({verified:true,filledSize:"0",pages:0});
+      let fillHistory=Object.freeze({verified:true,filledSize:"0",pages:0});
+      if(hasFills) {
+        try {
+          fillHistory=await verifyCumulativeFills({accountClient,order,proposal,now:clock()});
+        } catch(error) {
+          // OKX order state and fills history are separate reads. On a total
+          // mismatch, make exactly one fresh private order read. Defer only if
+          // that read proves the same parent order advanced after our first
+          // snapshot; a recent timestamp alone is not evidence of a race.
+          if(["ORDER_FILL_TOTAL_MISMATCH","ORDER_FILL_HISTORY_FROM_FUTURE"].includes(error?.message)) {
+            const refreshedResult=await accountClient.getOrderByClientId(proposal.instrumentId,proposal.clientOrderId);
+            if(!trusted(refreshedResult,"OKX_LIVE_PRIVATE_READ")||refreshedResult.data.length!==1) {
+              fail("ORDER_FILL_REFRESH_LOOKUP_INVALID");
+            }
+            const refreshed=refreshedResult.data[0];
+            const refreshedCreatedAt=Number(refreshed.cTime),refreshedUpdatedAt=Number(refreshed.uTime);
+            if(!Number.isSafeInteger(refreshedCreatedAt)||!Number.isSafeInteger(refreshedUpdatedAt)||
+                refreshedCreatedAt!==orderCreatedAt||refreshedUpdatedAt<=orderUpdatedAt||
+                refreshedUpdatedAt>clock()||refreshed.ordId!==order.ordId||
+                refreshed.clOrdId!==proposal.clientOrderId||refreshed.instId!==proposal.instrumentId||
+                refreshed.side!==order.side||refreshed.posSide!==order.posSide||
+                refreshed.tdMode!==order.tdMode||refreshed.ordType!==order.ordType||
+                refreshed.attachAlgoClOrdId!==order.attachAlgoClOrdId||
+                compareDecimal(refreshed.sz,order.sz)!==0||compareDecimal(refreshed.px,order.px)!==0||
+                compareDecimal(refreshed.accFillSz,order.accFillSz)<0) {
+              fail("ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+            }
+            mapOrderState(refreshed.state);
+            const refreshedFilled=parseDecimal(refreshed.accFillSz,"EXCHANGE_FILL_SIZE_INVALID");
+            const refreshedTotal=parseDecimal(refreshed.sz,"EXCHANGE_ORDER_SIZE_INVALID");
+            if(refreshedFilled.units*(10n**BigInt(refreshedTotal.scale))>
+                refreshedTotal.units*(10n**BigInt(refreshedFilled.scale))) fail("FILLED_SIZE_EXCEEDS_ORDER_SIZE");
+            if(compareDecimal(refreshed.accFillSz,"0")>0 &&
+                (typeof refreshed.avgPx!=="string"||compareDecimal(refreshed.avgPx,"0")<=0)) {
+              fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
+            }
+            const deferredAt=clock();
+            await ledger.deferReconciliation({intentId,reason:"ORDER_FILL_HISTORY_REFRESHED",now:deferredAt,retryAfterMs:15_000});
+            const freezeState=typeof ledger.getFreeze==="function"?await ledger.getFreeze():null;
+            return Object.freeze({status:"FILL_HISTORY_PENDING",intentId,
+              ...(freezeState&&typeof freezeState.frozen==="boolean"?{scopeFrozen:freezeState.frozen}:{}),
+              reason:"ORDER_FILL_HISTORY_REFRESHED"});
+          }
+          throw error;
+        }
+      }
       const cumulativeFilledNotionalUsdt=hasFills
         ? moneyProduct([filledSize,proposal.contractValue,averagePrice]) : 0;
       const terminal=["FILLED","CANCELED","REJECTED"].includes(state);
