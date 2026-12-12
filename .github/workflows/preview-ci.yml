@@ -13,6 +13,8 @@ on:
   pull_request:
     branches:
       - "main"
+      - "preview/**"
+  workflow_dispatch:
     paths:
       - "src/**"
       - "test/**"
