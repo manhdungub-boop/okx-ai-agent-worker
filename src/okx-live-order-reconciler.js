@@ -60,8 +60,9 @@ function protectionMatches(algo,proposal,positionContracts) {
     proposal.direction==="short"?"buy":null;
   if(!expectedPosSide || !expectedSide || !algo || algo.state!=="live" ||
       (algo.ordIdList!==undefined && (!Array.isArray(algo.ordIdList) || algo.ordIdList.length!==0)) ||
-      algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
-      algo.tdMode!=="isolated" || algo.posSide!==expectedPosSide || algo.side!==expectedSide ||
+      algo.instType!=="SWAP" || algo.instId!==proposal.instrumentId || algo.ordType!=="oco" ||
+      algo.algoClOrdId!==proposal.algoClientOrderId || algo.tdMode!=="isolated" ||
+      algo.posSide!==expectedPosSide || algo.side!==expectedSide ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
       !DECIMAL.test(algo.tpTriggerPx) || !DECIMAL.test(algo.slTriggerPx) ||
       compareDecimal(algo.tpTriggerPx,proposal.tpTriggerPx)!==0 ||
