@@ -94,8 +94,12 @@ function mapOrderState(state) {
   fail("UNKNOWN_EXCHANGE_ORDER_STATE");
 }
 function protectionMatches(algo,proposal,positionContracts) {
+  const expectedSide=proposal.direction==="long"?"sell":"buy";
   if(!algo || !["live","effective"].includes(algo.state) ||
-      algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
+      algo.instType!=="SWAP" || algo.instId!==proposal.instrumentId ||
+      algo.ordType!=="conditional" || algo.tdMode!=="isolated" ||
+      algo.side!==expectedSide || algo.posSide!==proposal.direction ||
+      algo.algoClOrdId!==proposal.algoClientOrderId ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
       !DECIMAL.test(algo.tpTriggerPx) || !DECIMAL.test(algo.slTriggerPx) ||
       compareDecimal(algo.tpTriggerPx,proposal.tpTriggerPx)!==0 ||
@@ -131,6 +135,7 @@ export function createOkxDemoOrderReconciler({
     const proposal=intent.proposal;
     if(proposal.mode!=="demo"||proposal.product!=="SWAP"||!ALLOWED.has(proposal.instrumentId)||
         typeof proposal.clientOrderId!=="string"||typeof proposal.algoClientOrderId!=="string"||
+        !["long","short"].includes(proposal.direction)||
         !DECIMAL.test(proposal.contractValue)||!DECIMAL.test(proposal.sz)||!DECIMAL.test(proposal.px)) {
       fail("INVALID_STORED_DEMO_PROPOSAL");
     }
