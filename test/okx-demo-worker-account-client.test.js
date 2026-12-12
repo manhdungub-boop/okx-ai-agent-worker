@@ -282,7 +282,7 @@ test("Demo account client reads child orders by exact exchange ordId", async () 
   assert.equal(calls.length, 1);
 });
 
-test("Demo account client reads bounded attached-algo history by instrument, type, state and time", async () => {
+test("Demo account client reads bounded attached-algo history by instrument, type, state and algoId cursor", async () => {
   const { calls, client } = createClient(async url => {
     const parsed = new URL(url);
     assert.equal(parsed.pathname, "/api/v5/trade/orders-algo-history");
@@ -317,7 +317,7 @@ test("Demo account client rejects malformed algo history filters and mismatched 
   await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective" }), /OKX_DEMO_ALGO_HISTORY_INVALID/);
   assert.equal(calls.length, 1);
   await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "unknown" }), /INVALID_ALGO_HISTORY_STATE/);
-  await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "1" }), /INVALID_ALGO_HISTORY_CURSOR/);
+  await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "bad" }), /INVALID_ALGO_HISTORY_CURSOR/);
   await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "123456799", before: "123456789" }), /INVALID_ALGO_HISTORY_RANGE/);
   assert.equal(calls.length, 1);
 });
