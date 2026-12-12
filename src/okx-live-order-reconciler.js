@@ -70,7 +70,8 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
       oldestBillId=row.billId;oldestTimestamp=timestamp;
       if(row.ordId===order.ordId) {
         if(row.side!==order.side||row.posSide!==order.posSide||
-            (row.clOrdId!==undefined&&row.clOrdId!==proposal.clientOrderId)||timestamp<createdAt||timestamp>now) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+            (row.clOrdId!==undefined&&row.clOrdId!==proposal.clientOrderId)||timestamp<createdAt) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+        if(timestamp>now) fail("ORDER_FILL_HISTORY_FROM_FUTURE");
         total=addDecimal(total,row.fillSz);
       }
     }
@@ -193,7 +194,7 @@ export function createOkxLiveOrderReconciler({
           // mismatch, make exactly one fresh private order read. Defer only if
           // that read proves the same parent order advanced after our first
           // snapshot; a recent timestamp alone is not evidence of a race.
-          if(error?.message==="ORDER_FILL_TOTAL_MISMATCH") {
+          if(["ORDER_FILL_TOTAL_MISMATCH","ORDER_FILL_HISTORY_FROM_FUTURE"].includes(error?.message)) {
             const refreshedResult=await accountClient.getOrderByClientId(proposal.instrumentId,proposal.clientOrderId);
             if(!trusted(refreshedResult,"OKX_LIVE_PRIVATE_READ")||refreshedResult.data.length!==1) {
               fail("ORDER_FILL_REFRESH_LOOKUP_INVALID");

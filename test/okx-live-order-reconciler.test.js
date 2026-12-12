@@ -482,6 +482,20 @@ test("freezes when a stale order still disagrees with independently fetched fill
  assert.equal(calls.frozen.length,1);
 });
 
+test("defers a future-dated fill only after the second parent-order read proves the order advanced",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"1",fillPx:"50000",ts:String(now+1)}];
+ const refreshedOrder={...filledOrder,uTime:String(now-500)};
+ const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,1);
+ assert.equal(calls.frozen.length,0);
+});
+
 test("freezes a recent fill-history mismatch when the second parent-order read has not advanced",async()=>{
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
