@@ -18,7 +18,7 @@ function allowedGetPath(value) {
   return (value.startsWith(orderPrefix) &&
       /^(?:BTC-USDT-SWAP|ETH-USDT-SWAP)&clOrdId=[A-Za-z0-9]{1,32}$/.test(value.slice(orderPrefix.length))) ||
     (value.startsWith(orderPrefix) &&
-      /^(?:BTC-USDT-SWAP|ETH-USDT-SWAP)&ordId=\\d{1,24}$/.test(value.slice(orderPrefix.length))) ||
+      /^(?:BTC-USDT-SWAP|ETH-USDT-SWAP)&ordId=\d{1,24}$/.test(value.slice(orderPrefix.length))) ||
     (value.startsWith(algoPrefix) &&
       /^[A-Za-z0-9]{1,32}$/.test(value.slice(algoPrefix.length))) ||
     (value.startsWith(leveragePrefix) &&
@@ -48,8 +48,8 @@ function allowedAlgoHistoryPath(value) {
     !["effective","canceled","order_failed","partially_failed"].includes(params.get("state"))||
     !/^(?:[1-9]|[1-9][0-9]|100)$/.test(params.get("limit")||""))return false;
   const after=params.get("after"),before=params.get("before");
-  if(after!==null&&!/^\\d{13}$/.test(after))return false;
-  if(before!==null&&!/^\\d{13}$/.test(before))return false;
+  if(after!==null&&!/^\d{13}$/.test(after))return false;
+  if(before!==null&&!/^\d{13}$/.test(before))return false;
   if(after!==null&&before!==null&&Number(after)>=Number(before))return false;
   return true;
 }
