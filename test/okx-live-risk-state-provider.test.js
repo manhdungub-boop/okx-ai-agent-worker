@@ -21,6 +21,34 @@ test("composes timestamped Live equity, cross-checks detailed positions and adds
  const c=clients();const provider=createOkxLiveRiskStateProvider({mode:"live",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>now});
  const state=await provider();assert.equal(state.equityUsdt,48.5);assert.equal(state.openPositions.length,1);assert.equal(state.dailyRealizedLossUsdt,0.1);assert.equal(state.strategyDrawdownUsdt,0.3);assert.equal(state.accountSnapshotTimestamp,now-1000);assert.equal(state.reconciled,true);assert.deepEqual(state.openOrders,[]);assert.deepEqual(c.calls.sort(),["instrument:BTC-USDT-SWAP","lev:BTC-USDT-SWAP","market:BTC-USDT-SWAP"]);
 });
+test("refreshes the equity ledger from the same validated account snapshot immediately before strategy metrics",async()=>{
+ const c=clients();const order=[];
+ const provider=createOkxLiveRiskStateProvider({
+  mode:"live",...c,
+  syncEquitySnapshot:async snapshot=>{order.push({kind:"equity",snapshot});},
+  getStrategyRiskMetrics:async()=>{order.push({kind:"metrics"});return metrics;},
+  clock:()=>now
+ });
+ const state=await provider();
+ assert.equal(order.length,2);
+ assert.equal(order[0].kind,"equity");
+ assert.equal(order[0].snapshot,accountPositionRisk);
+ assert.equal(order[1].kind,"metrics");
+ assert.equal(state.dailyRealizedLossUsdt,metrics.dailyRealizedLossUsdt);
+});
+
+test("fails closed before reading strategy metrics when the immediate equity refresh fails",async()=>{
+ const c=clients();let metricsCalls=0;
+ const provider=createOkxLiveRiskStateProvider({
+  mode:"live",...c,
+  syncEquitySnapshot:async()=>{throw new Error("EQUITY_SNAPSHOT_EXCHANGE_DATA_STALE");},
+  getStrategyRiskMetrics:async()=>{metricsCalls++;return metrics;},
+  clock:()=>now
+ });
+ await assert.rejects(()=>provider(),/EQUITY_SNAPSHOT_EXCHANGE_DATA_STALE/);
+ assert.equal(metricsCalls,0);
+});
+
 test("does not initialize for Demo or missing strategy ledger",()=>{
  const c=clients();assert.throws(()=>createOkxLiveRiskStateProvider({mode:"demo",...c,getStrategyRiskMetrics:async()=>metrics}),/LIVE_MODE_REQUIRED/);
  assert.throws(()=>createOkxLiveRiskStateProvider({mode:"live",...c}),/STRATEGY_RISK_LEDGER_REQUIRED/);

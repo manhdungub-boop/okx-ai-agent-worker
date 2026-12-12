@@ -915,6 +915,12 @@ export class OkxLiveExecutionLedger {
         if(prior.event_id!==eventId||prior.occurred_at!==occurredAt||prior.equity_usdt!==equityUsdt||prior.details_json!==json) fail("STRATEGY_EQUITY_SNAPSHOT_COLLISION");
         return Object.freeze({appended:false,duplicate:true,eventId});
       }
+      const latest=rows(sql.exec("SELECT CAST(json_extract(details_json,'$.accountSnapshotTimestamp') AS INTEGER) AS exchange_snapshot_at,equity_usdt FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' ORDER BY exchange_snapshot_at DESC,occurred_at DESC,event_id DESC LIMIT 1",this.scopeId))[0];
+      if(latest){
+        if(!integer(latest.exchange_snapshot_at)) fail("STRATEGY_EQUITY_SNAPSHOT_TIMESTAMP_INVALID");
+        if(details.accountSnapshotTimestamp<latest.exchange_snapshot_at) fail("STRATEGY_EQUITY_SNAPSHOT_OUT_OF_ORDER");
+        if(details.accountSnapshotTimestamp===latest.exchange_snapshot_at&&equityUsdt!==latest.equity_usdt) fail("STRATEGY_EQUITY_SNAPSHOT_TIMESTAMP_COLLISION");
+      }
       sql.exec("INSERT INTO okx_live_strategy_risk_events(event_id,scope_id,event_type,occurred_at,pnl_usdt,equity_usdt,source,source_ref,details_json) VALUES(?,?,'equity_snapshot',?,NULL,?,?,?,?)",
         eventId,this.scopeId,occurredAt,equityUsdt,source,sourceRef,json);
       return Object.freeze({appended:true,duplicate:false,eventId});
@@ -967,7 +973,7 @@ export class OkxLiveExecutionLedger {
   }
 
   getLatestEquitySnapshotAt() {
-    const row=rows(this.ctx.storage.sql.exec("SELECT occurred_at FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' ORDER BY occurred_at DESC,event_id DESC LIMIT 1",this.scopeId))[0];
+    const row=rows(this.ctx.storage.sql.exec("SELECT occurred_at FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' ORDER BY CAST(json_extract(details_json,'$.accountSnapshotTimestamp') AS INTEGER) DESC,occurred_at DESC,event_id DESC LIMIT 1",this.scopeId))[0];
     return row?.occurred_at??null;
   }
 
@@ -1095,9 +1101,10 @@ export class OkxLiveExecutionLedger {
     if(!baseline) fail("STRATEGY_EQUITY_BASELINE_REQUIRED");
     if(initialEquityUsdt!==undefined&&initialEquityUsdt!==baseline.equity_usdt) fail("STRATEGY_RISK_POLICY_MISMATCH");
     if((dayStart===undefined)!==(weekStart===undefined)) fail("STRATEGY_RISK_POLICY_MISMATCH");
-    const latest=rows(sql.exec("SELECT occurred_at,equity_usdt FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' ORDER BY occurred_at DESC,event_id DESC LIMIT 1",this.scopeId))[0];
+    const latest=rows(sql.exec("SELECT occurred_at,equity_usdt,CAST(json_extract(details_json,'$.accountSnapshotTimestamp') AS INTEGER) AS exchange_snapshot_at FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' ORDER BY exchange_snapshot_at DESC,occurred_at DESC,event_id DESC LIMIT 1",this.scopeId))[0];
     if(!latest) fail("EQUITY_SNAPSHOT_REQUIRED");
-    if(latest.occurred_at<baseline.occurred_at) fail("EQUITY_SNAPSHOT_BEFORE_BASELINE");
+    if(!integer(latest.exchange_snapshot_at)) fail("STRATEGY_EQUITY_SNAPSHOT_TIMESTAMP_INVALID");
+    if(latest.exchange_snapshot_at<baseline.occurred_at) fail("EQUITY_SNAPSHOT_BEFORE_BASELINE");
     if(latest.occurred_at>now||now-latest.occurred_at>maxSnapshotAgeMs) fail("EQUITY_SNAPSHOT_STALE");
     // Fixed UTC+7 accounting calendar (Asia/Ho_Chi_Minh): midnight local and Monday week start.
     let effectiveDayStart=dayStart,effectiveWeekStart=weekStart;
@@ -1120,7 +1127,7 @@ export class OkxLiveExecutionLedger {
     }
     const pnl=rows(sql.exec("SELECT COALESCE(SUM(CASE WHEN occurred_at>=? AND occurred_at<=? AND pnl_usdt<0 THEN -pnl_usdt ELSE 0 END),0) AS daily_loss,COALESCE(SUM(CASE WHEN occurred_at>=? AND occurred_at<=? AND pnl_usdt<0 THEN -pnl_usdt ELSE 0 END),0) AS weekly_loss FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='realized_pnl'",
       effectiveDayStart,now,effectiveWeekStart,now,this.scopeId))[0];
-    const snapshots=rows(sql.exec("SELECT occurred_at,equity_usdt FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at,event_id",this.scopeId,baseline.occurred_at,now));
+    const snapshots=rows(sql.exec("SELECT occurred_at,equity_usdt,CAST(json_extract(details_json,'$.accountSnapshotTimestamp') AS INTEGER) AS exchange_snapshot_at FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' AND CAST(json_extract(details_json,'$.accountSnapshotTimestamp') AS INTEGER)>=? AND CAST(json_extract(details_json,'$.accountSnapshotTimestamp') AS INTEGER)<=? ORDER BY exchange_snapshot_at,occurred_at,event_id",this.scopeId,baseline.occurred_at,now));
     if(!snapshots.length) fail("EQUITY_SNAPSHOT_REQUIRED");
     let peak=baseline.equity_usdt,maxDrawdown=0;
     for(const item of snapshots){peak=Math.max(peak,item.equity_usdt);maxDrawdown=Math.max(maxDrawdown,peak-item.equity_usdt);}

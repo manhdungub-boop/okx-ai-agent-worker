@@ -925,16 +925,16 @@ test("legacy approved intents retain fingerprint and conservatively derive missi
 });
 
 
-function seedRiskMetricsLedger(db,details,{occurredAt=now-2000,baselineAt=now-5000,snapshotAt=now-1000}={}){
+function seedRiskMetricsLedger(db,details,{occurredAt=now-2000,baselineAt=now-5000,snapshotAt=now-1000,equityUsdt=50}={}){
  const scope="live-account-scope-1",updated=now-1000;
  const keys=["okx_live_fills:BTC-USDT-SWAP","okx_live_fills:ETH-USDT-SWAP","okx_live_funding:BTC-USDT-SWAP","okx_live_funding:ETH-USDT-SWAP"];
  for(const key of keys){
   db.prepare("INSERT INTO okx_live_strategy_import_streams(scope_id,stream_key,cursor_bill_id,complete,updated_at,pages_committed,rows_committed,baseline_high_water_bill_id) VALUES(?,?,?,1,?,1,1,?)").run(scope,key,"100",updated,"100");
   db.prepare("INSERT INTO okx_live_incremental_refresh_state(scope_id,stream_key,last_successful_high_water_bill_id,target_high_water_bill_id,in_progress_after_bill_id,cycle_max_bill_id,status,cycle_started_at,updated_at,pages_committed,rows_committed) VALUES(?,?,?,?,NULL,?,'COMPLETE',?,?,1,1)").run(scope,key,"100","100","100",updated,updated);
  }
- db.prepare("INSERT INTO okx_live_strategy_equity_baseline(scope_id,baseline_id,occurred_at,equity_usdt,source,source_ref) VALUES(?,?,?,?,?,?)").run(scope,"baseline-risk-metrics",baselineAt,50,"OKX_LIVE_PRIVATE_READ","baseline-risk-metrics");
+ db.prepare("INSERT INTO okx_live_strategy_equity_baseline(scope_id,baseline_id,occurred_at,equity_usdt,source,source_ref) VALUES(?,?,?,?,?,?)").run(scope,"baseline-risk-metrics",baselineAt,equityUsdt,"OKX_LIVE_PRIVATE_READ","baseline-risk-metrics");
  const equityDetails=JSON.stringify({currency:"USDT",accountingField:"balData.USDT.eq",totalEqIgnored:true,accountSnapshotTimestamp:snapshotAt,observedAt:snapshotAt});
- db.prepare("INSERT INTO okx_live_strategy_risk_events(event_id,scope_id,event_type,occurred_at,pnl_usdt,equity_usdt,source,source_ref,details_json) VALUES(?,?,'equity_snapshot',?,NULL,?,?,?,?)").run("equity-snapshot-risk-metrics",scope,snapshotAt,50,"okx_live_account_position_risk","snapshot-risk-metrics",equityDetails);
+ db.prepare("INSERT INTO okx_live_strategy_risk_events(event_id,scope_id,event_type,occurred_at,pnl_usdt,equity_usdt,source,source_ref,details_json) VALUES(?,?,'equity_snapshot',?,NULL,?,?,?,?)").run("equity-snapshot-risk-metrics",scope,snapshotAt,equityUsdt,"okx_live_account_position_risk","snapshot-risk-metrics",equityDetails);
  db.prepare("INSERT INTO okx_live_strategy_risk_events(event_id,scope_id,event_type,occurred_at,pnl_usdt,equity_usdt,source,source_ref,details_json) VALUES(?,?,'realized_pnl',?, ?,NULL,?,?,?)").run("historical-fill-risk-metrics",scope,occurredAt,-0.5,"okx_live_fills","BTC-USDT-SWAP:100",JSON.stringify(details));
 }
 
