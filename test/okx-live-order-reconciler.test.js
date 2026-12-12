@@ -455,6 +455,17 @@ test("freezes if a zero-fill FOK cancellation unexpectedly has an attached algo"
 });
 
 
+test("freezes if FOK state is filled but cumulative fill is less than requested size", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...filledOrder,ordType:"fok",accFillSz:"0.5"};
+ const {reconciler,calls}=setup({order:fokOrder,algo:[liveAlgo],proposal:fokProposal});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FOK_PARTIAL_FILL_UNEXPECTED");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
 test("fully filled FOK reconciles only with exact active OCO protection on the actual position", async () => {
  const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
  const fokOrder={...filledOrder,ordType:"fok"};
