@@ -239,7 +239,7 @@ export function createOkxLiveOrderReconciler({
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
-      let fillHistory=Object.freeze({verified:true,filledSize:"0",pages:0});
+      let fillHistory=Object.freeze({verified:true,filledSize:"0",pages:0,relatedFills:Object.freeze([])});
       if(hasFills) {
         try {
           fillHistory=await verifyCumulativeFills({accountClient,order,proposal,now:clock()});
