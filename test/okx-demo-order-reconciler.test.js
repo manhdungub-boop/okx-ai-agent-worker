@@ -14,15 +14,21 @@ const riskState=(overrides={})=>({
  mode:"demo",readOnly:true,source:"OKX_DEMO_RECONCILIATION",
  accountSnapshotTimestamp:now,openPositions:[],positionRisk:[],...overrides
 });
-function setup({order,algo=[],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false}={}){
- const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0};
+function setup({order,algo=[],history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false}={}){
+ const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0};
  const ledger={
   async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal};},
   async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:recordedState||input.observation.state,scopeFrozen:recordedFrozen};},
   async freezeScope(input){calls.frozen.push(input);return {frozen:true};},
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
  };
+ const defaultFillHistory=(orderRows||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
+  instType:"SWAP",instId:proposal.instrumentId,ordId:row.ordId,clOrdId:proposal.clientOrderId,
+  billId:String(9000-index),tradeId:"trade-"+index,fillSz:row.accFillSz,fillPx:row.avgPx,
+  side:row.side,posSide:row.posSide,fillTime:String(Number(row.cTime)+1)
+ }));
  const accountClient={
+  async getFillsHistory({instId,after,limit}){assert.equal(instId,proposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;if(fillsPages){const page=fillsPages[calls.fillHistoryLookups-1]||[];if(calls.fillHistoryLookups>1)assert.equal(after,fillsPages[calls.fillHistoryLookups-2].at(-1)?.billId);return tagged(page);}return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
   async getOrderByClientId(instId,clOrdId){assert.equal(instId,proposal.instrumentId);assert.equal(clOrdId,proposal.clientOrderId);return tagged(orderRows);},
   async getAlgoOrderByClientId(id){assert.equal(id,proposal.algoClientOrderId);return tagged(algo);},
   async getPositionsHistory(instId){assert.equal(instId,proposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
@@ -207,4 +213,55 @@ test("exchange or risk-state mismatch freezes the entire account scope",async()=
 
 test("rejects invalid mode and incomplete dependencies",()=>{
  assert.throws(()=>createOkxDemoOrderReconciler({mode:"live"}),/DEMO_MODE_REQUIRED/);
+});
+
+test("verifies Demo cumulative fills against independently fetched order-scoped history",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[liveAlgo],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5.2,marginUsdt:2.6}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.fillHistoryLookups,1);
+ assert.equal(calls.recorded[0].observation.fillHistoryVerified,true);
+ assert.equal(calls.recorded[0].observation.fillHistoryPages,1);
+});
+
+test("freezes Demo reconciliation when private fill history quantity differs from accFillSz",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:proposal.clientOrderId,
+  billId:"9001",tradeId:"trade-1",fillSz:"0.9",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1999)}];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"DEMO_FILL_TOTAL_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("freezes Demo reconciliation when fill history has a different client order ID",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:"otherOrder0001",
+  billId:"9001",tradeId:"trade-1",fillSz:"1",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1999)}];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"DEMO_FILL_HISTORY_IDENTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("sums multiple Demo fills with exact decimal arithmetic",async()=>{
+ const fills=[
+  {instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:proposal.clientOrderId,billId:"9002",tradeId:"trade-1",fillSz:"0.4",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1999)},
+  {instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:proposal.clientOrderId,billId:"9001",tradeId:"trade-2",fillSz:"0.6",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1998)}
+ ];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills,state:riskState({
+  openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5.2,marginUsdt:2.6}],
+  positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]
+ })});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.fillHistoryVerified,true);
 });
