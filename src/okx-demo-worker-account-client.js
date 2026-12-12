@@ -185,13 +185,13 @@ export function createOkxDemoWorkerAccountClient({
     const params = new URLSearchParams({ instType: "SWAP", instId, limit: "100" });
     const data = await get("/api/v5/trade/orders-pending?" + params);
     if (data.length >= 100 || data.some(row => !row || row.instType !== "SWAP" ||
-        row.instId !== instId || typeof row.ordId !== "string" || !/^\\d{1,24}$/.test(row.ordId) ||
-        typeof row.clOrdId !== "string" || !CLIENT_ID.test(row.clOrdId) ||
+        row.instId !== instId || typeof row.ordId !== "string" || !/^\d{1,24}$/.test(row.ordId) ||
+        typeof row.clOrdId !== "string" ||
         !["live", "partially_filled"].includes(row.state) ||
         !["buy", "sell"].includes(row.side) || !["long", "short", "net"].includes(row.posSide) ||
         row.tdMode !== "isolated" || typeof row.reduceOnly !== "string" ||
         !["true", "false"].includes(row.reduceOnly) ||
-        !/^\\d{13}$/.test(String(row.cTime)) || !/^\\d{13}$/.test(String(row.uTime)))) {
+        !/^\d{13}$/.test(String(row.cTime)) || !/^\d{13}$/.test(String(row.uTime)))) {
       fail("OKX_DEMO_PENDING_ORDERS_INVALID_OR_INCOMPLETE");
     }
     return tagged(data);
@@ -204,12 +204,12 @@ export function createOkxDemoWorkerAccountClient({
     const data = await get("/api/v5/trade/orders-algo-pending?" + params);
     if (data.length >= 100 || data.some(row => !row || row.instType !== "SWAP" ||
         row.instId !== instId || row.ordType !== ordType ||
-        typeof row.algoId !== "string" || !/^\\d{1,24}$/.test(row.algoId) ||
+        typeof row.algoId !== "string" || !/^\d{1,24}$/.test(row.algoId) ||
         typeof row.state !== "string" || !["live", "pause"].includes(row.state) ||
         !["buy", "sell"].includes(row.side) || !["long", "short", "net"].includes(row.posSide) ||
         row.tdMode !== "isolated" || typeof row.reduceOnly !== "string" ||
         !["true", "false"].includes(row.reduceOnly) ||
-        !/^\\d{13}$/.test(String(row.cTime)) || !/^\\d{13}$/.test(String(row.uTime)))) {
+        !/^\d{13}$/.test(String(row.cTime)) || !/^\d{13}$/.test(String(row.uTime)))) {
       fail("OKX_DEMO_PENDING_ALGO_ORDERS_INVALID_OR_INCOMPLETE");
     }
     return tagged(data);
