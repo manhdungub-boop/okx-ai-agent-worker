@@ -217,7 +217,7 @@ test("Workers account client rejects throttled and server-error HTTP responses",
         status, headers: { "content-type": "application/json" }
       })
     });
-    await assert.rejects(() => client.getBalance(), /OKX_DEMO_HTTP_STATUS_429/);
+    await assert.rejects(() => client.getBalance(), new RegExp(`OKX_DEMO_HTTP_STATUS_${status}`));
   }
 });
 
