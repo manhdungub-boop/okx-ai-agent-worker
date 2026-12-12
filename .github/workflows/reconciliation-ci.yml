@@ -1,0 +1,37 @@
+name: Isolated Reconciliation CI
+
+on:
+  push:
+    branches:
+      - "automation/**"
+    paths:
+      - "src/**"
+      - "test/**"
+      - "package.json"
+      - "wrangler.jsonc"
+      - ".github/workflows/reconciliation-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reconciliation-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-dry-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Build Wrangler bundle (dry-run only)
+        run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/worker-bundle --config wrangler.jsonc
