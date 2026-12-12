@@ -219,7 +219,7 @@ test("live OCO with spawned child order IDs is not verified as ongoing protectio
 
 test("effective OCO with a canceled child and no active residual protection freezes",async()=>{
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
-  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",cTime:String(now-1000),uTime:String(now-500),
   state:"canceled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
@@ -365,7 +365,7 @@ test("effective OCO verifies one active child covering the residual while its si
 test("attributes a partial TP child fill and verifies the remaining active close quantity",async()=>{
  const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
-  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",cTime:String(now-1000),uTime:String(now-500),
   state:"partially_filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0.4"};
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[triggeredAlgo],childOrders:[child],
@@ -385,7 +385,7 @@ test("attributes a partial TP child fill and verifies the remaining active close
 test("attributes a fully filled TP child and accepts a fresh flat position snapshot",async()=>{
  const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
-  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",cTime:String(now-1000),uTime:String(now-500),
   state:"filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"1"};
  const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child],state:riskState()});
  const result=await reconciler.reconcileIntent("intent-1");
@@ -395,10 +395,31 @@ test("attributes a fully filled TP child and accepts a fresh flat position snaps
  assert.equal(calls.recorded[0].observation.protectionVerified,false);
 });
 
+test("rejects an amended OCO limit exit even when child quantity matches residual exposure",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
+  cTime:String(now-1000),uTime:String(now-500),state:"live",side:"sell",tdMode:"isolated",
+  posSide:"long",sz:"1",accFillSz:"0"};
+ for(const changedAlgo of [{...triggeredAlgo,tpOrdPx:"51900"},{...triggeredAlgo,tpOrdKind:"limit"}]){
+  const {reconciler,calls}=setup({order:filledOrder,algo:[changedAlgo],childOrders:[child]});
+  const result=await reconciler.reconcileIntent("intent-1");
+  assert.equal(result.status,"ATTENTION_REQUIRED");
+  assert.equal(result.reason,"OCO_TERMS_MISMATCH");
+  assert.equal(calls.recorded.length,0);
+ }
+ const limitChild={...child,ordType:"limit"};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[limitChild]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_CHILD_IDENTITY_INVALID");
+ assert.equal(calls.recorded.length,0);
+});
+
 test("rejects an OCO child order that is not linked to the approved attached algo",async()=>{
  const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
-  algoClOrdId:"unrelatedAlgo0001",source:"7",cTime:String(now-1000),uTime:String(now-500),
+  algoClOrdId:"unrelatedAlgo0001",source:"7",ordType:"market",isTpLimit:"false",cTime:String(now-1000),uTime:String(now-500),
   state:"live",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
  const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child]});
  const result=await reconciler.reconcileIntent("intent-1");
@@ -410,7 +431,7 @@ test("rejects an OCO child order that is not linked to the approved attached alg
 test("rejects an OCO child whose terminal state conflicts with its fill quantity",async()=>{
  const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
-  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",cTime:String(now-1000),uTime:String(now-500),
   state:"filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0.4"};
  const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child]});
  const result=await reconciler.reconcileIntent("intent-1");
