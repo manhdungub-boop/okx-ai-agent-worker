@@ -35,6 +35,55 @@ function moneyProduct(values,rounding="nearest") {
   if(units>BigInt(Number.MAX_SAFE_INTEGER)) fail("NOTIONAL_OVERFLOW");
   return Number(units)/100000000;
 }
+function addDecimal(a,b) {
+  const x=parseDecimal(a),y=parseDecimal(b),scale=Math.max(x.scale,y.scale);
+  const units=x.units*(10n**BigInt(scale-x.scale))+y.units*(10n**BigInt(scale-y.scale));
+  const base=10n**BigInt(scale),whole=units/base;
+  const fraction=(units%base).toString().padStart(scale,"0").replace(/0+$/,"");
+  return fraction?whole.toString()+"."+fraction:whole.toString();
+}
+async function verifyCumulativeFills({accountClient,order,proposal,now}) {
+  const createdAt=Number(order.cTime);
+  if(!Number.isSafeInteger(createdAt)||createdAt<=0||createdAt<now-90*24*60*60*1000) fail("ORDER_FILL_HISTORY_OUTSIDE_RETENTION");
+  let after,total="0",pages=0,complete=false,priorBillId=null,priorTimestamp=null;
+  const seenBills=new Set(),seenTrades=new Set();
+  while(pages<10) {
+    const result=await accountClient.getFillsHistory({instId:proposal.instrumentId,after,limit:100});
+    if(!trusted(result,"OKX_LIVE_PRIVATE_READ")) fail("UNTRUSTED_ORDER_FILL_HISTORY");
+    if(result.data.length>100) fail("ORDER_FILL_HISTORY_PAGE_INVALID");
+    if(result.data.length===0) { complete=true; break; }
+    let oldestBillId=null,oldestTimestamp=null;
+    for(const row of result.data) {
+      if(!row||row.instType!=="SWAP"||row.instId!==proposal.instrumentId||
+          typeof row.billId!=="string"||!(/^\d{1,24}$/).test(row.billId)||
+          typeof row.tradeId!=="string"||!row.tradeId||
+          typeof row.ordId!=="string"||!(/^\d{1,24}$/).test(row.ordId)||
+          typeof row.ts!=="string"||!(/^\d{13}$/).test(row.ts)||
+          !DECIMAL.test(row.fillSz)||compareDecimal(row.fillSz,"0")<=0||
+          !DECIMAL.test(row.fillPx)||compareDecimal(row.fillPx,"0")<=0||
+          !["buy","sell"].includes(row.side)||!["long","short","net"].includes(row.posSide)) fail("ORDER_FILL_HISTORY_ROW_INVALID");
+      const bill=BigInt(row.billId),timestamp=Number(row.ts);
+      if(seenBills.has(row.billId)||seenTrades.has(row.tradeId)||
+          (priorBillId!==null&&bill>=priorBillId)||(priorTimestamp!==null&&timestamp>priorTimestamp)) fail("ORDER_FILL_HISTORY_ORDER_INVALID");
+      seenBills.add(row.billId);seenTrades.add(row.tradeId);
+      priorBillId=bill;priorTimestamp=timestamp;
+      oldestBillId=row.billId;oldestTimestamp=timestamp;
+      if(row.ordId===order.ordId) {
+        if(row.side!==order.side||row.posSide!==order.posSide||
+            (row.clOrdId!==undefined&&row.clOrdId!==proposal.clientOrderId)||timestamp<createdAt||timestamp>now) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+        total=addDecimal(total,row.fillSz);
+      }
+    }
+    pages++;
+    if(oldestTimestamp<createdAt||result.data.length<100) { complete=true; break; }
+    if(!oldestBillId) fail("ORDER_FILL_HISTORY_CURSOR_MISSING");
+    after=oldestBillId;
+  }
+  if(!complete) fail("ORDER_FILL_HISTORY_INCOMPLETE");
+  if(compareDecimal(total,order.accFillSz)!==0) fail("ORDER_FILL_TOTAL_MISMATCH");
+  return Object.freeze({verified:true,filledSize:total,pages});
+}
+
 function numericMoney(value) {
   if(typeof value!=="number"||!Number.isFinite(value)||value<0) fail("POSITION_NOTIONAL_INVALID");
   return Math.round(value*100000000)/100000000;
@@ -84,7 +133,7 @@ export function createOkxLiveOrderReconciler({
   maxSnapshotAgeMs=5000
 }={}) {
   if(mode!=="live") fail("LIVE_MODE_REQUIRED");
-  if(!accountClient || !["getOrderByClientId","getAlgoOrderByClientId"].every(k=>typeof accountClient[k]==="function") ||
+  if(!accountClient || !["getOrderByClientId","getAlgoOrderByClientId","getFillsHistory"].every(k=>typeof accountClient[k]==="function") ||
       typeof getRiskState!=="function" || !ledger ||
       !["getIntent","recordReconciliation","freezeScope","deferReconciliation"].every(k=>typeof ledger[k]==="function") ||
       typeof clock!=="function" || !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs<1) {
@@ -135,6 +184,9 @@ export function createOkxLiveOrderReconciler({
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
+      const fillHistory=hasFills
+        ? await verifyCumulativeFills({accountClient,order,proposal,now:clock()})
+        : Object.freeze({verified:true,filledSize:"0",pages:0});
       const cumulativeFilledNotionalUsdt=hasFills
         ? moneyProduct([filledSize,proposal.contractValue,averagePrice]) : 0;
       const terminal=["FILLED","CANCELED","REJECTED"].includes(state);
@@ -202,7 +254,8 @@ export function createOkxLiveOrderReconciler({
       const protectionVerified=hasFills && positionReconciled && protectionMatches(algo,proposal,positionContracts);
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
-        filledSize,remainingSize:terminal?"0":remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
+        filledSize,fillHistoryVerified:fillHistory.verified,fillHistoryPages:fillHistory.pages,
+        remainingSize:terminal?"0":remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
       const recorded=await ledger.recordReconciliation({intentId,observation,now});
