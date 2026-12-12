@@ -219,6 +219,63 @@ test("rejects malformed SWAP candle timestamps and invalid candle limits",async(
 });
 
 
+test("reads validated public order-book depth for allowlisted SWAP contracts without credentials", async () => {
+  const calls = [];
+  const client = createOkxPublicSwapClient({ fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), options });
+    return response([{
+      instId, ts: "1800000000000", seqId: 123,
+      bids: [["59999", "2.5", "0", "3"], ["59998", "1.2", "0", "2"]],
+      asks: [["60001", "1.5", "0", "2"], ["60002", "0.8", "0", "1"]]
+    }]);
+  }});
+  const book = await client.getOrderBook(instId, 20);
+  assert.equal(book.instrumentId, instId);
+  assert.equal(book.source, "OKX_PUBLIC_REST");
+  assert.equal(book.authenticated, false);
+  assert.equal(book.timestamp, 1800000000000);
+  assert.equal(book.sequenceId, 123);
+  assert.equal(book.bids[0].price, "59999");
+  assert.equal(book.asks[0].price, "60001");
+  assert.equal(new URL(calls[0].url).pathname, "/api/v5/market/books");
+  assert.equal(new URL(calls[0].url).searchParams.get("sz"), "20");
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].options.redirect, "manual");
+  assert.equal("authorization" in calls[0].options.headers, false);
+  assert.equal("OK-ACCESS-KEY" in calls[0].options.headers, false);
+});
+
+test("fails closed on crossed, unsorted, malformed, or excessive order-book depth", async () => {
+  const crossed = createOkxPublicSwapClient({ fetchImpl: async () => response([{
+    instId, ts: "1800000000000",
+    bids: [["60002", "1", "0", "1"]], asks: [["60001", "1", "0", "1"]]
+  }]) });
+  await assert.rejects(() => crossed.getOrderBook(instId), /OKX_ORDER_BOOK_CROSSED/);
+
+  const unsorted = createOkxPublicSwapClient({ fetchImpl: async () => response([{
+    instId, ts: "1800000000000",
+    bids: [["59998", "1", "0", "1"], ["59999", "1", "0", "1"]],
+    asks: [["60001", "1", "0", "1"]]
+  }]) });
+  await assert.rejects(() => unsorted.getOrderBook(instId), /OKX_ORDER_BOOK_BID_ORDER_INVALID/);
+
+  const unsafeCount = createOkxPublicSwapClient({ fetchImpl: async () => response([{
+    instId, ts: "1800000000000",
+    bids: [["59999", "1", "0", "9007199254740992"]],
+    asks: [["60001", "1", "0", "1"]]
+  }]) });
+  await assert.rejects(() => unsafeCount.getOrderBook(instId), /OKX_ORDER_BOOK_INVALID/);
+
+  const malformed = createOkxPublicSwapClient({ fetchImpl: async () => response([{
+    instId, ts: "bad", bids: [["59999", "1", "0", "1"]], asks: [["60001", "1", "0", "1"]]
+  }]) });
+  await assert.rejects(() => malformed.getOrderBook(instId), /OKX_ORDER_BOOK_INVALID/);
+
+  const valid = createOkxPublicSwapClient({ fetchImpl: fakeFetch });
+  await assert.rejects(() => valid.getOrderBook("BTC-USDT"), /INSTRUMENT_NOT_ALLOWED/);
+  await assert.rejects(() => valid.getOrderBook(instId, 51), /INVALID_ORDER_BOOK_DEPTH/);
+});
+
 test("reads only isolated public position tiers for allowlisted USDT SWAP families",async()=>{
  const calls=[];
  const rows=[{uly:"BTC-USDT",tier:"1",minSz:"0",maxSz:"100",mmr:"0.005",imr:"0.01",maxLever:"100"}];

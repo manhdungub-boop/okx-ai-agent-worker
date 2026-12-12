@@ -13,6 +13,19 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/preview-codeql.yml"
+  pull_request:
+    branches:
+      - "main"
+      - "preview/**"
+    paths:
+      - "**/*.js"
+      - "**/*.mjs"
+      - "**/*.cjs"
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/preview-codeql.yml"
 
 permissions:
   contents: read
