@@ -103,6 +103,17 @@ export function createOkxDemoOrderReconciler({
       const orderCreatedAt=Number(order.cTime),orderUpdatedAt=Number(order.uTime);
       if(!Number.isSafeInteger(orderCreatedAt)||!Number.isSafeInteger(orderUpdatedAt)||
           orderCreatedAt<=0||orderUpdatedAt<orderCreatedAt||orderUpdatedAt>clock()) fail("ORDER_TIMESTAMPS_INVALID");
+      let baselineSnapshot;
+      try {
+        baselineSnapshot = typeof intent.risk_snapshot_json === "string"
+          ? JSON.parse(intent.risk_snapshot_json) : null;
+      } catch { fail("PRE_ENTRY_POSITION_BASELINE_INVALID"); }
+      if (!baselineSnapshot || !Number.isSafeInteger(baselineSnapshot.observedAt) ||
+          baselineSnapshot.observedAt <= 0 || baselineSnapshot.observedAt > orderCreatedAt ||
+          !Array.isArray(baselineSnapshot.openPositions) ||
+          baselineSnapshot.openPositions.some(position => position?.instrumentId === proposal.instrumentId)) {
+        fail("PRE_ENTRY_FLAT_POSITION_BASELINE_REQUIRED");
+      }
       if(order.instId!==proposal.instrumentId||order.clOrdId!==proposal.clientOrderId||
           order.posSide!==(proposal.direction==="long"?"long":"short")||order.reduceOnly!=="false"||
           order.side!==(proposal.direction==="long"?"buy":"sell")||order.tdMode!=="isolated"||order.ordType!=="limit"||
