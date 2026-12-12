@@ -264,15 +264,11 @@ test("unattributed full-close history cannot prove this intent's position is fla
   pos:"1",cTime:String(now-1500),uTime:String(now-500)}];
  const {reconciler,calls}=setup({order,history,state:riskState()});
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"RECONCILED");
- const observation=calls.recorded[0].observation;
- assert.equal(observation.state,"CANCELED");
- assert.equal(observation.positionNotionalUsdt,0);
- assert.equal(observation.positionReconciled,false);
- assert.equal(observation.reconciledFilledNotionalUsdt,0);
- assert.equal(observation.protectionVerified,false);
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
  assert.equal(calls.historyLookups,0);
- assert.equal(calls.frozen.length,0);
 });
 
 test("a ledger freeze after unresolved flat-position reconciliation is surfaced as attention required",async()=>{
@@ -281,8 +277,7 @@ test("a ledger freeze after unresolved flat-position reconciliation is surfaced 
   recordedState:"PROTECTION_FAILED",recordedFrozen:true
  });
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(calls.recorded.length,1);
- assert.equal(calls.recorded[0].observation.positionReconciled,false);
+ assert.equal(calls.recorded.length,0);
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.state,"PROTECTION_FAILED");
  assert.equal(result.scopeFrozen,true);
@@ -294,8 +289,7 @@ test("a partially filled unprotected ledger state is surfaced as attention requi
   recordedState:"PARTIALLY_FILLED_UNPROTECTED",recordedFrozen:true
  });
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(calls.recorded.length,1);
- assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ assert.equal(calls.recorded.length,0);
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.state,"PARTIALLY_FILLED_UNPROTECTED");
  assert.equal(result.scopeFrozen,true);
