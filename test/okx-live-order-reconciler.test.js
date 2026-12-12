@@ -71,7 +71,7 @@ test("does not verify attached TP/SL with a mismatched side, position side or ma
   {...liveAlgo,tdMode:"cross"}
  ]){
   const {reconciler,calls}=setup({
-   order:filledOrder,algo:[algo],
+   order:filledOrder,algo:[algo],recordedState:"PROTECTION_FAILED",
    state:riskState({
     openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
     positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
