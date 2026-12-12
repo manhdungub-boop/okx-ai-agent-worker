@@ -13,7 +13,8 @@ function fail(code) { throw new Error(code); }
 
 async function readJsonResponse(response) {
   if (!response || response.status !== 200 || response.ok !== true) {
-    fail("OKX_DEMO_HTTP_ERROR");
+    const status=response?.status;
+    fail(Number.isInteger(status)&&status>=100&&status<=599?`OKX_DEMO_HTTP_STATUS_${status}`:"OKX_DEMO_HTTP_ERROR");
   }
   const contentType = response.headers?.get?.("content-type") ?? "";
   if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
@@ -35,7 +36,8 @@ async function readJsonResponse(response) {
     fail("OKX_DEMO_JSON_INVALID");
   }
   if (!body || body.code !== "0" || !Array.isArray(body.data)) {
-    fail("OKX_DEMO_API_ERROR");
+    const apiCode=typeof body?.code==="string"&&/^\d{1,12}$/.test(body.code)?body.code:null;
+    fail(apiCode?`OKX_DEMO_API_CODE_${apiCode}`:"OKX_DEMO_API_ERROR");
   }
   return body.data;
 }
