@@ -265,3 +265,38 @@ test("sums multiple Demo fills with exact decimal arithmetic",async()=>{
  assert.equal(result.status,"RECONCILED");
  assert.equal(calls.recorded[0].observation.fillHistoryVerified,true);
 });
+
+test("paginates Demo fill history and sums split executions exactly",async()=>{
+ const first=Array.from({length:100},(_,i)=>({
+  instType:"SWAP",instId:proposal.instrumentId,ordId:"700000",clOrdId:"otherOrder0001",
+  billId:String(1000-i),tradeId:"other-"+i,fillSz:"0.1",fillPx:"50000",side:"sell",posSide:"short",
+  fillTime:String(now-1000-i)
+ }));
+ first[10]={...first[10],ordId:"123456",clOrdId:proposal.clientOrderId,tradeId:"target-1",fillSz:"0.4",side:"buy",posSide:"long"};
+ first[11]={...first[11],ordId:"123456",clOrdId:proposal.clientOrderId,tradeId:"target-2",fillSz:"0.6",side:"buy",posSide:"long"};
+ const second=[{instType:"SWAP",instId:proposal.instrumentId,ordId:"700001",clOrdId:"otherOrder0002",
+  billId:"800",tradeId:"older-trade",fillSz:"0.1",fillPx:"50000",side:"sell",posSide:"short",fillTime:String(now-2500)}];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsPages:[first,second],state:riskState({
+  openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5.2,marginUsdt:2.6}],
+  positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]
+ })});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.fillHistoryLookups,2);
+ assert.equal(calls.recorded[0].observation.fillHistoryPages,2);
+});
+
+test("freezes Demo reconciliation when fill history page budget is exhausted",async()=>{
+ const pages=Array.from({length:10},(_,pageIndex)=>Array.from({length:100},(_,i)=>({
+  instType:"SWAP",instId:proposal.instrumentId,ordId:"700000",clOrdId:"otherOrder0001",
+  billId:String(10000-pageIndex*100-i),tradeId:"recent-"+pageIndex+"-"+i,fillSz:"0.1",fillPx:"50000",
+  side:"sell",posSide:"short",fillTime:String(now-1000-pageIndex*100-i)
+ })));
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsPages:pages});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"DEMO_FILL_HISTORY_INCOMPLETE");
+ assert.equal(calls.fillHistoryLookups,10);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
