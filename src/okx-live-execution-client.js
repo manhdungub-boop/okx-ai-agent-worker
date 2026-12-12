@@ -57,8 +57,8 @@ export function createOkxLiveExecutionClient({
         !text(proposal.clientOrderId)) fail("APPROVED_LIVE_PROPOSAL_INVALID");
 
     // Fresh read-only account state is gathered before the atomic ledger claim.
-    const [state,leverageResult,marketSnapshot] = await Promise.all([
-      getReconciledState(),getLeverageInfo(proposal.instrumentId),getMarketSnapshot(proposal.instrumentId)
+    const [state,leverageResult] = await Promise.all([
+      getReconciledState(),getLeverageInfo(proposal.instrumentId)
     ]);
     if (!state || state.mode !== "live" || state.readOnly !== true ||
         state.source !== "OKX_LIVE_RECONCILIATION" || state.reconciled !== true ||
@@ -74,6 +74,9 @@ export function createOkxLiveExecutionClient({
     if (leverageRows.length!==1 || typeof leverageRows[0].lever!=="string" ||
         !/^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(leverageRows[0].lever) ||
         Number(leverageRows[0].lever)!==proposal.leverage) fail("APPROVED_LEVERAGE_MISMATCH");
+    // Read the quote only after account and leverage checks finish. This makes
+    // the market observation the final external read before the durable claim.
+    const marketSnapshot = await getMarketSnapshot(proposal.instrumentId);
     const now = clock();
     if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_EXECUTION_CLOCK");
     if (!Number.isSafeInteger(proposal.marketDataTimestamp) ||
@@ -94,7 +97,7 @@ export function createOkxLiveExecutionClient({
     }
     if (!Number.isSafeInteger(marketSnapshot.marketDataTimestamp) ||
         marketSnapshot.marketDataTimestamp > now ||
-        now - marketSnapshot.marketDataTimestamp > policy.maxMarketDataAgeMs) {
+        now - marketSnapshot.marketDataTimestamp > Math.min(policy.maxMarketDataAgeMs,maxSnapshotAgeMs)) {
       fail("APPROVED_MARKET_SNAPSHOT_STALE");
     }
     if (marketSnapshot.marketDataTimestamp < proposal.marketDataTimestamp) {
