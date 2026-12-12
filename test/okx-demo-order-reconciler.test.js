@@ -14,7 +14,7 @@ const riskState=(overrides={})=>({
  mode:"demo",readOnly:true,source:"OKX_DEMO_RECONCILIATION",
  accountSnapshotTimestamp:now,openPositions:[],positionRisk:[],...overrides
 });
-function setup({order,algo=[],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false}={}){
+function setup({order,algo=[],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,evidenceOverride=null}={}){
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0};
  const ledger={
   async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal,
@@ -28,7 +28,7 @@ function setup({order,algo=[],history=[],state=riskState(),orderRows=[order],rec
   async getAlgoOrderByClientId(id){assert.equal(id,proposal.algoClientOrderId);return tagged(algo);},
   async getPositionsHistory(instId){assert.equal(instId,proposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
  };
- const collectEvidence=async({parentOrder})=>({verified:true,
+ const collectEvidence=async({parentOrder})=>evidenceOverride||({verified:true,
   activity:{verified:true,historyComplete:true,remainingContracts:parentOrder.accFillSz,
    totalExitSize:"0",uniqueTradeCount:parentOrder.accFillSz==="0"?0:1},
   pending:{verified:true,standardPendingCount:parentOrder.state==="live"?1:0,algoPendingCount:0}});
