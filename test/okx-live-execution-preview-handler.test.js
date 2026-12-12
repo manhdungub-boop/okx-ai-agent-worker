@@ -5,7 +5,7 @@ import { createOkxLiveExecutionPreviewStatusHandler } from "../src/okx-live-exec
 function fixture({ reviewer={subject:"reviewer-1",roles:["reviewer"]}, ledger={} }={}) {
   const calls=[];
   const stub={
-    async getExecutionFreeze(){calls.push("freeze");return {frozen:false};},
+    async getExecutionFreeze(){calls.push("freeze");return {frozen:false,reason:"unsafe secret content"};},
     async getExecutionInitialEquityBaseline(){calls.push("baseline");return {equityUsdt:100,occurredAt:1};},
     async getExecutionStrategyImportStreams(){calls.push("streams");return [
       {streamKey:"okx_live_fills:BTC-USDT-SWAP",complete:true,pagesCommitted:2,rowsCommitted:10},
@@ -62,6 +62,7 @@ test("returns only sanitized, authenticated read-only execution ledger status",a
  assert.equal(body.orderExecution,false);
  assert.equal(body.orderRoutesEnabled,false);
  assert.equal(body.frozen,false);
+ assert.equal(body.freezeReason,null);
  assert.equal(body.equityBaselinePresent,true);
  assert.deepEqual(body.pnlImportStreams,[
   {streamKey:"okx_live_fills:BTC-USDT-SWAP",complete:true,pagesCommitted:2,rowsCommitted:10},
