@@ -55,7 +55,7 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
 const liveAlgo={instType:"SWAP",instId:proposal.instrumentId,ordType:"oco",algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
- algoId:"345678",cTime:String(now-2000),uTime:String(now-1000),
+ cTime:String(now-2000),uTime:String(now-1000),
  side:"sell",posSide:"long",tdMode:"isolated",sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("freezes when exchange order position side differs from the approved hedge side",async()=>{
