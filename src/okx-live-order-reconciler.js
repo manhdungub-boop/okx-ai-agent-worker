@@ -54,9 +54,15 @@ function protectionMatches(algo,proposal,positionContracts) {
   // An OCO in "effective" has already triggered one leg. Its spawned child
   // does not prove the opposite TP/SL leg is still protecting residual exposure.
   // Only a still-live attached OCO can attest ongoing protection.
-  if(!algo || algo.state!=="live" ||
+  const expectedPosSide=proposal.positionMode==="long_short_mode"?proposal.direction:
+    proposal.positionMode==="net_mode"?"net":null;
+  const expectedSide=proposal.direction==="long"?"sell":
+    proposal.direction==="short"?"buy":null;
+  if(!expectedPosSide || !expectedSide || !algo || algo.state!=="live" ||
       (algo.ordIdList!==undefined && (!Array.isArray(algo.ordIdList) || algo.ordIdList.length!==0)) ||
-      algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
+      algo.instType!=="SWAP" || algo.instId!==proposal.instrumentId || algo.ordType!=="oco" ||
+      algo.algoClOrdId!==proposal.algoClientOrderId || algo.tdMode!=="isolated" ||
+      algo.posSide!==expectedPosSide || algo.side!==expectedSide ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
       !DECIMAL.test(algo.tpTriggerPx) || !DECIMAL.test(algo.slTriggerPx) ||
       compareDecimal(algo.tpTriggerPx,proposal.tpTriggerPx)!==0 ||
@@ -107,10 +113,13 @@ export function createOkxLiveOrderReconciler({
       const orderCreatedAt=Number(order.cTime),orderUpdatedAt=Number(order.uTime);
       if(!Number.isSafeInteger(orderCreatedAt)||!Number.isSafeInteger(orderUpdatedAt)||
           orderCreatedAt<=0||orderUpdatedAt<orderCreatedAt||orderUpdatedAt>clock()) fail("ORDER_TIMESTAMPS_INVALID");
+      const expectedPosSide=proposal.positionMode==="long_short_mode"?proposal.direction:
+        proposal.positionMode==="net_mode"?"net":null;
+      if(!expectedPosSide||order.posSide!==expectedPosSide) fail("EXCHANGE_ORDER_POSITION_SIDE_MISMATCH");
+      if(order.attachAlgoClOrdId!==proposal.algoClientOrderId) fail("EXCHANGE_ORDER_PROTECTION_LINK_MISMATCH");
       if(order.instId!==proposal.instrumentId||order.clOrdId!==proposal.clientOrderId||
           order.side!==(proposal.direction==="long"?"buy":"sell")||order.tdMode!=="isolated"||order.ordType!=="limit"||
-          compareDecimal(order.sz,proposal.sz)!==0||compareDecimal(order.px,proposal.px)!==0||
-          (order.attachAlgoClOrdId && order.attachAlgoClOrdId!==proposal.algoClientOrderId)) {
+          compareDecimal(order.sz,proposal.sz)!==0||compareDecimal(order.px,proposal.px)!==0) {
         fail("EXCHANGE_ORDER_DOES_NOT_MATCH_APPROVED_INTENT");
       }
       const state=mapOrderState(order.state);
@@ -165,6 +174,12 @@ export function createOkxLiveOrderReconciler({
       }
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
+      // The approved intent is the only permitted source of same-side exposure
+      // in this isolated one-position scope. A larger position may include an
+      // unrelated/manual fill and cannot be attributed to this intent.
+      if (hasFills && compareDecimal(positionContracts,filledSize)>0) {
+        fail("POSITION_EXCEEDS_INTENT_FILL");
+      }
       // Keep the account-wide instrument notional for risk limits in riskState,
       // but use only this intent's hedge side for protection and reconciliation.
       // An unrelated opposite-side position must not make an unfilled intent

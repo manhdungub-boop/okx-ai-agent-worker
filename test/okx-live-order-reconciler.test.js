@@ -4,7 +4,7 @@ import { createOkxLiveOrderReconciler } from "../src/okx-live-order-reconciler.j
 
 const now=1800000000000;
 const proposal={
- mode:"live",product:"SWAP",instrumentId:"BTC-USDT-SWAP",direction:"long",side:"long",
+ mode:"live",product:"SWAP",positionMode:"long_short_mode",instrumentId:"BTC-USDT-SWAP",direction:"long",side:"long",
  clientOrderId:"liveOrder0001",algoClientOrderId:"liveProtect0001",
  contractValue:"0.0001",sz:"1",px:"50000",
  tpTriggerPx:"52000",slTriggerPx:"49000"
@@ -38,11 +38,72 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
  return {reconciler,calls};
 }
 const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ordId:"ord-1",
- side:"buy",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
+ side:"buy",posSide:"long",tdMode:"isolated",ordType:"limit",attachAlgoClOrdId:proposal.algoClientOrderId,sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
-const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
- sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
+const liveAlgo={instType:"SWAP",instId:proposal.instrumentId,ordType:"oco",algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
+ side:"sell",posSide:"long",tdMode:"isolated",sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
+
+test("freezes when exchange order position side differs from the approved hedge side",async()=>{
+ const {reconciler,calls}=setup({order:{...filledOrder,posSide:"short"},algo:[liveAlgo]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"EXCHANGE_ORDER_POSITION_SIDE_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("freezes when OKX omits the attached TP/SL client ID from the parent order",async()=>{
+ const order={...filledOrder}; delete order.attachAlgoClOrdId;
+ const {reconciler,calls}=setup({order,algo:[liveAlgo]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"EXCHANGE_ORDER_PROTECTION_LINK_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+
+test("does not verify an attached algo unless OKX reports a SWAP OCO",async()=>{
+ for(const algo of [
+  {...liveAlgo,instType:"SPOT"},
+  {...liveAlgo,ordType:"conditional"}
+ ]){
+  const {reconciler,calls}=setup({
+   order:filledOrder,algo:[algo],recordedState:"PROTECTION_FAILED",recordedFrozen:true,
+   state:riskState({
+    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+   })
+  });
+  const result=await reconciler.reconcileIntent("intent-1");
+  assert.equal(result.status,"ATTENTION_REQUIRED");
+  assert.equal(result.observation.protectionVerified,false);
+  assert.equal(calls.recorded.length,1);
+  assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ }
+});
+
+test("does not verify attached TP/SL with a mismatched side, position side or margin mode",async()=>{
+ for(const algo of [
+  {...liveAlgo,side:"buy"},
+  {...liveAlgo,posSide:"short"},
+  {...liveAlgo,tdMode:"cross"}
+ ]){
+  const {reconciler,calls}=setup({
+   order:filledOrder,algo:[algo],recordedState:"PROTECTION_FAILED",
+   state:riskState({
+    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+   })
+  });
+  const result=await reconciler.reconcileIntent("intent-1");
+  assert.equal(result.status,"ATTENTION_REQUIRED");
+  assert.equal(result.observation.protectionVerified,false);
+  assert.equal(calls.recorded.length,1);
+  assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ }
+});
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
  const {reconciler,calls}=setup({
@@ -101,6 +162,23 @@ test("reports zero residual contracts for an unfilled canceled terminal parent",
  assert.equal(observation.parentTerminal,true);
  assert.equal(observation.positionReconciled,true);
  assert.equal(calls.frozen.length,0);
+});
+
+test("freezes when same-side position exceeds this intent's cumulative fills",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[{...liveAlgo,sz:"1.5"}],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:7.5,marginUsdt:3.75}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1.5"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.scopeFrozen,true);
+ assert.equal(result.reason,"POSITION_EXCEEDS_INTENT_FILL");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+ assert.equal(calls.frozen[0].reason,"RECONCILIATION_FAILED");
 });
 
 test("reconciles a partially reduced same-side position when the remaining quantity stays protected",async()=>{
@@ -296,8 +374,8 @@ test("reconciles the approved long side when both hedge-mode sides exist for one
 
 test("reconciles a short intent against the short hedge row, not the long row",async()=>{
  const shortProposal={...proposal,direction:"short",side:"short",clientOrderId:"liveOrder0002",algoClientOrderId:"liveProtect0002",sz:"0.5"};
- const shortOrder={...filledOrder,clOrdId:shortProposal.clientOrderId,side:"sell",sz:"0.5",accFillSz:"0.5"};
- const shortAlgo={...liveAlgo,algoClOrdId:shortProposal.algoClientOrderId,sz:"0.5"};
+ const shortOrder={...filledOrder,clOrdId:shortProposal.clientOrderId,side:"sell",posSide:"short",attachAlgoClOrdId:shortProposal.algoClientOrderId,sz:"0.5",accFillSz:"0.5"};
+ const shortAlgo={...liveAlgo,algoClOrdId:shortProposal.algoClientOrderId,side:"buy",posSide:"short",sz:"0.5"};
  const {reconciler,calls}=setup({
   proposal:shortProposal,order:shortOrder,algo:[shortAlgo],
   state:riskState({

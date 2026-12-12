@@ -65,6 +65,7 @@ export function createOkxLiveExecutionRuntime({
     mode: "live", writeEnabled: true, signer, signerAuthority, ledger,
     getReconciledState: getRiskState,
     getLeverageInfo: accountClient.getLeverageInfo.bind(accountClient),
+    getMarketSnapshot: publicClient.getMarketSnapshot.bind(publicClient),
     policy, maxSnapshotAgeMs, fetchImpl, clock
   }) : undefined;
   const approvalGate = Object.freeze({
