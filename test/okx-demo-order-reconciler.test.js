@@ -44,7 +44,7 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
 const liveAlgo={instType:"SWAP",instId:proposal.instrumentId,ordType:"conditional",tdMode:"isolated",
- side:"sell",posSide:"long",algoClOrdId:proposal.algoClientOrderId,state:"effective",
+ side:"sell",posSide:"long",algoClOrdId:proposal.algoClientOrderId,state:"live",
  sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
@@ -75,7 +75,9 @@ test("requires attached protection to match the position side, isolated mode and
   {...liveAlgo,ordType:"trigger"},
   {...liveAlgo,instType:"FUTURES"},
   {...liveAlgo,side:undefined},
-  {...liveAlgo,posSide:undefined}
+  {...liveAlgo,posSide:undefined},
+  {...liveAlgo,state:"effective"},
+  {...liveAlgo,ordIdList:["triggered-child-order"]}
  ];
  for(const algo of invalidAlgos){
   const {reconciler,calls}=setup({order:filledOrder,algo:[algo],state:riskState({
