@@ -180,6 +180,41 @@ export function createOkxDemoWorkerAccountClient({
     }
     return tagged(data);
   }
+  async function getPendingOrders(instId) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    const params = new URLSearchParams({ instType: "SWAP", instId, limit: "100" });
+    const data = await get("/api/v5/trade/orders-pending?" + params);
+    if (data.length >= 100 || data.some(row => !row || row.instType !== "SWAP" ||
+        row.instId !== instId || typeof row.ordId !== "string" || !/^\\d{1,24}$/.test(row.ordId) ||
+        typeof row.clOrdId !== "string" || !CLIENT_ID.test(row.clOrdId) ||
+        !["live", "partially_filled"].includes(row.state) ||
+        !["buy", "sell"].includes(row.side) || !["long", "short", "net"].includes(row.posSide) ||
+        row.tdMode !== "isolated" || typeof row.reduceOnly !== "string" ||
+        !["true", "false"].includes(row.reduceOnly) ||
+        !/^\\d{13}$/.test(String(row.cTime)) || !/^\\d{13}$/.test(String(row.uTime)))) {
+      fail("OKX_DEMO_PENDING_ORDERS_INVALID_OR_INCOMPLETE");
+    }
+    return tagged(data);
+  }
+  async function getPendingAlgoOrders({ instId, ordType } = {}) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    const allowedTypes = new Set(["conditional", "oco", "chase", "trigger", "move_order_stop", "iceberg", "twap", "smart_iceberg"]);
+    if (typeof ordType !== "string" || !allowedTypes.has(ordType)) fail("INVALID_PENDING_ALGO_TYPE");
+    const params = new URLSearchParams({ instType: "SWAP", instId, ordType, limit: "100" });
+    const data = await get("/api/v5/trade/orders-algo-pending?" + params);
+    if (data.length >= 100 || data.some(row => !row || row.instType !== "SWAP" ||
+        row.instId !== instId || row.ordType !== ordType ||
+        typeof row.algoId !== "string" || !/^\\d{1,24}$/.test(row.algoId) ||
+        typeof row.state !== "string" || !["live", "pause"].includes(row.state) ||
+        !["buy", "sell"].includes(row.side) || !["long", "short", "net"].includes(row.posSide) ||
+        row.tdMode !== "isolated" || typeof row.reduceOnly !== "string" ||
+        !["true", "false"].includes(row.reduceOnly) ||
+        !/^\\d{13}$/.test(String(row.cTime)) || !/^\\d{13}$/.test(String(row.uTime)))) {
+      fail("OKX_DEMO_PENDING_ALGO_ORDERS_INVALID_OR_INCOMPLETE");
+    }
+    return tagged(data);
+  }
+
   async function getAlgoOrderByClientId(algoClOrdId) {
     if (typeof algoClOrdId !== "string" || !CLIENT_ID.test(algoClOrdId)) fail("INVALID_ALGO_LOOKUP");
     const data = await get("/api/v5/trade/order-algo?algoClOrdId=" + algoClOrdId);
