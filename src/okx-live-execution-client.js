@@ -25,7 +25,7 @@ async function readJson(response) {
  * outcome is UNKNOWN and must be resolved by read-only clOrdId reconciliation.
  */
 export function createOkxLiveExecutionClient({
-  mode, writeEnabled, signer, signerAuthority, ledger, getReconciledState, getLeverageInfo,
+  mode, writeEnabled, signer, signerAuthority, ledger, getReconciledState, getLeverageInfo, getMarketSnapshot,
   policy, maxSnapshotAgeMs = 5000, fetchImpl = globalThis.fetch, timeoutMs = 8000,
   clock = () => Date.now()
 } = {}) {
@@ -35,7 +35,8 @@ export function createOkxLiveExecutionClient({
       typeof signer.signOrder !== "function" ||
       !signerAuthority || typeof signerAuthority !== "object" ||
       !ledger || !["getIntent","claimSubmission","recordSubmissionOutcome"].every(k => typeof ledger[k] === "function") ||
-      typeof getReconciledState !== "function" || typeof getLeverageInfo !== "function" || !policy ||
+      typeof getReconciledState !== "function" || typeof getLeverageInfo !== "function" ||
+      typeof getMarketSnapshot !== "function" || !policy ||
       typeof fetchImpl !== "function" || typeof clock !== "function" ||
       !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 30000) {
@@ -56,8 +57,8 @@ export function createOkxLiveExecutionClient({
         !text(proposal.clientOrderId)) fail("APPROVED_LIVE_PROPOSAL_INVALID");
 
     // Fresh read-only account state is gathered before the atomic ledger claim.
-    const [state,leverageResult] = await Promise.all([
-      getReconciledState(),getLeverageInfo(proposal.instrumentId)
+    const [state,leverageResult,marketSnapshot] = await Promise.all([
+      getReconciledState(),getLeverageInfo(proposal.instrumentId),getMarketSnapshot(proposal.instrumentId)
     ]);
     if (!state || state.mode !== "live" || state.readOnly !== true ||
         state.source !== "OKX_LIVE_RECONCILIATION" || state.reconciled !== true ||
@@ -79,6 +80,34 @@ export function createOkxLiveExecutionClient({
         !Number.isSafeInteger(policy.maxMarketDataAgeMs) || policy.maxMarketDataAgeMs < 1 ||
         proposal.marketDataTimestamp > now || now - proposal.marketDataTimestamp > policy.maxMarketDataAgeMs) {
       fail("APPROVED_MARKET_DATA_STALE");
+    }
+    // A proposal's original quote is not sufficient at submission time. Fetch
+    // a fresh public quote for the exact instrument before reserving the order.
+    if (!marketSnapshot || marketSnapshot.source !== "OKX_PUBLIC_REST" ||
+        marketSnapshot.authenticated !== false || marketSnapshot.instrumentId !== proposal.instrumentId) {
+      fail("APPROVED_MARKET_SNAPSHOT_UNTRUSTED");
+    }
+    if (![marketSnapshot.bidPrice,marketSnapshot.askPrice,marketSnapshot.markPrice].every(value =>
+        typeof value === "number" && Number.isFinite(value) && value > 0) ||
+        marketSnapshot.bidPrice > marketSnapshot.askPrice) {
+      fail("APPROVED_MARKET_QUOTE_INVALID");
+    }
+    if (!Number.isSafeInteger(marketSnapshot.marketDataTimestamp) ||
+        marketSnapshot.marketDataTimestamp > now ||
+        now - marketSnapshot.marketDataTimestamp > policy.maxMarketDataAgeMs) {
+      fail("APPROVED_MARKET_SNAPSHOT_STALE");
+    }
+    if (marketSnapshot.marketDataTimestamp < proposal.marketDataTimestamp) {
+      fail("APPROVED_MARKET_SNAPSHOT_REGRESSED");
+    }
+    const stopLossPrice=Number(proposal.slTriggerPx),takeProfitPrice=Number(proposal.tpTriggerPx);
+    const markPrice=marketSnapshot.markPrice;
+    if (!Number.isFinite(stopLossPrice) || stopLossPrice <= 0 ||
+        !Number.isFinite(takeProfitPrice) || takeProfitPrice <= 0 ||
+        (proposal.direction === "long" && !(markPrice > stopLossPrice && markPrice < takeProfitPrice)) ||
+        (proposal.direction === "short" && !(markPrice < stopLossPrice && markPrice > takeProfitPrice)) ||
+        !["long","short"].includes(proposal.direction)) {
+      fail("APPROVED_MARKET_PROTECTIVE_LEVEL_CROSSED");
     }
     // Match the exact snapshot-age limit persisted with the approved proposal.
     const submissionPolicy = Object.freeze({ ...policy, maxSnapshotAgeMs });
