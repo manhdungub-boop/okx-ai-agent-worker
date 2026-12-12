@@ -25,6 +25,17 @@ test("handles a local Monday immediately after weekly reset", () => {
   assert.equal(window.now - window.weekStart, 2 * 60 * 1000);
 });
 
+test("selects the earliest instant when a timezone repeats local midnight", () => {
+  const now = Date.UTC(2021, 9, 29, 10);
+  const getRiskWindow = createOkxLiveRiskWindowProvider({
+    timezone: "Asia/Amman",
+    clock: () => now
+  });
+  const window = getRiskWindow();
+  assert.equal(window.dayStart, Date.UTC(2021, 9, 28, 21));
+  assert.equal(window.dayStart + HOUR, Date.UTC(2021, 9, 28, 22));
+});
+
 test("rejects invalid clock, timezone, and snapshot age", () => {
   assert.throws(() => createOkxLiveRiskWindowProvider({ clock: () => NaN })(), /RISK_WINDOW_CLOCK_INVALID/);
   assert.throws(() => createOkxLiveRiskWindowProvider({ timezone: "Mars/Olympus" }), /RISK_WINDOW_TIMEZONE_INVALID/);
