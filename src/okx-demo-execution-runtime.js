@@ -101,7 +101,11 @@ export async function createOkxDemoExecutionRuntime({
     const reason=reads[failedIndex].reason;
     const message=typeof reason?.message==="string"?reason.message:"";
     const stages=["ACCOUNT_CONFIG","BALANCE","POSITIONS","POSITION_RISK"];
-    if(message==="OKX_DEMO_TRANSPORT_ERROR"||message==="OKX_DEMO_SIGNING_RUNTIME_ERROR"||
+    const transportCodes=new Set([
+     "OKX_DEMO_FETCH_ABORTED","OKX_DEMO_REDIRECT_BLOCKED","OKX_DEMO_FETCH_TYPE_ERROR",
+     "OKX_DEMO_FETCH_RUNTIME_ERROR","OKX_DEMO_REQUEST_TIMEOUT"
+    ]);
+    if(transportCodes.has(message)||message==="OKX_DEMO_SIGNING_RUNTIME_ERROR"||
        message==="OKX_DEMO_RESPONSE_READ_ERROR"){
      throw new Error(`OKX_DEMO_${stages[failedIndex]}_${message.slice("OKX_DEMO_".length)}`);
     }
