@@ -16,7 +16,7 @@ const riskState=(overrides={})=>{
  state.positionRisk=state.positionRisk.map(item=>({markPrice:50000,...item}));
  return state;
 };
-function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"234567",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
+function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"234567",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],childOrderReads,history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0,orderLookups:0};
  const ledger={
@@ -41,7 +41,7 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
   async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;if(fillsPages){const page=fillsPages[calls.fillHistoryLookups-1]||[];if(calls.fillHistoryLookups>1)assert.equal(after,fillsPages[calls.fillHistoryLookups-2].at(-1)?.billId);return tagged(page);}return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
   async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);calls.orderLookups++;const rows=Array.isArray(orderRows[0])?orderRows[Math.min(calls.orderLookups-1,orderRows.length-1)]:orderRows;return tagged(rows);},
   async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);return tagged(algo);},
-  async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
+  async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);calls.childOrderLookups=(calls.childOrderLookups||0)+1;const rows=childOrderReads?childOrderReads[Math.min(calls.childOrderLookups-1,childOrderReads.length-1)]:childOrders;return tagged(rows.filter(item=>item.ordId===ordId));},
   async getPositionsHistory(instId){assert.equal(instId,activeProposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
  };
  const reconciler=createOkxLiveOrderReconciler({
@@ -215,6 +215,28 @@ test("live OCO with spawned child order IDs is not verified as ongoing protectio
  });
  await reconciler.reconcileIntent("intent-1");
  assert.equal(calls.recorded[0].observation.protectionVerified,false);
+});
+
+
+test("freezes when an OCO child changes after verification but before ledger commit",async()=>{
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
+  cTime:String(now-1000),uTime:String(now-500),state:"live",side:"sell",tdMode:"isolated",
+  posSide:"long",sz:"1",accFillSz:"0"};
+ const amended={...child,uTime:String(now-100),state:"canceled"};
+ const {reconciler,calls}=setup({
+  order:filledOrder,
+  algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
+  childOrders:[child],childOrderReads:[[child],[amended]],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]})
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_CHILD_CHANGED_DURING_RECONCILIATION");
+ assert.equal(calls.childOrderLookups,2);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
 });
 
 test("effective OCO with a canceled child and no active residual protection freezes",async()=>{
