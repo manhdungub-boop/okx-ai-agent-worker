@@ -226,7 +226,7 @@ test("freezes when the position snapshot expires during the final OCO child rere
   posSide:"long",sz:"1",accFillSz:"0"};
  const {reconciler,calls}=setup({
   order:{...filledOrder,cTime:String(now-6000),uTime:String(now-5500)},
-  algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
+  algo:[{...liveAlgo,cTime:String(now-5000),uTime:String(now-4700),state:"effective",actualSide:"tp",ordIdList:["234567"]}],
   childOrders:[child],childOrderReads:[[child],[child]],
   state:riskState({
    accountSnapshotTimestamp:now-4500,
