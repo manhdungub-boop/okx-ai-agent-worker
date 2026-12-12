@@ -291,6 +291,12 @@ export function createOkxLiveOrderReconciler({
 
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
+      const algo=algoResult.data[0]||null;
+      const childVerificationNow=clock();
+      const ocoChildren=algo?.state==="effective"
+        ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now:childVerificationNow})
+        : null;
+      const expectedResidual=ocoChildren ? ocoChildren.residualContracts : filledSize;
       const riskState=await getRiskState();
       const now=clock();
       if(!riskState||riskState.mode!=="live"||riskState.readOnly!==true||
@@ -324,7 +330,6 @@ export function createOkxLiveOrderReconciler({
       // The approved intent is the only permitted source of same-side exposure
       // in this isolated one-position scope. A larger position may include an
       // unrelated/manual fill and cannot be attributed to this intent.
-      const expectedResidual=ocoChildren ? ocoChildren.residualContracts : filledSize;
       if (hasFills && compareDecimal(positionContracts,expectedResidual)!==0) {
         fail("POSITION_QUANTITY_MISMATCH");
       }
@@ -335,7 +340,6 @@ export function createOkxLiveOrderReconciler({
       const positionNotionalUsdt=positionRisk
         ? moneyProduct([positionContracts,proposal.contractValue,String(positionRisk.markPrice)],"up")
         : 0;
-      const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
       const latestExecutionUpdate=Math.max(orderUpdatedAt,ocoChildren?.latestChildUpdate||0);
       const snapshotIncludesExecutionUpdate=riskState.accountSnapshotTimestamp>=latestExecutionUpdate;
       let positionReconciled=snapshotIncludesExecutionUpdate && (hasFills
@@ -346,15 +350,10 @@ export function createOkxLiveOrderReconciler({
       // positions-history has no order/client-order identifier. Similar
       // instrument/side/time/size is not sufficient to attribute a close to
       // this intent; retain the reservation until independent attribution exists.
-      if(hasFills && !positionRisk && positionNotionalUsdt===0 && terminal) {
+      if(hasFills && compareDecimal(expectedResidual,"0")>0 && !positionRisk && positionNotionalUsdt===0 && terminal) {
         positionReconciled=false;
       }
       const reconciledFilledNotionalUsdt=positionReconciled ? cumulativeFilledNotionalUsdt : 0;
-      const algo=algoResult.data[0]||null;
-      const ocoChildren=algo?.state==="effective"
-        ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now})
-        : null;
-      const reconciledContracts=ocoChildren ? ocoChildren.residualContracts : filledSize;
       const protectionVerified=hasFills && positionReconciled && (
         ocoChildren
           ? compareDecimal(ocoChildren.residualContracts,"0")>0 &&
