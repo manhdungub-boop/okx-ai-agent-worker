@@ -2,9 +2,10 @@
  * Adapts the durable strategy ledger to the risk-state provider contract.
  * Calendar boundaries and starting equity must come from trusted host policy.
  */
-export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialEquityUsdt}={}) {
+export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialEquityUsdt,clock=()=>Date.now()}={})
   if (!ledger || typeof ledger.getRiskMetrics !== "function") throw new Error("STRATEGY_LEDGER_REQUIRED");
   if (typeof getRiskWindow !== "function") throw new Error("TRUSTED_RISK_WINDOW_PROVIDER_REQUIRED");
+  if (typeof clock !== "function") throw new Error("STRATEGY_RISK_CLOCK_REQUIRED");
   if (initialEquityUsdt !== undefined &&
       (typeof initialEquityUsdt !== "number" || !Number.isFinite(initialEquityUsdt) || initialEquityUsdt <= 0)) {
     throw new Error("STRATEGY_RISK_POLICY_CAPITAL_INVALID");
@@ -37,6 +38,16 @@ export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialE
          !Number.isFinite(metrics.initialEquityUsdt) ||
          metrics.initialEquityUsdt !== expectedInitialEquityUsdt)) {
       throw new Error("STRATEGY_RISK_POLICY_MISMATCH");
+    }
+
+    if (!Number.isSafeInteger(window.maxSnapshotAgeMs) || window.maxSnapshotAgeMs < 0) {
+      throw new Error("RISK_WINDOW_INVALID");
+    }
+    const snapshotCheckedAt = clock();
+    const snapshotAgeMs = snapshotCheckedAt - metrics.equitySnapshotAt;
+    if (!Number.isSafeInteger(snapshotCheckedAt) || snapshotCheckedAt <= 0 ||
+        snapshotAgeMs < 0 || snapshotAgeMs > window.maxSnapshotAgeMs) {
+      throw new Error("EQUITY_SNAPSHOT_STALE");
     }
 
     for (const key of ["dailyRealizedLossUsdt", "weeklyRealizedLossUsdt", "strategyDrawdownUsdt"]) {

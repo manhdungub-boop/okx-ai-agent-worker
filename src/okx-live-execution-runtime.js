@@ -44,7 +44,8 @@ export function createOkxLiveExecutionRuntime({
   const getRiskMetrics = createStrategyRiskMetricsProvider({
     ledger,
     getRiskWindow: trustedRiskWindow,
-    initialEquityUsdt: policy.capitalUsdt
+    initialEquityUsdt: policy.capitalUsdt,
+    clock
   });
   const getRiskState = createOkxLiveRiskStateProvider({
     mode: "live", accountClient, publicClient,

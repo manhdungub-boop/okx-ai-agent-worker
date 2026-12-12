@@ -7,7 +7,7 @@ const metrics={dailyRealizedLossUsdt:0.25,weeklyRealizedLossUsdt:0.75,strategyDr
 test("passes trusted calendar boundaries and policy capital to SQLite ledger without requiring an omitted return field",async()=>{
  const window={now:2000,dayStart:100,weekStart:0,maxSnapshotAgeMs:30000};
  let received;
- const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:value=>{received=value;return metrics;}},getRiskWindow:async()=>window,initialEquityUsdt:50});
+ const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:value=>{received=value;return metrics;}},getRiskWindow:async()=>window,initialEquityUsdt:50,clock:()=>2000});
  const result=await provider();
  assert.deepEqual(received,{...window,initialEquityUsdt:50});
  assert.equal(result.dailyRealizedLossUsdt,0.25);
@@ -19,7 +19,7 @@ test("passes trusted calendar boundaries and policy capital to SQLite ledger wit
 test("uses a trusted initial-equity value from the risk window when supplied",async()=>{
  const window={now:2000,dayStart:100,weekStart:0,initialEquityUsdt:50,maxSnapshotAgeMs:30000};
  let received;
- const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:value=>{received=value;return metrics;}},getRiskWindow:()=>window});
+ const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:value=>{received=value;return metrics;}},getRiskWindow:()=>window,clock:()=>2000});
  await provider();
  assert.deepEqual(received,window);
 });
@@ -29,7 +29,7 @@ test("rejects a durable ledger baseline that differs from the approved policy ca
  const provider=createStrategyRiskMetricsProvider({
   ledger:{getRiskMetrics:()=>live},
   getRiskWindow:()=>({now:2000,maxSnapshotAgeMs:30000}),
-  initialEquityUsdt:50
+  initialEquityUsdt:50,clock:()=>2000
  });
  await assert.rejects(()=>provider(),/STRATEGY_RISK_POLICY_MISMATCH/);
 });
@@ -44,7 +44,7 @@ test("awaits asynchronous Durable Object RPC risk metrics and rejects untrusted 
  const durableMetrics={...metrics,source:"OKX_DEMO_DURABLE_STRATEGY_LEDGER"};
  const provider=createStrategyRiskMetricsProvider({
   ledger:{getRiskMetrics:async()=>durableMetrics},
-  getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:30000})
+  getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:30000}),clock:()=>2000
  });
  const result=await provider();
  assert.equal(result.source,"OKX_DEMO_DURABLE_STRATEGY_LEDGER");
@@ -64,12 +64,22 @@ test("fails closed on missing or invalid ledger metrics",async()=>{
  await assert.rejects(()=>provider(),/STRATEGY_RISK_METRICS_INVALID/);
 });
 
+test("rejects an equity snapshot that becomes stale while the ledger RPC is in flight",async()=>{
+ let now=2000;
+ const provider=createStrategyRiskMetricsProvider({
+  ledger:{getRiskMetrics:async()=>{now=6001;return metrics;}},
+  getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:5000}),
+  clock:()=>now
+ });
+ await assert.rejects(()=>provider(),/EQUITY_SNAPSHOT_STALE/);
+});
+
 test("accepts the separately namespaced Live durable strategy ledger source when capital matches",async()=>{
  const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER",initialEquityUsdt:50};
  const provider=createStrategyRiskMetricsProvider({
   ledger:{getRiskMetrics:async()=>live},
   getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:30000}),
-  initialEquityUsdt:50
+  initialEquityUsdt:50,clock:()=>2000
  });
  const result=await provider();
  assert.equal(result.source,"OKX_LIVE_DURABLE_STRATEGY_LEDGER");
