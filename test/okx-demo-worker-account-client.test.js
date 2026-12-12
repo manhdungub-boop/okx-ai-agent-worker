@@ -125,7 +125,7 @@ test("Workers account client rejects Live mode, invalid responses and non-JSON p
   const bad = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer, fetchImpl: async () => response([], { code: "500" })
   });
-  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_ERROR/);
+  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_CODE_500/);
   const html = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer,
     fetchImpl: async () => response([], { contentType: "text/html" })
@@ -217,7 +217,7 @@ test("Workers account client rejects throttled and server-error HTTP responses",
         status, headers: { "content-type": "application/json" }
       })
     });
-    await assert.rejects(() => client.getBalance(), /OKX_DEMO_HTTP_ERROR/);
+    await assert.rejects(() => client.getBalance(), /OKX_DEMO_HTTP_STATUS_429/);
   }
 });
 
