@@ -64,7 +64,7 @@ export function createOkxLiveExecutionPreviewStatusHandler({
         orderExecution: false,
         orderRoutesEnabled: false,
         frozen: freeze?.frozen !== false,
-        freezeReason: typeof freeze?.reason === "string" ? freeze.reason : null,
+        freezeReason: typeof freeze?.reason === "string" && /^[A-Z0-9_]{1,64}$/.test(freeze.reason) ? freeze.reason : null,
         equityBaselinePresent: Boolean(baseline),
         pnlImportStreams: safeStreams(streams)
       });
