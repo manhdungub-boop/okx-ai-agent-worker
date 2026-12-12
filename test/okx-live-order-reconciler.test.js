@@ -103,6 +103,23 @@ test("reports zero residual contracts for an unfilled canceled terminal parent",
  assert.equal(calls.frozen.length,0);
 });
 
+test("freezes when same-side position exceeds this intent's cumulative fills",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[{...liveAlgo,sz:"1.5"}],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:7.5,marginUsdt:3.75}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1.5"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.scopeFrozen,true);
+ assert.equal(result.reason,"POSITION_EXCEEDS_INTENT_FILL");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+ assert.equal(calls.frozen[0].reason,"RECONCILIATION_FAILED");
+});
+
 test("reconciles a partially reduced same-side position when the remaining quantity stays protected",async()=>{
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[{...liveAlgo,sz:"0.5"}],childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.5"}],
