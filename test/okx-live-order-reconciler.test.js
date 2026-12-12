@@ -23,6 +23,7 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
   async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal:activeProposal};},
   async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:recordedState||input.observation.state,scopeFrozen:recordedFrozen};},
   async freezeScope(input){calls.frozen.push(input);return {frozen:true};},
+  async getFreeze(){return {frozen:recordedFrozen};},
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
  };
  const defaultFillHistory=(orderRows||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
@@ -445,6 +446,19 @@ test("defers a fill-history total mismatch while the parent order is still settl
  assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_SETTLING");
  assert.equal(calls.deferred[0].retryAfterMs,15000);
  assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("preserves an existing account freeze while deferring a recent fill-history mismatch",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills,
+  recordedState:"PARTIALLY_FILLED_UNPROTECTED",recordedFrozen:true});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.scopeFrozen,true);
+ assert.equal(calls.deferred.length,1);
  assert.equal(calls.frozen.length,0);
 });
 

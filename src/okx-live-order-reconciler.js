@@ -197,7 +197,10 @@ export function createOkxLiveOrderReconciler({
           if(error?.message==="ORDER_FILL_TOTAL_MISMATCH" && clock()-orderUpdatedAt<=10_000) {
             const deferredAt=clock();
             await ledger.deferReconciliation({intentId,reason:"ORDER_FILL_HISTORY_SETTLING",now:deferredAt,retryAfterMs:15_000});
-            return Object.freeze({status:"FILL_HISTORY_PENDING",intentId,scopeFrozen:false,reason:"ORDER_FILL_HISTORY_SETTLING"});
+            const freezeState=typeof ledger.getFreeze==="function"?await ledger.getFreeze():null;
+            return Object.freeze({status:"FILL_HISTORY_PENDING",intentId,
+              ...(freezeState&&typeof freezeState.frozen==="boolean"?{scopeFrozen:freezeState.frozen}:{}),
+              reason:"ORDER_FILL_HISTORY_SETTLING"});
           }
           throw error;
         }
