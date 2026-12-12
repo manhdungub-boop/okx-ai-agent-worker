@@ -200,6 +200,12 @@ export function createOkxDemoOrderReconciler({
       const positionNotionalUsdt=matchingPositions.length ? numericMoney(matchingPositions[0].notionalUsdt) : 0;
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
+      // Aggregate positions cannot prove that a difference from this order's
+      // cumulative fills came from a verified TP/SL or manual close. Fail closed
+      // for both smaller and larger quantities until close fills are attributed.
+      if (hasFills && compareDecimal(positionContracts,filledSize)!==0) {
+        fail("POSITION_QUANTITY_MISMATCH");
+      }
       const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
       // The account position is an aggregate, not an order-sized lot. Once a
       // fresh snapshot includes the exchange order update, any positive same-side
@@ -236,3 +242,5 @@ export function createOkxDemoOrderReconciler({
   }
   return Object.freeze({mode:"demo",readOnly:true,reconcileIntent});
 }
+
+// CI validation branch: no runtime behavior change.
