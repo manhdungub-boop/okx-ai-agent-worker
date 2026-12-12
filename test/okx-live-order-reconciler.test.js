@@ -223,7 +223,6 @@ test("freezes when the position snapshot expires during the final OCO child rere
   algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
   cTime:String(now-1000),uTime:String(now-500),state:"live",side:"sell",tdMode:"isolated",
   posSide:"long",sz:"1",accFillSz:"0"};
- const callsClock={childOrderLookups:0};
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
   childOrders:[child],childOrderReads:[[child],[child]],
