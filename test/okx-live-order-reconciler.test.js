@@ -70,7 +70,7 @@ test("does not verify an attached algo unless OKX reports a SWAP OCO",async()=>{
   {...liveAlgo,ordType:"conditional"}
  ]){
   const {reconciler,calls}=setup({
-   order:filledOrder,algo:[algo],
+   order:filledOrder,algo:[algo],recordedState:"PROTECTION_FAILED",recordedFrozen:true,
    state:riskState({
     openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
     positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
