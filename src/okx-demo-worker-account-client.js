@@ -180,6 +180,41 @@ export function createOkxDemoWorkerAccountClient({
     }
     return tagged(data);
   }
+  async function getPendingOrders(instId) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    const params = new URLSearchParams({ instType: "SWAP", instId, limit: "100" });
+    const data = await get("/api/v5/trade/orders-pending?" + params);
+    if (data.length >= 100 || data.some(row => !row || row.instType !== "SWAP" ||
+        row.instId !== instId || typeof row.ordId !== "string" || !/^\d{1,24}$/.test(row.ordId) ||
+        typeof row.clOrdId !== "string" ||
+        !["live", "partially_filled"].includes(row.state) ||
+        !["buy", "sell"].includes(row.side) || !["long", "short", "net"].includes(row.posSide) ||
+        row.tdMode !== "isolated" || typeof row.reduceOnly !== "string" ||
+        !["true", "false"].includes(row.reduceOnly) ||
+        !/^\d{13}$/.test(String(row.cTime)) || !/^\d{13}$/.test(String(row.uTime)))) {
+      fail("OKX_DEMO_PENDING_ORDERS_INVALID_OR_INCOMPLETE");
+    }
+    return tagged(data);
+  }
+  async function getPendingAlgoOrders({ instId, ordType } = {}) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    const allowedTypes = new Set(["conditional", "oco", "chase", "trigger", "move_order_stop", "iceberg", "twap", "smart_iceberg"]);
+    if (typeof ordType !== "string" || !allowedTypes.has(ordType)) fail("INVALID_PENDING_ALGO_TYPE");
+    const params = new URLSearchParams({ instType: "SWAP", instId, ordType, limit: "100" });
+    const data = await get("/api/v5/trade/orders-algo-pending?" + params);
+    if (data.length >= 100 || data.some(row => !row || row.instType !== "SWAP" ||
+        row.instId !== instId || row.ordType !== ordType ||
+        typeof row.algoId !== "string" || !/^\d{1,24}$/.test(row.algoId) ||
+        typeof row.state !== "string" || !["live", "pause"].includes(row.state) ||
+        !["buy", "sell"].includes(row.side) || !["long", "short", "net"].includes(row.posSide) ||
+        row.tdMode !== "isolated" || typeof row.reduceOnly !== "string" ||
+        !["true", "false"].includes(row.reduceOnly) ||
+        !/^\d{13}$/.test(String(row.cTime)) || !/^\d{13}$/.test(String(row.uTime)))) {
+      fail("OKX_DEMO_PENDING_ALGO_ORDERS_INVALID_OR_INCOMPLETE");
+    }
+    return tagged(data);
+  }
+
   async function getAlgoOrderByClientId(algoClOrdId) {
     if (typeof algoClOrdId !== "string" || !CLIENT_ID.test(algoClOrdId)) fail("INVALID_ALGO_LOOKUP");
     const data = await get("/api/v5/trade/order-algo?algoClOrdId=" + algoClOrdId);
@@ -206,12 +241,12 @@ export function createOkxDemoWorkerAccountClient({
   async function getAlgoOrdersHistory({ instId, ordType = "conditional", state, after, before, limit = 100 } = {}) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     if (!["conditional", "oco"].includes(ordType)) fail("INVALID_ALGO_HISTORY_TYPE");
-    if (!["effective", "canceled", "order_failed", "partially_failed"].includes(state)) fail("INVALID_ALGO_HISTORY_STATE");
+    if (!["effective", "partially_effective", "canceled", "order_failed", "partially_failed"].includes(state)) fail("INVALID_ALGO_HISTORY_STATE");
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail("INVALID_HISTORY_LIMIT");
     for (const [key, value] of [["after", after], ["before", before]]) {
-      if (value !== undefined && (typeof value !== "string" || !/^\d{13}$/.test(value))) fail("INVALID_ALGO_HISTORY_TIMESTAMP");
+      if (value !== undefined && (typeof value !== "string" || !/^\d{1,24}$/.test(value))) fail("INVALID_ALGO_HISTORY_CURSOR");
     }
-    if (after !== undefined && before !== undefined && Number(after) >= Number(before)) fail("INVALID_ALGO_HISTORY_RANGE");
+    if (after !== undefined && before !== undefined && BigInt(after) >= BigInt(before)) fail("INVALID_ALGO_HISTORY_RANGE");
     const params = new URLSearchParams({ instType: "SWAP", instId, ordType, state, limit: String(limit) });
     if (after !== undefined) params.set("after", after);
     if (before !== undefined) params.set("before", before);
@@ -219,7 +254,7 @@ export function createOkxDemoWorkerAccountClient({
     if (data.some(row => !row || row.instId !== instId || row.ordType !== ordType ||
         typeof row.algoId !== "string" || !/^\d{1,24}$/.test(row.algoId) ||
         typeof row.algoClOrdId !== "string" || !CLIENT_ID.test(row.algoClOrdId) ||
-        typeof row.state !== "string" || !["effective", "canceled", "order_failed", "partially_failed"].includes(row.state) ||
+        typeof row.state !== "string" || !["effective", "partially_effective", "canceled", "order_failed", "partially_failed"].includes(row.state) ||
         !/^\d{13}$/.test(String(row.cTime)) || !/^\d{13}$/.test(String(row.uTime)) ||
         (row.ordIdList !== undefined && (!Array.isArray(row.ordIdList) || row.ordIdList.some(id => typeof id !== "string" || !/^\d{1,24}$/.test(id)))))) {
       fail("OKX_DEMO_ALGO_HISTORY_INVALID");
@@ -255,6 +290,8 @@ export function createOkxDemoWorkerAccountClient({
     getOrderByClientId,
     getOrderById,
     getAlgoOrderByClientId,
-    getAlgoOrdersHistory
+    getAlgoOrdersHistory,
+    getPendingOrders,
+    getPendingAlgoOrders
   });
 }

@@ -18,6 +18,10 @@ import { createOkxDemoExecutionCoordinator } from "./okx-demo-execution-coordina
 import { createOkxDemoDurableApprovalGate } from "./okx-demo-durable-approval-gate.js";
 import { createOkxDemoExecutionClient } from "./okx-demo-execution-client.js";
 import { createOkxDemoOrderReconciler } from "./okx-demo-order-reconciler.js";
+import { collectOkxDemoChildFillEvidence } from "./okx-demo-child-fill-collector.js";
+import { collectOkxDemoInstrumentActivityEvidence } from "./okx-demo-instrument-activity-collector.js";
+import { validateDemoIntentActivityEvidence } from "./okx-demo-intent-activity-evidence.js";
+import { collectOkxDemoPendingOrderEvidence } from "./okx-demo-pending-order-evidence.js";
 import { createOkxDemoExecutionHttpHandler } from "./okx-demo-execution-http-handler.js";
 import { getOkxDemoExecutionLedgerStub } from "./okx-demo-execution-ledger-binding.js";
 import { DEFAULT_FUTURES_POLICY } from "./futures-risk-engine.js";
@@ -194,8 +198,24 @@ export async function createOkxDemoExecutionRuntime({
   getReconciledState:refreshRiskState,getLeverageInfo:instId=>accountClient.getLeverageInfo(instId),
   policy,fetchImpl,timeoutMs:8000,clock
  });
+ const collectExecutionEvidence=async({proposal,parentOrder,hasFills,observedAt})=>{
+  const childEvidence=hasFills
+   ? await collectOkxDemoChildFillEvidence({accountClient,proposal,parentFilledSize:parentOrder.accFillSz,observedAt})
+   : Object.freeze({verified:true,childOrders:Object.freeze([]),totalExitSize:"0",remainingContracts:"0"});
+  const activity=await collectOkxDemoInstrumentActivityEvidence({
+   accountClient,proposal,parentOrder,observedAt
+  });
+  const attributed=validateDemoIntentActivityEvidence({
+   proposal,parentOrder,childEvidence,fills:activity.fills,
+   historyComplete:activity.historyComplete,observedAt
+  });
+  const pending=await collectOkxDemoPendingOrderEvidence({
+   accountClient,proposal,parentOrder,childEvidence
+  });
+  return Object.freeze({verified:true,child:childEvidence,activity:attributed,pending});
+ };
  const reconciler=createOkxDemoOrderReconciler({
-  mode:"demo",accountClient,getRiskState:refreshRiskState,ledger,clock,maxSnapshotAgeMs:5000
+  mode:"demo",accountClient,getRiskState:refreshRiskState,ledger,collectEvidence:collectExecutionEvidence,clock,maxSnapshotAgeMs:5000
  });
  const cancelSignerAuthority=Object.freeze({capability:"preview-demo-cancel-signing"});
  const cancelSigner=createOkxDemoCancelSigner({

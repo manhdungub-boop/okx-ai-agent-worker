@@ -726,3 +726,25 @@ test("unknown cancellation outcome freezes the account scope and requires indepe
   assert.equal(ledger.getFreeze().frozen,false);
  }finally{db.close();}
 });
+
+test("releases a fully closed filled intent only with complete instrument activity and pending evidence",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result}=await prepared(ledger);
+  ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority,now});
+  ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{observedAt:now,openPositions:[]},policy,now});
+  ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"ACKNOWLEDGED",exchangeOrderId:"ord-1",now});
+  const closed=ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,
+   exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,filledSize:"1.0",
+   cumulativeFilledNotionalUsdt:20,remainingOrderNotionalUsdt:0,positionNotionalUsdt:0,
+   reconciledFilledNotionalUsdt:20,positionReconciled:true,protectionVerified:false,parentTerminal:true,
+   expectedRemainingContracts:"0",attributedExitSize:"1",activityTradeCount:2,
+   activityEvidenceVerified:true,activityHistoryComplete:true,pendingEvidenceVerified:true
+  }});
+  assert.equal(closed.state,"CANCELED");
+  assert.equal(closed.scopeFrozen,false);
+  assert.equal(closed.reservedNotionalUsdt,0);
+  assert.equal(ledger.getFreeze().frozen,false);
+ }finally{db.close();}
+});

@@ -70,12 +70,12 @@ function protectionMatches(algo,proposal,positionContracts) {
  * as reconciled without independent position-quantity evidence.
  */
 export function createOkxDemoOrderReconciler({
-  mode, accountClient, getRiskState, ledger, clock=()=>Date.now(),
+  mode, accountClient, getRiskState, ledger, collectEvidence, clock=()=>Date.now(),
   maxSnapshotAgeMs=5000
 }={}) {
   if(mode!=="demo") fail("DEMO_MODE_REQUIRED");
   if(!accountClient || !["getOrderByClientId","getAlgoOrderByClientId","getPositionsHistory"].every(k=>typeof accountClient[k]==="function") ||
-      typeof getRiskState!=="function" || !ledger ||
+      typeof getRiskState!=="function" || typeof collectEvidence!=="function" || !ledger ||
       !["getIntent","recordReconciliation","freezeScope","deferReconciliation"].every(k=>typeof ledger[k]==="function") ||
       typeof clock!=="function" || !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs<1) {
     fail("INVALID_DEMO_ORDER_RECONCILER");
@@ -103,6 +103,17 @@ export function createOkxDemoOrderReconciler({
       const orderCreatedAt=Number(order.cTime),orderUpdatedAt=Number(order.uTime);
       if(!Number.isSafeInteger(orderCreatedAt)||!Number.isSafeInteger(orderUpdatedAt)||
           orderCreatedAt<=0||orderUpdatedAt<orderCreatedAt||orderUpdatedAt>clock()) fail("ORDER_TIMESTAMPS_INVALID");
+      let baselineSnapshot;
+      try {
+        baselineSnapshot = typeof intent.risk_snapshot_json === "string"
+          ? JSON.parse(intent.risk_snapshot_json) : null;
+      } catch { fail("PRE_ENTRY_POSITION_BASELINE_INVALID"); }
+      if (!baselineSnapshot || !Number.isSafeInteger(baselineSnapshot.observedAt) ||
+          baselineSnapshot.observedAt <= 0 || baselineSnapshot.observedAt > orderCreatedAt ||
+          !Array.isArray(baselineSnapshot.openPositions) ||
+          baselineSnapshot.openPositions.some(position => position?.instrumentId === proposal.instrumentId)) {
+        fail("PRE_ENTRY_FLAT_POSITION_BASELINE_REQUIRED");
+      }
       if(order.instId!==proposal.instrumentId||order.clOrdId!==proposal.clientOrderId||
           order.posSide!==(proposal.direction==="long"?"long":"short")||order.reduceOnly!=="false"||
           order.side!==(proposal.direction==="long"?"buy":"sell")||order.tdMode!=="isolated"||order.ordType!=="limit"||
@@ -132,6 +143,14 @@ export function createOkxDemoOrderReconciler({
 
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_DEMO_PRIVATE_REST")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
+      const executionEvidence=await collectEvidence({proposal,parentOrder:order,hasFills,observedAt:clock()});
+      if(!executionEvidence || executionEvidence.verified!==true ||
+          executionEvidence.activity?.verified!==true || executionEvidence.activity.historyComplete!==true ||
+          executionEvidence.pending?.verified!==true ||
+          !DECIMAL.test(executionEvidence.activity.remainingContracts||"") ||
+          !DECIMAL.test(executionEvidence.activity.totalExitSize||"")) {
+        fail("COMPLETE_INTENT_ACTIVITY_AND_PENDING_EVIDENCE_REQUIRED");
+      }
       const riskState=await getRiskState();
       const now=clock();
       if(!riskState||riskState.mode!=="demo"||riskState.readOnly!==true||
@@ -149,25 +168,22 @@ export function createOkxDemoOrderReconciler({
       const positionNotionalUsdt=matchingPositions.length ? numericMoney(matchingPositions[0].notionalUsdt) : 0;
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
-      // Aggregate same-side exposure cannot prove this intent's remaining size.
-      // Until child/close fills are independently attributed, only exact equality
-      // between parent cumulative fills and the observed position may proceed.
-      if (hasFills && compareDecimal(positionContracts,filledSize)!==0) {
+      // Compare the independent position snapshot with parent fills minus
+      // every fully attributed TP/SL child exit, never with parent fills alone.
+      const expectedRemainingContracts=executionEvidence.activity.remainingContracts;
+      if (compareDecimal(positionContracts,expectedRemainingContracts)!==0) {
         fail("POSITION_QUANTITY_MISMATCH");
       }
       const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
       // The account position is an aggregate, not an order-sized lot. Once a
       // fresh snapshot includes the exchange order update, any positive same-side
       // position is reflected exposure; TP/SL must still match its current size.
-      let positionReconciled=snapshotIncludesOrderUpdate && (hasFills
+      const expectedExposure=compareDecimal(expectedRemainingContracts,"0")>0;
+      let positionReconciled=snapshotIncludesOrderUpdate && (expectedExposure
         ? !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
         : !positionRisk && positionNotionalUsdt===0);
-      // positions-history has no order/client-order identifier. Similar
-      // instrument/side/time/size is not sufficient to attribute a close to
-      // this intent; retain the reservation until independent attribution exists.
-      if(hasFills && !positionRisk && positionNotionalUsdt===0 && terminal) {
-        positionReconciled=false;
-      }
+      // Full exits are attributable only because complete instrument-wide
+      // fill history and linked TP/SL child fills were validated above.
       const reconciledFilledNotionalUsdt=positionReconciled ? cumulativeFilledNotionalUsdt : 0;
       const algo=algoResult.data[0]||null;
       const protectionVerified=hasFills && positionReconciled &&
@@ -175,6 +191,13 @@ export function createOkxDemoOrderReconciler({
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
         filledSize,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
+        expectedRemainingContracts,attributedExitSize:executionEvidence.activity.totalExitSize,
+        activityTradeCount:executionEvidence.activity.uniqueTradeCount,
+        activityEvidenceVerified:executionEvidence.activity.verified===true,
+        activityHistoryComplete:executionEvidence.activity.historyComplete===true,
+        pendingEvidenceVerified:executionEvidence.pending.verified===true,
+        pendingStandardCount:executionEvidence.pending.standardPendingCount,
+        pendingAlgoCount:executionEvidence.pending.algoPendingCount,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
       const recorded=await ledger.recordReconciliation({intentId,observation,now});
