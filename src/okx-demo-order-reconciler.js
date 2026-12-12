@@ -95,7 +95,8 @@ function mapOrderState(state) {
 }
 function protectionMatches(algo,proposal,positionContracts) {
   const expectedSide=proposal.direction==="long"?"sell":"buy";
-  if(!algo || !["live","effective"].includes(algo.state) ||
+  if(!algo || algo.state!=="live" ||
+      (algo.ordIdList!==undefined && (!Array.isArray(algo.ordIdList) || algo.ordIdList.length!==0)) ||
       algo.instType!=="SWAP" || algo.instId!==proposal.instrumentId ||
       algo.ordType!=="conditional" || algo.tdMode!=="isolated" ||
       algo.side!==expectedSide || algo.posSide!==proposal.direction ||
