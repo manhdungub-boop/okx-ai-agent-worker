@@ -193,6 +193,9 @@ export function createOkxDemoOrderReconciler({
         filledSize,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         expectedRemainingContracts,attributedExitSize:executionEvidence.activity.totalExitSize,
         activityTradeCount:executionEvidence.activity.uniqueTradeCount,
+        activityEvidenceVerified:executionEvidence.activity.verified===true,
+        activityHistoryComplete:executionEvidence.activity.historyComplete===true,
+        pendingEvidenceVerified:executionEvidence.pending.verified===true,
         pendingStandardCount:executionEvidence.pending.standardPendingCount,
         pendingAlgoCount:executionEvidence.pending.algoPendingCount,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
