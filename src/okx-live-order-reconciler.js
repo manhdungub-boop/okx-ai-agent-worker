@@ -54,9 +54,14 @@ function protectionMatches(algo,proposal,positionContracts) {
   // An OCO in "effective" has already triggered one leg. Its spawned child
   // does not prove the opposite TP/SL leg is still protecting residual exposure.
   // Only a still-live attached OCO can attest ongoing protection.
-  if(!algo || algo.state!=="live" ||
+  const expectedPosSide=proposal.positionMode==="long_short_mode"?proposal.direction:
+    proposal.positionMode==="net_mode"?"net":null;
+  const expectedSide=proposal.direction==="long"?"sell":
+    proposal.direction==="short"?"buy":null;
+  if(!expectedPosSide || !expectedSide || !algo || algo.state!=="live" ||
       (algo.ordIdList!==undefined && (!Array.isArray(algo.ordIdList) || algo.ordIdList.length!==0)) ||
       algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
+      algo.tdMode!=="isolated" || algo.posSide!==expectedPosSide || algo.side!==expectedSide ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
       !DECIMAL.test(algo.tpTriggerPx) || !DECIMAL.test(algo.slTriggerPx) ||
       compareDecimal(algo.tpTriggerPx,proposal.tpTriggerPx)!==0 ||
