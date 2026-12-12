@@ -32,7 +32,7 @@ export async function collectOkxDemoChildFillEvidence({
   const algoHistory = algoResult.data[0];
   if (!algoHistory || algoHistory.instId !== proposal.instrumentId ||
       algoHistory.algoClOrdId !== proposal.algoClientOrderId ||
-      !Array.isArray(algoHistory.ordIdList) || algoHistory.ordIdList.length < 1 ||
+      !Array.isArray(algoHistory.ordIdList) ||
       algoHistory.ordIdList.length > 20) fail("CHILD_ALGO_ORDER_IDS_UNAVAILABLE");
 
   const childOrders = [];
