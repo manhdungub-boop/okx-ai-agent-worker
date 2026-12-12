@@ -46,7 +46,7 @@ function clientFor({pagesByOrder = {}, orders=[child("20001","0.4"),child("20002
       async getFillsHistory({instId,ordId,after,limit}) {
         calls.push(["fills",ordId,after??null,limit]);
         const pages=pagesByOrder[ordId]??[];
-        const index=after===undefined?0:Number(after);
+        const index=calls.filter(call=>call[0]==="fills"&&call[1]===ordId).length-1;
         return tagged(pages[index]??[]);
       }
     }
@@ -59,8 +59,11 @@ const input = {
 
 test("collects and validates every linked child order and its complete fills",async()=>{
   const {client,calls}=clientFor({pagesByOrder:{
-    "20001":[[fill("20001","30001","9002","0.4")]],
-    "20002":[[fill("20002","30002","9001","0.6")]]
+    "20001":[
+      [fill("20001","30001","9003","0.1"),fill("20001","30003","9002","0.1")],
+      [fill("20001","30004","9001","0.2")]
+    ],
+    "20002":[[fill("20002","30002","8001","0.6")]]
   }});
   const result=await collectOkxDemoChildFillEvidence({accountClient:client,...input});
   assert.equal(result.verified,true);
@@ -68,6 +71,8 @@ test("collects and validates every linked child order and its complete fills",as
   assert.equal(result.remainingContracts,"0");
   assert.equal(result.positionReconciled,false);
   assert.equal(result.pagination["20001"].complete,true);
+  assert.equal(result.pagination["20001"].pagesFetched,2);
+  assert.deepEqual(calls.filter(x=>x[0]==="fills"&&x[1]==="20001").map(x=>x[2]),[null,"9002"]);
   assert.equal(calls.filter(x=>x[0]==="order").length,2);
 });
 
