@@ -89,8 +89,30 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
 }
 
 
+function ocoTermsMatch(algo,proposal,parentOrder) {
+  const expectedPosSide=proposal.positionMode==="long_short_mode"?proposal.direction:
+    proposal.positionMode==="net_mode"?"net":null;
+  const expectedSide=proposal.direction==="long"?"sell":
+    proposal.direction==="short"?"buy":null;
+  return !!algo && !!expectedPosSide && !!expectedSide &&
+    algo.instType==="SWAP" && algo.instId===proposal.instrumentId && algo.ordType==="oco" &&
+    algo.algoClOrdId===proposal.algoClientOrderId && algo.tdMode==="isolated" &&
+    algo.posSide===expectedPosSide && algo.side===expectedSide &&
+    typeof algo.tpTriggerPx==="string" && typeof algo.slTriggerPx==="string" &&
+    DECIMAL.test(algo.tpTriggerPx) && DECIMAL.test(algo.slTriggerPx) &&
+    compareDecimal(algo.tpTriggerPx,proposal.tpTriggerPx)===0 &&
+    compareDecimal(algo.slTriggerPx,proposal.slTriggerPx)===0 &&
+    algo.tpTriggerPxType==="mark" && algo.slTriggerPxType==="mark" &&
+    algo.tpOrdPx==="-1" && algo.slOrdPx==="-1" &&
+    (algo.tpOrdKind===undefined || algo.tpOrdKind==="condition") &&
+    (algo.slOrdKind===undefined || algo.slOrdKind==="condition") &&
+    typeof algo.sz==="string" && compareDecimal(algo.sz,proposal.sz)===0 &&
+    parentOrder.side===(proposal.direction==="long"?"buy":"sell");
+}
+
 async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,parentFilledSize,now}) {
   if (!algo || algo.state !== "effective" || !["tp","sl"].includes(algo.actualSide) ||
+      !ocoTermsMatch(algo,proposal,parentOrder) ||
       !Array.isArray(algo.ordIdList) || algo.ordIdList.length === 0 ||
       algo.ordIdList.length > 20) fail("OCO_CHILD_LIST_INVALID");
   const ids=algo.ordIdList;
@@ -109,6 +131,7 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
         (algo.algoId!==undefined&&child.algoId!==algo.algoId)||
         child.side!==(parentOrder.side==="buy"?"sell":"buy")||
         child.posSide!==parentOrder.posSide||child.tdMode!=="isolated"||
+        child.ordType!=="market"||child.isTpLimit==="true"||
         typeof child.clOrdId!=="string"||!/^[A-Za-z0-9]{1,32}$/.test(child.clOrdId)||
         !["live","partially_filled","filled","canceled","mmp_canceled","order_failed"].includes(child.state)||
         !DECIMAL.test(child.sz)||compareDecimal(child.sz,"0")<=0||
