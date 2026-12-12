@@ -83,7 +83,7 @@ test("fails closed when any child order lookup is missing",async()=>{
 });
 
 test("fails closed when fill pagination does not reach a short terminal page",async()=>{
-  const rows=[fill("20001","30001","9002","0.4"),fill("20001","30003","9001","0.0")];
+  const rows=[fill("20001","30001","9002","0.2"),fill("20001","30003","9001","0.2")];
   const {client}=clientFor({pagesByOrder:{
     "20001":[rows,rows,rows],
     "20002":[[fill("20002","30002","8001","0.6")]]
