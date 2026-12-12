@@ -16,7 +16,7 @@ const riskState=(overrides={})=>{
  state.positionRisk=state.positionRisk.map(item=>({markPrice:50000,...item}));
  return state;
 };
-function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],fillsHistory,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
+function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0};
  const ledger={
@@ -31,7 +31,7 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
   fillSz:row.accFillSz,fillPx:row.avgPx,ts:String(Number(row.cTime)+1)
  }));
  const accountClient={
-  async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
+  async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;if(fillsPages){const page=fillsPages[calls.fillHistoryLookups-1]||[];if(calls.fillHistoryLookups>1)assert.equal(after,fillsPages[calls.fillHistoryLookups-2].at(-1)?.billId);return tagged(page);}return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
   async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);return tagged(orderRows);},
   async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);return tagged(algo);},
   async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
@@ -453,6 +453,40 @@ test("freezes when a matching exchange order fill carries a different client ord
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.reason,"ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("paginates complete private fills history and sums multiple fills with exact decimal arithmetic",async()=>{
+ const first=[];
+ for(let i=0;i<100;i++){
+  const row={instType:"SWAP",instId:proposal.instrumentId,billId:String(1000-i),tradeId:"other-"+i,
+   ordId:"700000",side:"sell",posSide:"short",fillSz:"0.1",fillPx:"50000",ts:String(now-1000-i)};
+  if(i===10||i===11){row.ordId="123456";row.clOrdId=proposal.clientOrderId;row.side="buy";row.posSide="long";row.fillSz=i===10?"0.4":"0.6";}
+  first.push(row);
+ }
+ const second=[{instType:"SWAP",instId:proposal.instrumentId,billId:"800",tradeId:"older-trade",
+  ordId:"700001",side:"sell",posSide:"short",fillSz:"0.1",fillPx:"50000",ts:String(now-2500)}];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsPages:[first,second],state:riskState({
+  openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+  positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+ })});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.fillHistoryLookups,2);
+ assert.equal(calls.recorded[0].observation.fillHistoryPages,2);
+});
+
+test("fails closed when the fill-history pagination budget is exhausted before reaching order creation",async()=>{
+ const page=Array.from({length:100},(_,i)=>({
+  instType:"SWAP",instId:proposal.instrumentId,billId:String(10000-i),tradeId:"recent-"+i,
+  ordId:"700000",side:"sell",posSide:"short",fillSz:"0.1",fillPx:"50000",ts:String(now-1000-i)
+ }));
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsPages:Array.from({length:10},()=>page)});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_INCOMPLETE");
+ assert.equal(calls.fillHistoryLookups,10);
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
