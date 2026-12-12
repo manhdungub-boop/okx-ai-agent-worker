@@ -115,6 +115,11 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
     fail("OCO_CHILD_LIST_INVALID");
   }
   if (!ocoTermsMatch(algo,proposal,parentOrder)) fail("OCO_TERMS_MISMATCH");
+  const algoCreatedAt=Number(algo.cTime),algoUpdatedAt=Number(algo.uTime);
+  if(!Number.isSafeInteger(algoCreatedAt)||algoCreatedAt<=0||
+      !Number.isSafeInteger(algoUpdatedAt)||algoUpdatedAt<algoCreatedAt||algoUpdatedAt>now) {
+    fail("OCO_ALGO_TIMESTAMP_INVALID");
+  }
   if (!Array.isArray(algo.ordIdList) || algo.ordIdList.length === 0 || algo.ordIdList.length > 20) {
     fail("OCO_CHILD_LIST_INVALID");
   }
@@ -169,12 +174,13 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
   if(compareDecimal(residual,"0")===0 && compareDecimal(activeRemaining,"0")!==0) {
     fail("OCO_CHILD_REMAINS_ACTIVE_AFTER_FLAT");
   }
-  return Object.freeze({verified:true,actualSide:algo.actualSide,childFilledSize:totalChildFilled,
-    residualContracts:residual,activeRemaining,latestChildUpdate,children:Object.freeze(children)});
+  return Object.freeze({verified:true,actualSide:algo.actualSide,algoCreatedAt,algoUpdatedAt,
+    childFilledSize:totalChildFilled,residualContracts:residual,activeRemaining,latestChildUpdate,
+    children:Object.freeze(children)});
 }
 
 
-async function recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,proposal,parentOrder,riskSnapshotTimestamp,now}) {
+async function recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,algo,proposal,parentOrder,riskSnapshotTimestamp,now}) {
   for(const expected of ocoChildren.children) {
     const result=await accountClient.getOrderById(proposal.instrumentId,expected.ordId);
     if(!trusted(result,"OKX_LIVE_PRIVATE_READ")||result.data.length!==1) {
@@ -193,6 +199,28 @@ async function recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,proposa
         child.state!==expected.state||child.sz!==expected.sz||child.accFillSz!==expected.accFillSz) {
       fail("OCO_CHILD_CHANGED_DURING_RECONCILIATION");
     }
+  }
+  // Re-read the parent algo after the child reads: its TP/SL terms or child list
+  // may have been amended while the first child observations were collected.
+  const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+  if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length!==1) {
+    fail("OCO_PARENT_FINAL_LOOKUP_UNRESOLVED");
+  }
+  const currentAlgo=algoResult.data[0];
+  const createdAt=Number(currentAlgo?.cTime),updatedAt=Number(currentAlgo?.uTime);
+  if(updatedAt>=riskSnapshotTimestamp) fail("OCO_PARENT_SNAPSHOT_ORDER_UNPROVEN");
+  const expectedChildIds=ocoChildren.children.map(child=>child.ordId);
+  const currentChildIds=Array.isArray(currentAlgo?.ordIdList)?currentAlgo.ordIdList:[];
+  if(!currentAlgo||currentAlgo.state!=="effective"||
+      currentAlgo.actualSide!==ocoChildren.actualSide||
+      currentAlgo.algoClOrdId!==proposal.algoClientOrderId||
+      (algo.algoId!==undefined&&currentAlgo.algoId!==algo.algoId)||
+      createdAt!==ocoChildren.algoCreatedAt||updatedAt!==ocoChildren.algoUpdatedAt||
+      !ocoTermsMatch(currentAlgo,proposal,parentOrder)||
+      currentChildIds.length!==expectedChildIds.length||
+      new Set(currentChildIds).size!==expectedChildIds.length||
+      expectedChildIds.some(id=>!currentChildIds.includes(id))) {
+    fail("OCO_PARENT_CHANGED_DURING_RECONCILIATION");
   }
 }
 
@@ -410,7 +438,7 @@ export function createOkxLiveOrderReconciler({
       const positionNotionalUsdt=positionRisk
         ? moneyProduct([positionContracts,proposal.contractValue,String(positionRisk.markPrice)],"up")
         : 0;
-      const latestExecutionUpdate=Math.max(orderUpdatedAt,ocoChildren?.latestChildUpdate||0);
+      const latestExecutionUpdate=Math.max(orderUpdatedAt,ocoChildren?.latestChildUpdate||0,ocoChildren?.algoUpdatedAt||0);
       // Millisecond timestamps cannot establish ordering when equal; require the snapshot to be strictly later.
       const snapshotIncludesExecutionUpdate=riskState.accountSnapshotTimestamp>latestExecutionUpdate;
       let positionReconciled=snapshotIncludesExecutionUpdate && (hasFills
@@ -440,7 +468,7 @@ export function createOkxLiveOrderReconciler({
       };
       let commitNow=now;
       if(ocoChildren) {
-        await recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,proposal,parentOrder:order,
+        await recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,algo,proposal,parentOrder:order,
           riskSnapshotTimestamp:riskState.accountSnapshotTimestamp,now:clock()});
         // The final child reads may take long enough to age the position snapshot.
         // Revalidate at commit time so the ledger cannot accept stale evidence.
