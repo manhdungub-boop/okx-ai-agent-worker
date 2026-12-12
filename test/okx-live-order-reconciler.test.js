@@ -272,15 +272,20 @@ test("unattributed full-close history cannot prove this intent's position is fla
  assert.equal(calls.historyLookups,0);
 });
 
-test("a ledger freeze after unresolved flat-position reconciliation is surfaced as attention required",async()=>{
+test("a ledger freeze after unresolved filled-position reconciliation is surfaced as attention required",async()=>{
  const {reconciler,calls}=setup({
   order:{...filledOrder,state:"canceled",accFillSz:"1",avgPx:"50000"},
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+  }),
   recordedState:"PROTECTION_FAILED",recordedFrozen:true
  });
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(calls.recorded.length,0);
+ assert.equal(calls.recorded.length,1);
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
+ assert.equal(result.state,"PROTECTION_FAILED");
  assert.equal(result.scopeFrozen,true);
 });
 
