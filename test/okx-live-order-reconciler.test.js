@@ -407,6 +407,18 @@ test("rejects an OCO child order that is not linked to the approved attached alg
  assert.equal(calls.recorded.length,0);
 });
 
+test("rejects an OCO child whose terminal state conflicts with its fill quantity",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  state:"filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0.4"};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_CHILD_STATE_FILL_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+});
+
 test("reconciles the approved long side when both hedge-mode sides exist for one instrument",async()=>{
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[liveAlgo],
