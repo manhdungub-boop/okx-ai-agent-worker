@@ -242,3 +242,5 @@ export function createOkxDemoOrderReconciler({
   }
   return Object.freeze({mode:"demo",readOnly:true,reconcileIntent});
 }
+
+// CI validation branch: no runtime behavior change.
