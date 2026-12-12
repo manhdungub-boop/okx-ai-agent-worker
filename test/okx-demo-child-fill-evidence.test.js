@@ -36,6 +36,14 @@ const validInput = () => ({
   parentFilledSize: "1", observedAt
 });
 
+test("accepts OKX partially_effective algo history state for split TP/SL evidence", () => {
+  const input = validInput();
+  input.algoHistory = { ...algo, state: "partially_effective" };
+  const result = validateDemoChildFillEvidence(input);
+  assert.equal(result.verified, true);
+  assert.equal(result.childOrderCount, 2);
+});
+
 test("validates multiple linked TP/SL child orders and exact fill totals", () => {
   const result = validateDemoChildFillEvidence(validInput());
   assert.equal(result.verified, true);
