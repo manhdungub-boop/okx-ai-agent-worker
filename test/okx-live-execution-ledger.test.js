@@ -35,8 +35,9 @@ const proposal=(instrumentId="BTC-USDT-SWAP",notionalUsdt=20,clientOrderId="cl-1
 };
 const risk=(policyOverride=policy)=>({approved:true,policy:policyOverride,metrics:{marginRequiredUsdt:10,modeledLossUsdt:0.1,modeledLossUnits:"10000000"},snapshot:{observedAt:now,equityUsdt:50,openPositions:[],openOrders:[]}});
 async function prepared(ledger, values={}) {
-  const p=proposal(values.instrumentId,values.notionalUsdt,values.clientOrderId,values.algoClientOrderId);
-  const result=await ledger.createIntent({intentId:values.intentId||"intent-1",proposal:p,riskDecision:risk(),now,expiresAt:now+60000});
+  const p=proposal(values.instrumentId,values.notionalUsdt,values.clientOrderId,values.algoClientOrderId,values.orderType||"limit");
+  const approvedPolicy=values.orderType==="fok"?{...policy,allowedOrderTypes:["limit","fok"]}:policy;
+  const result=await ledger.createIntent({intentId:values.intentId||"intent-1",proposal:p,riskDecision:risk(approvedPolicy),now,expiresAt:now+60000});
   return {result,p};
 }
 
