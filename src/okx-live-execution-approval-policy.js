@@ -18,7 +18,7 @@ const EXPECTED = Object.freeze({
   minLiquidationBufferPct: 0.02,
   roundTripFeeReserveRate: 0.001,
   fundingReserveRate: 0.001,
-  allowedSides: ["long", "short"],
+  allowedSides: [],
   allowedOrderTypes: ["limit"]
 });
 

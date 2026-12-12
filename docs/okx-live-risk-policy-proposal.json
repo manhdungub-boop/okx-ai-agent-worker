@@ -25,10 +25,7 @@
       "BTC-USDT-SWAP",
       "ETH-USDT-SWAP"
     ],
-    "allowedSides": [
-      "long",
-      "short"
-    ],
+    "allowedSides": [],
     "allowedOrderTypes": [
       "limit"
     ],
@@ -50,6 +47,7 @@
   "safety": [
     "Operator approved the stated risk limits for isolated Preview validation only.",
     "The policy is loaded only for read-only status and risk-engine unit validation; it is not wired to a Live order submission route.",
+    "No trade direction is approved; allowedSides is intentionally empty and every order proposal must be rejected until separate explicit approval.",
     "enabled must remain false and notForExecution must remain true; the loader rejects any attempt to change either value.",
     "Live runtime remains writeEnabled=false and order routes remain disabled.",
     "Any missing or incomplete equity, PnL, position, order, market-data or risk snapshot must fail closed.",
