@@ -209,7 +209,7 @@ export function createOkxDemoWorkerAccountClient({
     if (!["effective", "partially_effective", "canceled", "order_failed", "partially_failed"].includes(state)) fail("INVALID_ALGO_HISTORY_STATE");
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail("INVALID_HISTORY_LIMIT");
     for (const [key, value] of [["after", after], ["before", before]]) {
-      if (value !== undefined && (typeof value !== "string" || !/^\\d{1,24}$/.test(value))) fail("INVALID_ALGO_HISTORY_CURSOR");
+      if (value !== undefined && (typeof value !== "string" || !/^\d{1,24}$/.test(value))) fail("INVALID_ALGO_HISTORY_CURSOR");
     }
     if (after !== undefined && before !== undefined && BigInt(after) >= BigInt(before)) fail("INVALID_ALGO_HISTORY_RANGE");
     const params = new URLSearchParams({ instType: "SWAP", instId, ordType, state, limit: String(limit) });
