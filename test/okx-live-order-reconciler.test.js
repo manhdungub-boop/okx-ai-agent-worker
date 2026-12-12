@@ -4,7 +4,7 @@ import { createOkxLiveOrderReconciler } from "../src/okx-live-order-reconciler.j
 
 const now=1800000000000;
 const proposal={
- mode:"live",product:"SWAP",instrumentId:"BTC-USDT-SWAP",direction:"long",side:"long",
+ mode:"live",product:"SWAP",positionMode:"long_short_mode",instrumentId:"BTC-USDT-SWAP",direction:"long",side:"long",
  clientOrderId:"liveOrder0001",algoClientOrderId:"liveProtect0001",
  contractValue:"0.0001",sz:"1",px:"50000",
  tpTriggerPx:"52000",slTriggerPx:"49000"
@@ -38,11 +38,30 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
  return {reconciler,calls};
 }
 const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ordId:"ord-1",
- side:"buy",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
+ side:"buy",posSide:"long",tdMode:"isolated",ordType:"limit",attachAlgoClOrdId:proposal.algoClientOrderId,sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
 const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
  sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
+
+test("freezes when exchange order position side differs from the approved hedge side",async()=>{
+ const {reconciler,calls}=setup({order:{...filledOrder,posSide:"short"},algo:[liveAlgo]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"EXCHANGE_ORDER_POSITION_SIDE_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("freezes when OKX omits the attached TP/SL client ID from the parent order",async()=>{
+ const order={...filledOrder}; delete order.attachAlgoClOrdId;
+ const {reconciler,calls}=setup({order,algo:[liveAlgo]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"EXCHANGE_ORDER_PROTECTION_LINK_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
  const {reconciler,calls}=setup({
