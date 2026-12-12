@@ -29,7 +29,10 @@ export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialE
     if (metrics.source === "OKX_LIVE_DURABLE_STRATEGY_LEDGER" && expectedInitialEquityUsdt === undefined) {
       throw new Error("STRATEGY_RISK_POLICY_CAPITAL_REQUIRED");
     }
-    if (expectedInitialEquityUsdt !== undefined &&
+    // SQLite's local test ledger consumes the trusted initial equity to compute
+    // drawdown but intentionally does not return it. Durable Live ledgers return
+    // their persisted baseline, which must match the operator-approved capital.
+    if (expectedInitialEquityUsdt !== undefined && metrics.source !== "SQLITE_STRATEGY_LEDGER" &&
         (typeof metrics.initialEquityUsdt !== "number" ||
          !Number.isFinite(metrics.initialEquityUsdt) ||
          metrics.initialEquityUsdt !== expectedInitialEquityUsdt)) {

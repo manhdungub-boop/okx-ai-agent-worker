@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createStrategyRiskMetricsProvider} from "../src/strategy-risk-metrics-provider.js";
 
-const metrics={dailyRealizedLossUsdt:0.25,weeklyRealizedLossUsdt:0.75,strategyDrawdownUsdt:1.2,currentEquityUsdt:48.8,equitySnapshotAt:1000,initialEquityUsdt:50,source:"SQLITE_STRATEGY_LEDGER",readOnly:true};
+const metrics={dailyRealizedLossUsdt:0.25,weeklyRealizedLossUsdt:0.75,strategyDrawdownUsdt:1.2,currentEquityUsdt:48.8,equitySnapshotAt:1000,source:"SQLITE_STRATEGY_LEDGER",readOnly:true};
 
-test("passes trusted calendar boundaries and policy capital to the ledger and validates the baseline",async()=>{
+test("passes trusted calendar boundaries and policy capital to SQLite ledger without requiring an omitted return field",async()=>{
  const window={now:2000,dayStart:100,weekStart:0,maxSnapshotAgeMs:30000};
  let received;
  const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:value=>{received=value;return metrics;}},getRiskWindow:async()=>window,initialEquityUsdt:50});
@@ -24,9 +24,10 @@ test("uses a trusted initial-equity value from the risk window when supplied",as
  assert.deepEqual(received,window);
 });
 
-test("rejects a ledger baseline that differs from the approved policy capital",async()=>{
+test("rejects a durable ledger baseline that differs from the approved policy capital",async()=>{
+ const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER",initialEquityUsdt:49.99};
  const provider=createStrategyRiskMetricsProvider({
-  ledger:{getRiskMetrics:()=>({...metrics,initialEquityUsdt:49.99})},
+  ledger:{getRiskMetrics:()=>live},
   getRiskWindow:()=>({now:2000,maxSnapshotAgeMs:30000}),
   initialEquityUsdt:50
  });
@@ -64,7 +65,7 @@ test("fails closed on missing or invalid ledger metrics",async()=>{
 });
 
 test("accepts the separately namespaced Live durable strategy ledger source when capital matches",async()=>{
- const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER"};
+ const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER",initialEquityUsdt:50};
  const provider=createStrategyRiskMetricsProvider({
   ledger:{getRiskMetrics:async()=>live},
   getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:30000}),
