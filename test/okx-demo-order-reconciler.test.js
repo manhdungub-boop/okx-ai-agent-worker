@@ -287,3 +287,49 @@ test("freezes when the pre-entry snapshot contains an existing position in the s
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
+
+test("reconciles a partial TP/SL exit only when attributed exit evidence matches fresh remaining position",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[{...liveAlgo,sz:"0.6"}],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:3.12,marginUsdt:1.56}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.6"}]
+  }),
+  evidenceOverride:{verified:true,activity:{verified:true,historyComplete:true,remainingContracts:"0.6",
+   totalExitSize:"0.4",uniqueTradeCount:2},pending:{verified:true,standardPendingCount:0,algoPendingCount:1}}
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.expectedRemainingContracts,"0.6");
+ assert.equal(calls.recorded[0].observation.attributedExitSize,"0.4");
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
+});
+
+test("reconciles a fully exited parent only with complete close attribution and fresh flat snapshot",async()=>{
+ const closed={...filledOrder,state:"canceled",accFillSz:"1",avgPx:"50000",uTime:String(now-500)};
+ const {reconciler,calls}=setup({
+  order:closed,algo:[],
+  state:riskState({accountSnapshotTimestamp:now,openPositions:[],positionRisk:[]}),
+  evidenceOverride:{verified:true,activity:{verified:true,historyComplete:true,remainingContracts:"0",
+   totalExitSize:"1",uniqueTradeCount:2},pending:{verified:true,standardPendingCount:0,algoPendingCount:0}}
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.expectedRemainingContracts,"0");
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
+});
+
+test("freezes when attributed exits do not match the observed remaining position",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[liveAlgo],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5.2}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]}),
+  evidenceOverride:{verified:true,activity:{verified:true,historyComplete:true,remainingContracts:"0.5",
+   totalExitSize:"0.5",uniqueTradeCount:2},pending:{verified:true,standardPendingCount:0,algoPendingCount:1}}
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
