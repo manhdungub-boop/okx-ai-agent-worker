@@ -16,7 +16,7 @@ const riskState=(overrides={})=>{
  state.positionRisk=state.positionRisk.map(item=>({markPrice:50000,...item}));
  return state;
 };
-function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"234567",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],childOrderReads,history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
+function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"234567",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],childOrderReads,history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,clock:clockOverride,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0,orderLookups:0};
  const ledger={
@@ -46,7 +46,7 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
  };
  const reconciler=createOkxLiveOrderReconciler({
   mode:"live",accountClient,ledger,getRiskState:async()=>{calls.risk++;return state;},
-  clock:()=>now,maxSnapshotAgeMs:5000
+  clock:clockOverride||(()=>now),maxSnapshotAgeMs:5000
  });
  return {reconciler,calls};
 }
@@ -218,6 +218,29 @@ test("live OCO with spawned child order IDs is not verified as ongoing protectio
 });
 
 
+test("freezes when the position snapshot expires during the final OCO child reread",async()=>{
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
+  cTime:String(now-1000),uTime:String(now-500),state:"live",side:"sell",tdMode:"isolated",
+  posSide:"long",sz:"1",accFillSz:"0"};
+ const callsClock={childOrderLookups:0};
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
+  childOrders:[child],childOrderReads:[[child],[child]],
+  state:riskState({
+   accountSnapshotTimestamp:now-4500,
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+  }),
+  clock:()=>calls.childOrderLookups>=2?now+1000:now
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FRESH_RECONCILED_POSITION_STATE_REQUIRED");
+ assert.equal(calls.childOrderLookups,2);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
 test("freezes when an OCO child changes after verification or loses strict snapshot ordering before commit",async()=>{
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
   algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
