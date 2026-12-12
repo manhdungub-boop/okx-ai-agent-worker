@@ -178,7 +178,8 @@ export function createOkxDemoOrderReconciler({
       // The account position is an aggregate, not an order-sized lot. Once a
       // fresh snapshot includes the exchange order update, any positive same-side
       // position is reflected exposure; TP/SL must still match its current size.
-      let positionReconciled=snapshotIncludesOrderUpdate && (hasFills
+      const expectedExposure=compareDecimal(expectedRemainingContracts,"0")>0;
+      let positionReconciled=snapshotIncludesOrderUpdate && (expectedExposure
         ? !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
         : !positionRisk && positionNotionalUsdt===0);
       // positions-history has no order/client-order identifier. Similar
