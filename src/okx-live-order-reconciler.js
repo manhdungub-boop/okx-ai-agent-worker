@@ -145,6 +145,7 @@ export function createOkxLiveOrderReconciler({
 
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
+      if (proposal.orderType === "fok" && !hasFills && algoResult.data.length !== 0) fail("FOK_UNEXPECTED_ATTACHED_ALGO_WITHOUT_FILL");
       const riskState=await getRiskState();
       const now=clock();
       if(!riskState||riskState.mode!=="live"||riskState.readOnly!==true||
