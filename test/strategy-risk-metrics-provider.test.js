@@ -64,6 +64,16 @@ test("fails closed on missing or invalid ledger metrics",async()=>{
  await assert.rejects(()=>provider(),/STRATEGY_RISK_METRICS_INVALID/);
 });
 
+test("preserves the ledger 30-second freshness default when a custom window omits it",async()=>{
+ const provider=createStrategyRiskMetricsProvider({
+  ledger:{getRiskMetrics:async()=>metrics},
+  getRiskWindow:async()=>({now:2000,dayStart:100,weekStart:0}),
+  clock:()=>2000
+ });
+ const result=await provider();
+ assert.equal(result.equitySnapshotAt,1000);
+});
+
 test("rejects an equity snapshot that becomes stale while the ledger RPC is in flight",async()=>{
  let now=2000;
  const provider=createStrategyRiskMetricsProvider({

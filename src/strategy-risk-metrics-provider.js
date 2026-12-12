@@ -40,13 +40,16 @@ export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialE
       throw new Error("STRATEGY_RISK_POLICY_MISMATCH");
     }
 
-    if (!Number.isSafeInteger(window.maxSnapshotAgeMs) || window.maxSnapshotAgeMs < 0) {
+    // Keep the same 30-second default used by SQLite and Durable Object ledgers
+    // when a trusted custom window omits the optional freshness override.
+    const maxSnapshotAgeMs = window.maxSnapshotAgeMs === undefined ? 30000 : window.maxSnapshotAgeMs;
+    if (!Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 0) {
       throw new Error("RISK_WINDOW_INVALID");
     }
     const snapshotCheckedAt = clock();
     const snapshotAgeMs = snapshotCheckedAt - metrics.equitySnapshotAt;
     if (!Number.isSafeInteger(snapshotCheckedAt) || snapshotCheckedAt <= 0 ||
-        snapshotAgeMs < 0 || snapshotAgeMs > window.maxSnapshotAgeMs) {
+        snapshotAgeMs < 0 || snapshotAgeMs > maxSnapshotAgeMs) {
       throw new Error("EQUITY_SNAPSHOT_STALE");
     }
 

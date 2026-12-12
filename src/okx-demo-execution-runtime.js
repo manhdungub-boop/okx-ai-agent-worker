@@ -147,7 +147,7 @@ export async function createOkxDemoExecutionRuntime({
   const now=clock();if(!Number.isSafeInteger(now)||now<=0)fail("INVALID_RISK_WINDOW_CLOCK");
   return vnRiskWindow(now,baseline.equityUsdt);
  };
- const getStrategyRiskMetrics=createStrategyRiskMetricsProvider({ledger,getRiskWindow});
+ const getStrategyRiskMetrics=createStrategyRiskMetricsProvider({ledger,getRiskWindow,clock});
  const riskStateProvider=createOkxDemoRiskStateProvider({
   mode:"demo",accountClient,publicClient,getStrategyRiskMetrics,clock,
   maxMarketDataAgeMs:policy.maxMarketDataAgeMs,maxAccountSnapshotAgeMs:5000,maxLeverage:policy.maxLeverage
