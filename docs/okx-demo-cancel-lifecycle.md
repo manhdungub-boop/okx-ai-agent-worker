@@ -14,6 +14,19 @@ Source: https://www.okx.com/en-sg/help/okx-announcement-on-optimizing-order-plac
 
 Therefore, do not assume that a partially filled parent has no protective algo order. Always query the attached algo independently and verify its actual state, trigger parameters, and size against the independently reconciled position. Do not infer protection from the parent order state or from the original requested size.
 
+## Documentation discrepancy and verification requirement
+
+The current OKX API reference text still contains legacy wording that attached TP/SL is generated only after the parent order is fully filled. This conflicts with OKX's 1 July 2026 announcement above, which explicitly changes behavior for a partially filled parent whose remaining quantity is canceled. Treat the dated announcement as the documented behavior update, but do not treat either static document as proof of the current Demo account's runtime behavior.
+
+Before enabling any automated partial-fill recovery, run an isolated Demo integration test with a small, non-production test order and verify all of the following from independent private reads:
+- parent order reaches a terminal state with non-zero `accFillSz`
+- attached algo order exists and its actual state is active/effective
+- attached algo size equals the actual position contracts
+- TP and SL trigger parameters, trigger types, position side, and instrument match the approved intent
+- no Split TP configuration is present, or its distinct lifecycle is separately tested
+
+If Demo observations contradict the announcement, keep the partial-fill path frozen and investigate with OKX support; never infer protection from the announcement alone.
+
 ## Required sequence
 
 1. Authenticate the same-origin reviewer request and bind it to an existing Demo intent.
