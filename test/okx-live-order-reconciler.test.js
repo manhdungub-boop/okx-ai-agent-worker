@@ -26,11 +26,17 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
   async getFreeze(){return {frozen:recordedFrozen};},
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
  };
- const defaultFillHistory=(orderRows||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
-  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(9000-index),tradeId:"trade-"+index,
+ const parentFills=(orderRows||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
+  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(9000-index),tradeId:"parent-trade-"+index,
   ordId:row.ordId,clOrdId:activeProposal.clientOrderId,side:row.side,posSide:row.posSide,
   fillSz:row.accFillSz,fillPx:row.avgPx,ts:String(Number(row.cTime)+1)
  }));
+ const childFills=(childOrders||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
+  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(8000-index),tradeId:"child-trade-"+index,
+  ordId:row.ordId,clOrdId:row.clOrdId,side:row.side,posSide:row.posSide,
+  fillSz:row.accFillSz,fillPx:"51000",ts:String(Number(row.cTime||now-900)+1)
+ }));
+ const defaultFillHistory=[...parentFills,...childFills];
  const accountClient={
   async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;if(fillsPages){const page=fillsPages[calls.fillHistoryLookups-1]||[];if(calls.fillHistoryLookups>1)assert.equal(after,fillsPages[calls.fillHistoryLookups-2].at(-1)?.billId);return tagged(page);}return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
   async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);calls.orderLookups++;const rows=Array.isArray(orderRows[0])?orderRows[Math.min(calls.orderLookups-1,orderRows.length-1)]:orderRows;return tagged(rows);},
@@ -211,14 +217,19 @@ test("live OCO with spawned child order IDs is not verified as ongoing protectio
  assert.equal(calls.recorded[0].observation.protectionVerified,false);
 });
 
-test("effective TP/SL with canceled spawned child order is not verified as protection",async()=>{
+test("effective OCO with a canceled child and no active residual protection freezes",async()=>{
+ const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  state:"canceled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[{...liveAlgo,state:"effective"}],
-  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"canceled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],
+  order:filledOrder,algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]}],
+  childOrders:[child],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
- await reconciler.reconcileIntent("intent-1");
- assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_CHILD_RESIDUAL_NOT_PROTECTED");
+ assert.equal(calls.recorded.length,0);
 });
 
 test("partial fill without active protection is recorded for fail-closed freeze",async()=>{
@@ -333,34 +344,68 @@ test("rejects invalid mode and incomplete dependencies",()=>{
  assert.throws(()=>createOkxLiveOrderReconciler({mode:"demo"}),/LIVE_MODE_REQUIRED/);
 });
 
-test("effective TP/SL with one canceled spawned child is not verified while another child remains live",async()=>{
- const algo={...liveAlgo,state:"effective",ordIdList:["child-tp","child-sl"]};
+test("effective OCO verifies one active child covering the residual while its sibling is canceled",async()=>{
+ const base={instId:proposal.instrumentId,clOrdId:"childClient0001",source:"7",
+  algoClOrdId:proposal.algoClientOrderId,cTime:String(now-1000),uTime:String(now-500),
+  side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
+ const algo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-tp","child-sl"]};
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[algo],
   childOrders:[
-   {instId:proposal.instrumentId,ordId:"child-tp",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"},
-   {instId:proposal.instrumentId,ordId:"child-sl",state:"canceled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}
+   {...base,ordId:"child-tp",state:"live"},
+   {...base,clOrdId:"childClient0002",ordId:"child-sl",state:"canceled"}
   ],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
- await reconciler.reconcileIntent("intent-1");
- assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.protectionVerified,true);
 });
 
-test("triggered OCO with partial child fill freezes until the close fill is independently attributed",async()=>{
+test("attributes a partial TP child fill and verifies the remaining active close quantity",async()=>{
  const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
+ const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  state:"partially_filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0.4"};
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[triggeredAlgo],
-  childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"partially_filled",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.4"}],
+  order:filledOrder,algo:[triggeredAlgo],childOrders:[child],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:3.1,marginUsdt:1.55}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.6"}]})
  });
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
- assert.equal(calls.recorded.length,0);
- assert.equal(calls.frozen.length,1);
+ assert.equal(result.status,"RECONCILED");
+ const observation=calls.recorded[0].observation;
+ assert.equal(observation.ocoChildAttribution.childFilledSize,"0.4");
+ assert.equal(observation.ocoChildAttribution.residualContracts,"0.6");
+ assert.equal(observation.positionReconciled,true);
+ assert.equal(observation.protectionVerified,true);
 });
 
+
+
+test("attributes a fully filled TP child and accepts a fresh flat position snapshot",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
+ const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
+  state:"filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"1"};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child],state:riskState()});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.ocoChildAttribution.residualContracts,"0");
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
+ assert.equal(calls.recorded[0].observation.protectionVerified,false);
+});
+
+test("rejects an OCO child order that is not linked to the approved attached algo",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
+ const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+  algoClOrdId:"unrelatedAlgo0001",source:"7",cTime:String(now-1000),uTime:String(now-500),
+  state:"live",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_CHILD_IDENTITY_INVALID");
+ assert.equal(calls.recorded.length,0);
+});
 
 test("reconciles the approved long side when both hedge-mode sides exist for one instrument",async()=>{
  const {reconciler,calls}=setup({
