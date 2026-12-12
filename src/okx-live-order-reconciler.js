@@ -130,7 +130,7 @@ export function createOkxLiveOrderReconciler({
       }
       const filledSize=order.accFillSz;
       const hasFills=compareDecimal(filledSize,"0")>0;
-      if (proposal.orderType === "fok" && hasFills && (state !== "FILLED" || compareDecimal(filledSize,order.sz)!==0)) fail("FOK_PARTIAL_FILL_UNEXPECTED");
+      if (proposal.orderType === "fok" && ((state === "FILLED" && !hasFills) || (hasFills && (state !== "FILLED" || compareDecimal(filledSize,order.sz)!==0)))) fail("FOK_FILL_STATE_MISMATCH");
       let averagePrice="0";
       if(hasFills) {
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
