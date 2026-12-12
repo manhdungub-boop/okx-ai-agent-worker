@@ -30,7 +30,7 @@ function fill(ordId, tradeId, billId, size) {
 function tagged(data) {
   return {mode:"demo",readOnly:true,source:"OKX_DEMO_PRIVATE_REST",data};
 }
-function clientFor({pagesByOrder, orders=[child("20001","0.4"),child("20002","0.6")], algoRow=algo}={}) {
+function clientFor({pagesByOrder = {}, orders=[child("20001","0.4"),child("20002","0.6")], algoRow=algo}={}) {
   const calls=[];
   return {
     calls,
