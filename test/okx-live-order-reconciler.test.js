@@ -187,22 +187,19 @@ test("freezes when same-side position exceeds this intent's cumulative fills",as
  assert.equal(calls.frozen[0].reason,"RECONCILIATION_FAILED");
 });
 
-test("reconciles a partially reduced same-side position when the remaining quantity stays protected",async()=>{
+test("freezes a smaller remaining position even when TP/SL matches that smaller size",async()=>{
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[{...liveAlgo,sz:"0.5"}],childOrders:[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0.5"}],
+  order:filledOrder,algo:[{...liveAlgo,sz:"0.5"}],
   state:riskState({
    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.6,marginUsdt:1.3}],
    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.5"}]
   })
  });
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"RECONCILED");
- const observation=calls.recorded[0].observation;
- assert.equal(observation.positionReconciled,true);
- assert.equal(observation.protectionVerified,true);
- assert.equal(observation.reconciledFilledNotionalUsdt,observation.cumulativeFilledNotionalUsdt);
- assert.equal(observation.positionNotionalUsdt,2.5);
- assert.equal(calls.frozen.length,0);
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
 });
 test("live OCO with spawned child order IDs is not verified as ongoing protection",async()=>{
  const {reconciler,calls}=setup({
