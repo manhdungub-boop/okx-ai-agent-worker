@@ -114,7 +114,7 @@ const validPolicy = p =>
   nonNegative(p.minLiquidationBufferPct) &&
   nonNegative(p.roundTripFeeReserveRate) && nonNegative(p.fundingReserveRate) &&
   Array.isArray(p.allowedInstruments) && p.allowedInstruments.length > 0 &&
-  Array.isArray(p.allowedSides) && p.allowedSides.length > 0 &&
+  Array.isArray(p.allowedSides) &&
   Array.isArray(p.allowedOrderTypes) && p.allowedOrderTypes.length > 0 &&
   Array.isArray(p.allowedMarginModes) && p.allowedMarginModes.length > 0;
 
