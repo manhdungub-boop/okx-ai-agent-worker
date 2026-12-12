@@ -2,7 +2,7 @@
  * Adapts the durable strategy ledger to the risk-state provider contract.
  * Calendar boundaries and starting equity must come from trusted host policy.
  */
-export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialEquityUsdt,clock=()=>Date.now()}={})
+export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialEquityUsdt,clock=()=>Date.now()}={}) {
   if (!ledger || typeof ledger.getRiskMetrics !== "function") throw new Error("STRATEGY_LEDGER_REQUIRED");
   if (typeof getRiskWindow !== "function") throw new Error("TRUSTED_RISK_WINDOW_PROVIDER_REQUIRED");
   if (typeof clock !== "function") throw new Error("STRATEGY_RISK_CLOCK_REQUIRED");
