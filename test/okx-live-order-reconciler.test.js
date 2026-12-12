@@ -16,16 +16,22 @@ const riskState=(overrides={})=>{
  state.positionRisk=state.positionRisk.map(item=>({markPrice:50000,...item}));
  return state;
 };
-function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
+function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],fillsHistory,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
- const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0};
+ const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0};
  const ledger={
   async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal:activeProposal};},
   async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:recordedState||input.observation.state,scopeFrozen:recordedFrozen};},
   async freezeScope(input){calls.frozen.push(input);return {frozen:true};},
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
  };
+ const defaultFillHistory=(orderRows||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
+  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(9000-index),tradeId:"trade-"+index,
+  ordId:row.ordId,clOrdId:activeProposal.clientOrderId,side:row.side,posSide:row.posSide,
+  fillSz:row.accFillSz,fillPx:row.avgPx,ts:String(Number(row.cTime)+1)
+ }));
  const accountClient={
+  async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
   async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);return tagged(orderRows);},
   async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);return tagged(algo);},
   async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
@@ -413,4 +419,40 @@ test("an unfilled long intent ignores an unrelated existing short hedge position
  assert.equal(observation.positionNotionalUsdt,0);
  assert.equal(observation.protectionVerified,false);
  assert.equal(calls.frozen.length,0);
+});
+
+test("verifies cumulative order fills against independently fetched private fills history",async()=>{
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],state:riskState({
+  openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+  positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+ })});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.fillHistoryLookups,1);
+ assert.equal(calls.recorded[0].observation.fillHistoryVerified,true);
+ assert.equal(calls.recorded[0].observation.fillHistoryPages,1);
+});
+
+test("freezes when independently fetched fills do not sum to the order cumulative fill size",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
+  ordId:"ord-1",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_TOTAL_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("freezes when a matching exchange order fill carries a different client order identity",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
+  ordId:"ord-1",clOrdId:"anotherOrder0001",side:"buy",posSide:"long",
+  fillSz:"1",fillPx:"50000",ts:String(now-1500)}];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
 });
