@@ -30,9 +30,9 @@ test("Workers account client reads only Demo balance and account-position-risk e
     assert.equal(init.redirect, "error");
     assert.equal(init.headers["x-simulated-trading"], "1");
     if (url.endsWith("/api/v5/account/balance")) {
-      return response([{ details: [{ ccy: "USDT", cashBal: "50", uTime: "1800000000000" }] }]);
+      return response([{ details: [{ ccy: "USDT", cashBal: "50", uTime: "123456789" }] }]);
     }
-    return response([{ ts: "1800000000000", balData: [{ ccy: "USDT", eq: "50" }], posData: [] }]);
+    return response([{ ts: "123456789", balData: [{ ccy: "USDT", eq: "50" }], posData: [] }]);
   });
 
   const balance = await client.getBalance();
@@ -83,12 +83,12 @@ test("Workers account client imports validated Demo fills and funding history th
   const parsed=new URL(url);
   if(parsed.pathname==="/api/v5/trade/fills-history")return response([{
    instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
-   billId:"9001",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"-1.25",
+   billId:"9001",tradeId:"trade-1",fillTime:"123456789",fillPnl:"-1.25",
    fee:"-0.05",feeCcy:"USDT",posSide:"net",subType:"1"
   }]);
   if(parsed.pathname==="/api/v5/account/bills-archive")return response([{
    instType:"SWAP",instId:"ETH-USDT-SWAP",billId:"8001",type:"8",ccy:"USDT",
-   mgnMode:"isolated",subType:"173",ts:"1800000000000",balChg:"-0.02",pnl:"-0.02"
+   mgnMode:"isolated",subType:"173",ts:"123456789",balChg:"-0.02",pnl:"-0.02"
   }]);
   throw new Error("UNEXPECTED_HISTORY_ENDPOINT");
  });
@@ -113,7 +113,7 @@ test("Demo fills history scopes records to an exact exchange order ID",async()=>
   assert.equal(parsed.searchParams.get("ordId"),"123456789");
   return response([{
    instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
-   billId:"9001",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"0",
+   billId:"9001",tradeId:"trade-1",fillTime:"123456789",fillPnl:"0",
    fee:"-0.01",feeCcy:"USDT",posSide:"net",subType:"1"
   }]);
  });
@@ -123,7 +123,7 @@ test("Demo fills history scopes records to an exact exchange order ID",async()=>
  await assert.rejects(()=>client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"bad"}),/INVALID_HISTORY_ORDER_ID/);
  const mismatch=createClient(async()=>response([{
   instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"987654321",clOrdId:"otherOrder",
-  billId:"9002",tradeId:"trade-2",fillTime:"1800000000000",fillPnl:"0",
+  billId:"9002",tradeId:"trade-2",fillTime:"123456789",fillPnl:"0",
   fee:"-0.01",feeCcy:"USDT",posSide:"net",subType:"1"
  }]));
  await assert.rejects(()=>mismatch.client.getFillsHistory({instId:"BTC-USDT-SWAP",ordId:"123456789"}),/OKX_DEMO_FILL_HISTORY_INVALID/);
@@ -132,13 +132,13 @@ test("Demo fills history scopes records to an exact exchange order ID",async()=>
 test("Workers account client rejects malformed fills and funding history records",async()=>{
  const badFill=createClient(async()=>response([{
   instType:"SWAP",instId:"BTC-USDT-SWAP",ordId:"123456789",clOrdId:"demoOrder0001",
-  billId:"bad",tradeId:"trade-1",fillTime:"1800000000000",fillPnl:"-1",
+  billId:"bad",tradeId:"trade-1",fillTime:"123456789",fillPnl:"-1",
   fee:"-0.1",feeCcy:"USDT",posSide:"net",subType:"1"
  }]));
  await assert.rejects(()=>badFill.client.getFillsHistory({instId:"BTC-USDT-SWAP"}),/OKX_DEMO_FILL_HISTORY_INVALID/);
  const badFunding=createClient(async()=>response([{
   instType:"SWAP",instId:"BTC-USDT-SWAP",billId:"9001",type:"8",ccy:"USDT",
-  mgnMode:"isolated",subType:"173",ts:"1800000000000",balChg:"0.02",pnl:"0.02"
+  mgnMode:"isolated",subType:"173",ts:"123456789",balChg:"0.02",pnl:"0.02"
  }]));
  await assert.rejects(()=>badFunding.client.getFundingBillsHistory({instId:"BTC-USDT-SWAP"}),/OKX_DEMO_FUNDING_SIGN_MISMATCH/);
  await assert.rejects(()=>badFill.client.getFillsHistory({instId:"BTC-USDT-SWAP",after:"bad"}),/INVALID_HISTORY_CURSOR/);
@@ -290,8 +290,8 @@ test("Demo account client reads bounded attached-algo history by instrument, typ
     assert.equal(parsed.searchParams.get("instId"), "BTC-USDT-SWAP");
     assert.equal(parsed.searchParams.get("ordType"), "conditional");
     assert.equal(parsed.searchParams.get("state"), "effective");
-    assert.equal(parsed.searchParams.get("after"), "1800000000000");
-    assert.equal(parsed.searchParams.get("before"), "1800000005000");
+    assert.equal(parsed.searchParams.get("after"), "123456789");
+    assert.equal(parsed.searchParams.get("before"), "123456799");
     assert.equal(parsed.searchParams.get("limit"), "50");
     return response([{
       instId: "BTC-USDT-SWAP", ordType: "conditional", algoId: "123456789",
@@ -301,7 +301,7 @@ test("Demo account client reads bounded attached-algo history by instrument, typ
   });
   const result = await client.getAlgoOrdersHistory({
     instId: "BTC-USDT-SWAP", ordType: "conditional", state: "effective",
-    after: "1800000000000", before: "1800000005000", limit: 50
+    after: "123456789", before: "123456799", limit: 50
   });
   assert.equal(result.data[0].algoClOrdId, "demoProtect0001");
   assert.deepEqual(result.data[0].ordIdList, ["987654321"]);
@@ -317,7 +317,7 @@ test("Demo account client rejects malformed algo history filters and mismatched 
   await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective" }), /OKX_DEMO_ALGO_HISTORY_INVALID/);
   assert.equal(calls.length, 1);
   await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "unknown" }), /INVALID_ALGO_HISTORY_STATE/);
-  await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "1" }), /INVALID_ALGO_HISTORY_TIMESTAMP/);
-  await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "1800000005000", before: "1800000000000" }), /INVALID_ALGO_HISTORY_RANGE/);
+  await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "1" }), /INVALID_ALGO_HISTORY_CURSOR/);
+  await assert.rejects(() => client.getAlgoOrdersHistory({ instId: "BTC-USDT-SWAP", state: "effective", after: "123456799", before: "123456789" }), /INVALID_ALGO_HISTORY_RANGE/);
   assert.equal(calls.length, 1);
 });
