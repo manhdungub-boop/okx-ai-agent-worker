@@ -184,9 +184,24 @@ export function createOkxLiveOrderReconciler({
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
-      const fillHistory=hasFills
-        ? await verifyCumulativeFills({accountClient,order,proposal,now:clock()})
-        : Object.freeze({verified:true,filledSize:"0",pages:0});
+      let fillHistory=Object.freeze({verified:true,filledSize:"0",pages:0});
+      if(hasFills) {
+        try {
+          fillHistory=await verifyCumulativeFills({accountClient,order,proposal,now:clock()});
+        } catch(error) {
+          // OKX order state and fills history are separate reads. If the parent
+          // order was updated moments ago, a fill may land between those reads.
+          // Defer once through the ledger's normal retry path; if the mismatch
+          // persists beyond this short settling window, the existing fail-closed
+          // path freezes the scope. Other integrity failures are never deferred.
+          if(error?.message==="ORDER_FILL_TOTAL_MISMATCH" && clock()-orderUpdatedAt<=10_000) {
+            const deferredAt=clock();
+            await ledger.deferReconciliation({intentId,reason:"ORDER_FILL_HISTORY_SETTLING",now:deferredAt,retryAfterMs:15_000});
+            return Object.freeze({status:"FILL_HISTORY_PENDING",intentId,scopeFrozen:false,reason:"ORDER_FILL_HISTORY_SETTLING"});
+          }
+          throw error;
+        }
+      }
       const cumulativeFilledNotionalUsdt=hasFills
         ? moneyProduct([filledSize,proposal.contractValue,averagePrice]) : 0;
       const terminal=["FILLED","CANCELED","REJECTED"].includes(state);

@@ -433,14 +433,31 @@ test("verifies cumulative order fills against independently fetched private fill
  assert.equal(calls.recorded[0].observation.fillHistoryPages,1);
 });
 
-test("freezes when independently fetched fills do not sum to the order cumulative fill size",async()=>{
+test("defers a fill-history total mismatch while the parent order is still settling",async()=>{
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
   fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
  const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.scopeFrozen,false);
+ assert.equal(calls.deferred.length,1);
+ assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_SETTLING");
+ assert.equal(calls.deferred[0].retryAfterMs,15000);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("freezes when a stale order still disagrees with independently fetched fills",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
+ const staleOrder={...filledOrder,cTime:String(now-30000),uTime:String(now-20000)};
+ const {reconciler,calls}=setup({order:staleOrder,algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.reason,"ORDER_FILL_TOTAL_MISMATCH");
+ assert.equal(calls.deferred.length,0);
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
