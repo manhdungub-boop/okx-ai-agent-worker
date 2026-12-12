@@ -182,14 +182,14 @@ async function recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,proposa
     }
     const child=result.data[0];
     const createdAt=Number(child?.cTime),updatedAt=Number(child?.uTime);
+    if(updatedAt>=riskSnapshotTimestamp) fail("OCO_CHILD_SNAPSHOT_ORDER_UNPROVEN");
     if(!child||child.ordId!==expected.ordId||child.instId!==proposal.instrumentId||
         child.clOrdId!==expected.clOrdId||child.source!=="7"||
         child.algoClOrdId!==proposal.algoClientOrderId||
         child.side!==(parentOrder.side==="buy"?"sell":"buy")||
         child.posSide!==parentOrder.posSide||child.tdMode!=="isolated"||
         child.ordType!=="market"||child.isTpLimit==="true"||
-        createdAt!==expected.createdAt||updatedAt!==expected.updatedAt||
-        updatedAt>riskSnapshotTimestamp||updatedAt>now||
+        createdAt!==expected.createdAt||updatedAt!==expected.updatedAt||updatedAt>now||
         child.state!==expected.state||child.sz!==expected.sz||child.accFillSz!==expected.accFillSz) {
       fail("OCO_CHILD_CHANGED_DURING_RECONCILIATION");
     }
@@ -374,8 +374,8 @@ export function createOkxLiveOrderReconciler({
           !Array.isArray(riskState.openPositions)||!Array.isArray(riskState.positionRisk)) {
         fail("FRESH_RECONCILED_POSITION_STATE_REQUIRED");
       }
-      if(ocoChildren && ocoChildren.latestChildUpdate>riskState.accountSnapshotTimestamp) {
-        fail("OCO_CHILD_UPDATED_AFTER_POSITION_SNAPSHOT");
+      if(ocoChildren && ocoChildren.latestChildUpdate>=riskState.accountSnapshotTimestamp) {
+        fail("OCO_CHILD_SNAPSHOT_ORDER_UNPROVEN");
       }
       const matchingRisk=riskState.positionRisk.filter(p=>p.instrumentId===proposal.instrumentId);
       const matchingPositions=riskState.openPositions.filter(p=>p.instrumentId===proposal.instrumentId);
