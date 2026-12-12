@@ -565,3 +565,5 @@ test("fails closed when the fill-history pagination budget is exhausted before r
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
+
+// Validation-only marker: source behavior is unchanged from PR #75.
