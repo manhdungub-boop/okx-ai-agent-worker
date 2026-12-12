@@ -27,16 +27,16 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
  };
  const parentFills=(orderRows||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
-  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(9000-index),tradeId:"parent-trade-"+index,
+  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(8000-index),tradeId:"parent-trade-"+index,
   ordId:row.ordId,clOrdId:activeProposal.clientOrderId,side:row.side,posSide:row.posSide,
   fillSz:row.accFillSz,fillPx:row.avgPx,ts:String(Number(row.cTime)+1)
  }));
  const childFills=(childOrders||[]).filter(row=>row&&Number(row.accFillSz)>0).map((row,index)=>({
-  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(8000-index),tradeId:"child-trade-"+index,
+  instType:"SWAP",instId:activeProposal.instrumentId,billId:String(9000-index),tradeId:"child-trade-"+index,
   ordId:row.ordId,clOrdId:row.clOrdId,side:row.side,posSide:row.posSide,
   fillSz:row.accFillSz,fillPx:"51000",ts:String(Number(row.cTime||now-900)+1)
  }));
- const defaultFillHistory=[...parentFills,...childFills];
+ const defaultFillHistory=[...childFills,...parentFills];
  const accountClient={
   async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;if(fillsPages){const page=fillsPages[calls.fillHistoryLookups-1]||[];if(calls.fillHistoryLookups>1)assert.equal(after,fillsPages[calls.fillHistoryLookups-2].at(-1)?.billId);return tagged(page);}return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
   async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);calls.orderLookups++;const rows=Array.isArray(orderRows[0])?orderRows[Math.min(calls.orderLookups-1,orderRows.length-1)]:orderRows;return tagged(rows);},
