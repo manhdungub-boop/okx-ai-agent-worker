@@ -14,13 +14,13 @@ on:
     branches:
       - "main"
       - "preview/**"
-  workflow_dispatch:
     paths:
       - "src/**"
       - "test/**"
       - "package.json"
       - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
