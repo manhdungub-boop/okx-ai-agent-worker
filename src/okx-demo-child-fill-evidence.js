@@ -55,7 +55,7 @@ export function validateDemoChildFillEvidence({
   if (!algoHistory || algoHistory.instId !== proposal.instrumentId ||
       algoHistory.algoClOrdId !== proposal.algoClientOrderId ||
       !ID.test(algoHistory.algoId || "") ||
-      !["effective", "canceled", "order_failed", "partially_failed"].includes(algoHistory.state) ||
+      !["effective", "partially_effective", "canceled", "order_failed", "partially_failed"].includes(algoHistory.state) ||
       !timestamp(String(algoHistory.cTime)) || !timestamp(String(algoHistory.uTime)) ||
       Number(algoHistory.cTime) > Number(algoHistory.uTime) ||
       Number(algoHistory.uTime) > Number(observedAt) ||
