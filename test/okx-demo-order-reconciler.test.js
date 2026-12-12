@@ -34,7 +34,7 @@ function setup({order,algo=[],history=[],state=riskState(),orderRows=[order],rec
  return {reconciler,calls};
 }
 const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ordId:"ord-1",
- side:"buy",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
+ side:"buy",posSide:"long",reduceOnly:"false",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
 const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"effective",
@@ -216,6 +216,20 @@ test("freezes a larger aggregate same-side position instead of attributing it to
  assert.equal(calls.frozen.length,1);
 });
 
+test("freezes when parent order position side does not match the approved direction",async()=>{
+ const {reconciler,calls}=setup({order:{...filledOrder,posSide:"short"}});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"EXCHANGE_ORDER_DOES_NOT_MATCH_APPROVED_INTENT");
+ assert.equal(calls.frozen.length,1);
+});
+test("freezes when the parent entry order is unexpectedly reduce-only",async()=>{
+ const {reconciler,calls}=setup({order:{...filledOrder,reduceOnly:"true"}});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"EXCHANGE_ORDER_DOES_NOT_MATCH_APPROVED_INTENT");
+ assert.equal(calls.frozen.length,1);
+});
 test("rejects invalid mode and incomplete dependencies",()=>{
  assert.throws(()=>createOkxDemoOrderReconciler({mode:"live"}),/DEMO_MODE_REQUIRED/);
 });
