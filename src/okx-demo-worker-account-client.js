@@ -13,7 +13,8 @@ function fail(code) { throw new Error(code); }
 
 async function readJsonResponse(response) {
   if (!response || response.status !== 200 || response.ok !== true) {
-    fail("OKX_DEMO_HTTP_ERROR");
+    const status=response?.status;
+    fail(Number.isInteger(status)&&status>=100&&status<=599?`OKX_DEMO_HTTP_STATUS_${status}`:"OKX_DEMO_HTTP_ERROR");
   }
   const contentType = response.headers?.get?.("content-type") ?? "";
   if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
@@ -35,7 +36,8 @@ async function readJsonResponse(response) {
     fail("OKX_DEMO_JSON_INVALID");
   }
   if (!body || body.code !== "0" || !Array.isArray(body.data)) {
-    fail("OKX_DEMO_API_ERROR");
+    const apiCode=typeof body?.code==="string"&&/^\d{1,12}$/.test(body.code)?body.code:null;
+    fail(apiCode?`OKX_DEMO_API_CODE_${apiCode}`:"OKX_DEMO_API_ERROR");
   }
   return body.data;
 }
@@ -56,7 +58,14 @@ export function createOkxDemoWorkerAccountClient({
   }
 
   async function get(path) {
-    const headers = await signer.signGet(path);
+    let headers;
+    try {
+      headers = await signer.signGet(path);
+    } catch (error) {
+      const message = typeof error?.message === "string" ? error.message : "";
+      if (/^OKX_DEMO_[A-Z0-9_]{1,48}$/.test(message)) throw error;
+      fail("OKX_DEMO_SIGNING_RUNTIME_ERROR");
+    }
     const controller = new AbortController();
     let timer;
     try {
@@ -69,13 +78,31 @@ export function createOkxDemoWorkerAccountClient({
       // Keep the timeout active through response-body consumption and JSON parsing,
       // not merely until fetch() returns the response headers.
       const operation = (async () => {
-        const response = await fetchImpl(API_BASE + path, {
-          method: "GET",
-          headers,
-          redirect: "error",
-          signal: controller.signal
-        });
-        return await readJsonResponse(response);
+        let response;
+        try {
+          response = await fetchImpl(API_BASE + path, {
+            method: "GET",
+            headers,
+            redirect: "error",
+            signal: controller.signal
+          });
+        } catch (error) {
+          // Keep the diagnostic bounded to fixed identifiers. Never return the runtime
+          // exception message because it may contain URLs, headers, or other details.
+          const name = typeof error?.name === "string" ? error.name : "";
+          const message = typeof error?.message === "string" ? error.message.toLowerCase() : "";
+          if (name === "AbortError") fail("OKX_DEMO_FETCH_ABORTED");
+          if (name === "TypeError" && /redirect/.test(message)) fail("OKX_DEMO_REDIRECT_BLOCKED");
+          if (name === "TypeError") fail("OKX_DEMO_FETCH_TYPE_ERROR");
+          fail("OKX_DEMO_FETCH_RUNTIME_ERROR");
+        }
+        try {
+          return await readJsonResponse(response);
+        } catch (error) {
+          const message = typeof error?.message === "string" ? error.message : "";
+          if (/^OKX_DEMO_[A-Z0-9_]{1,48}$/.test(message)) throw error;
+          fail("OKX_DEMO_RESPONSE_READ_ERROR");
+        }
       })();
       return await Promise.race([operation, timeout]);
     } finally {

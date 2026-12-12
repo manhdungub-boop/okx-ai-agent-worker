@@ -137,6 +137,106 @@ test("authenticated read-only account health verifies Demo private REST without 
 });
 
 
+test("authenticated account health returns only a safe diagnostic code for an OKX API rejection",async()=>{
+ const calls=[],now=1800000000000,sessionSecret="s".repeat(43);
+ const session={subject:"reviewer-subject",absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000};
+ const env=oauthEnv({
+  OKX_DEMO_EXECUTION_ENABLED:"false",
+  OKX_DEMO_API_KEY:"demo-key",OKX_DEMO_SECRET_KEY:"demo-secret",OKX_DEMO_PASSPHRASE:"demo-passphrase",
+  OKX_DEMO_EXECUTION_LEDGER:{
+   idFromName(name){assert.equal(name,"okx-demo-execution-v1:oauth-test-scope");return "oauth-object-id";},
+   get(){return {
+    async createOAuthTransaction(){return {created:true};},async consumeOAuthTransaction(){return null;},
+    async createReviewerSession(){return {created:true};},async resolveReviewerSession(input){assert.match(input.sessionHash,/^[a-f0-9]{64}$/);return session;},
+    async revokeReviewerSession(){return {revoked:true};},async admitOAuthStart(){return {allowed:true,retryAt:now+60000};},async touchReviewerSession(){return session;}
+   };}
+  }
+ });
+ const responses={
+  "/api/v5/account/config":[{acctLv:"2",posMode:"net_mode"}],
+  "/api/v5/account/balance":[{details:[{ccy:"USDT",eq:"100"}]}],
+  "/api/v5/account/positions?instType=SWAP&instId=BTC-USDT-SWAP,ETH-USDT-SWAP":[],
+  "/api/v5/account/account-position-risk?instType=SWAP":[{balData:[],posData:[],ts:String(now)}]
+ };
+ const fetchImpl=async(url,init)=>{
+  const parsed=new URL(url),path=parsed.pathname+parsed.search;
+  calls.push({path,method:init.method,simulated:init.headers["x-simulated-trading"]});
+  assert.equal(init.method,"GET");
+  assert.equal(init.headers["x-simulated-trading"],"1");
+  assert.equal(init.redirect,"error");
+  if(path==="/api/v5/account/config")return new Response(JSON.stringify({code:"50101",msg:"SENSITIVE_UPSTREAM_MESSAGE_MUST_NOT_LEAK",data:[]}),{
+   status:200,headers:{"content-type":"application/json"}
+  });
+  return new Response(JSON.stringify({code:"0",data:responses[path]}),{
+   status:200,headers:{"content-type":"application/json"}
+  });
+ };
+ const handle=await createOkxDemoExecutionRuntime({env,fetchImpl,cryptoProvider:webcrypto,clock:()=>now});
+ const response=await handle(new Request("https://preview.invalid/api/demo/account/health",{
+  headers:{cookie:"__Host-okx_reviewer_session="+sessionSecret}
+ }));
+ assert.equal(response.status,503);
+ const body=await response.json();
+ assert.deepEqual(body,{error:"DEMO_ACCOUNT_READ_UNAVAILABLE",diagnosticCode:"OKX_DEMO_API_CODE_50101"});
+ assert.equal(JSON.stringify(body).includes("SENSITIVE_UPSTREAM_MESSAGE_MUST_NOT_LEAK"),false);
+ assert.equal(JSON.stringify(body).includes("demo-secret"),false);
+ assert.equal(calls.length,4);
+ assert.deepEqual(calls.map(x=>x.path).sort(),Object.keys(responses).sort());
+});
+
+
+test("authenticated account health preserves the POSITIONS stage for a Demo fetch transport failure",async()=>{
+ const calls=[],now=1800000000000,sessionSecret="s".repeat(43);
+ const session={subject:"reviewer-subject",absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000};
+ const env=oauthEnv({
+  OKX_DEMO_EXECUTION_ENABLED:"false",
+  OKX_DEMO_API_KEY:"demo-key",OKX_DEMO_SECRET_KEY:"demo-secret",OKX_DEMO_PASSPHRASE:"demo-passphrase",
+  OKX_DEMO_EXECUTION_LEDGER:{
+   idFromName(name){assert.equal(name,"okx-demo-execution-v1:oauth-test-scope");return "oauth-object-id";},
+   get(){return {
+    async createOAuthTransaction(){return {created:true};},async consumeOAuthTransaction(){return null;},
+    async createReviewerSession(){return {created:true};},async resolveReviewerSession(input){
+     assert.match(input.sessionHash,/^[a-f0-9]{64}$/);return session;
+    },
+    async revokeReviewerSession(){return {revoked:true};},
+    async admitOAuthStart(){return {allowed:true,retryAt:now+60000};},
+    async touchReviewerSession(){return session;}
+   };}
+  }
+ });
+ const positionsPath="/api/v5/account/positions?instType=SWAP&instId=BTC-USDT-SWAP,ETH-USDT-SWAP";
+ const responses={
+  "/api/v5/account/config":[{acctLv:"2",posMode:"net_mode"}],
+  "/api/v5/account/balance":[{details:[{ccy:"USDT",eq:"100"}]}],
+  "/api/v5/account/account-position-risk?instType=SWAP":[{balData:[],posData:[],ts:String(now)}]
+ };
+ const fetchImpl=async(url,init)=>{
+  const parsed=new URL(url),path=parsed.pathname+parsed.search;
+  calls.push(path);
+  assert.equal(init.method,"GET");
+  assert.equal(init.headers["x-simulated-trading"],"1");
+  assert.equal(init.redirect,"error");
+  if(path===positionsPath)throw new TypeError("fetch failed");
+  return new Response(JSON.stringify({code:"0",data:responses[path]}),{
+   status:200,headers:{"content-type":"application/json"}
+  });
+ };
+ const handle=await createOkxDemoExecutionRuntime({env,fetchImpl,cryptoProvider:webcrypto,clock:()=>now});
+ const response=await handle(new Request("https://preview.invalid/api/demo/account/health",{
+  headers:{cookie:"__Host-okx_reviewer_session="+sessionSecret}
+ }));
+ assert.equal(response.status,503);
+ const body=await response.json();
+ assert.deepEqual(body,{
+  error:"DEMO_ACCOUNT_READ_UNAVAILABLE",
+  diagnosticCode:"OKX_DEMO_POSITIONS_FETCH_TYPE_ERROR"
+ });
+ assert.equal(calls.length,4);
+ assert.ok(calls.includes(positionsPath));
+ assert.equal(JSON.stringify(body).includes("fetch failed"),false);
+});
+
+
 // The Preview integration fixture follows the observed OKX REST host.
 test("authenticated Reviewer reaches the read-only backtest through the Preview runtime",async()=>{
  const now=1800000000000,sessionSecret="s".repeat(43),calls=[];

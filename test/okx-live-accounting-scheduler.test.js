@@ -1,11 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
 
 const url = "https://01456faf-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
 const env = { PREVIEW_URL: url, CRON_TOKEN: "t".repeat(64) };
 const now = 1800000000000;
+const schedulerConfig = JSON.parse(await readFile(new URL("../wrangler.live-accounting-scheduler.jsonc", import.meta.url), "utf8"));
+
+test("scheduler config retains the currently verified branch Preview accounting host", () => {
+  assert.equal(schedulerConfig.vars.PREVIEW_URL, "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron");
+});
 const good = () => new Response(JSON.stringify({ status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: 4, equitySnapshotRecorded: true, equitySnapshotDuplicate: false, latestEquitySnapshotAt: now }), { status: 200, headers: { "content-type": "application/json" } });
+
+test("scheduler accepts the canonical dedicated OKX Preview Worker hostname", async () => {
+  const directUrl = "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
+  const result = await runOkxLiveAccountingCronWorker({ ...env, PREVIEW_URL: directUrl }, async (target, options) => {
+    assert.equal(target, directUrl);
+    assert.equal(options.method, "POST");
+    assert.equal(options.redirect, "manual");
+    return good();
+  }, () => now);
+  assert.equal(result.status, "OK");
+});
 
 test("scheduler rejects missing, weak, or redirected Preview configuration before fetch", async () => {
   let calls = 0; const fetchImpl = async () => { calls++; return good(); };

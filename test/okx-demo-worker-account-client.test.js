@@ -125,7 +125,7 @@ test("Workers account client rejects Live mode, invalid responses and non-JSON p
   const bad = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer, fetchImpl: async () => response([], { code: "500" })
   });
-  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_ERROR/);
+  await assert.rejects(() => bad.getBalance(), /OKX_DEMO_API_CODE_500/);
   const html = createOkxDemoWorkerAccountClient({
     mode: "demo", readOnly: true, signer,
     fetchImpl: async () => response([], { contentType: "text/html" })
@@ -217,7 +217,7 @@ test("Workers account client rejects throttled and server-error HTTP responses",
         status, headers: { "content-type": "application/json" }
       })
     });
-    await assert.rejects(() => client.getBalance(), /OKX_DEMO_HTTP_ERROR/);
+    await assert.rejects(() => client.getBalance(), new RegExp(`OKX_DEMO_HTTP_STATUS_${status}`));
   }
 });
 
@@ -234,4 +234,20 @@ test("Workers account client rejects structurally invalid Demo balance and risk 
     fetchImpl: async () => response([{ ts: "not-a-timestamp", balData: [], posData: [] }])
   });
   await assert.rejects(() => invalidRisk.getAccountPositionRisk(), /OKX_DEMO_ACCOUNT_POSITION_RISK_INVALID/);
+});
+
+
+test("Workers account client classifies fetch runtime failures without exposing exception messages", async () => {
+  const redirect = createClient(async () => { throw new TypeError("redirect mode is set to error; secret=must-not-leak"); });
+  await assert.rejects(() => redirect.client.getAccountConfig(), /OKX_DEMO_REDIRECT_BLOCKED/);
+
+  const network = createClient(async () => { throw new TypeError("fetch failed"); });
+  await assert.rejects(() => network.client.getAccountConfig(), /OKX_DEMO_FETCH_TYPE_ERROR/);
+
+  const runtime = createClient(async () => { throw new Error("private runtime detail must not leak"); });
+  await assert.rejects(() => runtime.client.getAccountConfig(), error => {
+    assert.equal(error.message, "OKX_DEMO_FETCH_RUNTIME_ERROR");
+    assert.equal(error.message.includes("private runtime detail"), false);
+    return true;
+  });
 });
