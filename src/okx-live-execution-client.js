@@ -132,7 +132,7 @@ export function createOkxLiveExecutionClient({
           contracts:proposal.sz,entryPrice:proposal.px,markPrice:proposal.markPrice,
           stopLossPrice:proposal.slTriggerPx,takeProfitPrice:proposal.tpTriggerPx,
           clientOrderId:proposal.clientOrderId,attachAlgoClientOrderId:proposal.algoClientOrderId,
-          marginMode:proposal.marginMode,orderType:proposal.orderType
+          marginMode:proposal.marginMode,orderType:proposal.orderType,stpMode:proposal.stpMode
         },
         authority:signerAuthority
       });
