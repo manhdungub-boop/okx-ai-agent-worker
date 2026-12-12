@@ -418,7 +418,9 @@ test("an unfilled long intent ignores an unrelated existing short hedge position
 
 
 test("FOK canceled with zero fills reconciles as a clean no-exposure terminal outcome", async () => {
- const {reconciler,calls}=setup({order:{...liveOrder,state:"canceled"},algo:[]});
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...liveOrder,ordType:"fok",state:"canceled"};
+ const {reconciler,calls}=setup({order:fokOrder,algo:[],proposal:fokProposal});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"RECONCILED");
  assert.equal(result.observation.state,"CANCELED");
@@ -450,4 +452,24 @@ test("freezes if a zero-fill FOK cancellation unexpectedly has an attached algo"
  assert.equal(result.reason,"FOK_UNEXPECTED_ATTACHED_ALGO_WITHOUT_FILL");
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
+});
+
+
+test("fully filled FOK reconciles only with exact active OCO protection on the actual position", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...filledOrder,ordType:"fok"};
+ const {reconciler,calls}=setup({
+  order:fokOrder,algo:[liveAlgo],proposal:fokProposal,
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(result.observation.state,"FILLED");
+ assert.equal(result.observation.filledSize,"1");
+ assert.equal(result.observation.positionReconciled,true);
+ assert.equal(result.observation.protectionVerified,true);
+ assert.equal(calls.frozen.length,0);
 });
