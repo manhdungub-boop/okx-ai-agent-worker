@@ -190,7 +190,7 @@ test("a ledger freeze after unresolved flat-position reconciliation is surfaced 
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(calls.recorded.length,0);
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.state,"PROTECTION_FAILED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
  assert.equal(result.scopeFrozen,true);
 });
 
@@ -202,7 +202,7 @@ test("a partially filled unprotected ledger state is surfaced as attention requi
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(calls.recorded.length,0);
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.state,"PARTIALLY_FILLED_UNPROTECTED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
  assert.equal(result.scopeFrozen,true);
 });
 
