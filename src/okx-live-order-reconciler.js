@@ -111,10 +111,13 @@ function ocoTermsMatch(algo,proposal,parentOrder) {
 }
 
 async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,parentFilledSize,now}) {
-  if (!algo || algo.state !== "effective" || !["tp","sl"].includes(algo.actualSide) ||
-      !ocoTermsMatch(algo,proposal,parentOrder) ||
-      !Array.isArray(algo.ordIdList) || algo.ordIdList.length === 0 ||
-      algo.ordIdList.length > 20) fail("OCO_CHILD_LIST_INVALID");
+  if (!algo || algo.state !== "effective" || !["tp","sl"].includes(algo.actualSide)) {
+    fail("OCO_CHILD_LIST_INVALID");
+  }
+  if (!ocoTermsMatch(algo,proposal,parentOrder)) fail("OCO_TERMS_MISMATCH");
+  if (!Array.isArray(algo.ordIdList) || algo.ordIdList.length === 0 || algo.ordIdList.length > 20) {
+    fail("OCO_CHILD_LIST_INVALID");
+  }
   const ids=algo.ordIdList;
   if(ids.some(id=>typeof id!=="string"||!/^\d{1,24}$/.test(id)) || new Set(ids).size!==ids.length) {
     fail("OCO_CHILD_LIST_INVALID");
