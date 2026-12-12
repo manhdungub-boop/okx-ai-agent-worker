@@ -18,7 +18,7 @@ const policy={maxAggregateExposureUsdt:50,maxConcurrentPositions:2,maxMarketData
 const signerAuthority=Object.freeze({trustedExecutionClient:true});
 const instrumentMetadata={instrumentId:"BTC-USDT-SWAP",instType:"SWAP",ctType:"linear",ctVal:"0.0001",
  ctValCcy:"BTC",settleCcy:"USDT",lotSz:"1",minSz:"1",tickSz:"0.1"};
-function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult,marketSnapshot}={}){
+function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult,marketSnapshot,getReconciledStateOverride,getLeverageInfoOverride}={}){
  const calls={claims:[],outcomes:[],requests:[],marketSnapshots:[],readOrder:[]};
  const proposal={mode:"live",product:"SWAP",accountScopeId:"scope-a",instrumentId:"BTC-USDT-SWAP",
   direction:"long",positionMode:"net_mode",marginMode:"isolated",orderType:"limit",leverage:2,
@@ -41,8 +41,8 @@ function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult,
  }};
  const client=createOkxLiveExecutionClient({
   mode:"live",writeEnabled:true,signer,signerAuthority,ledger,
-  getReconciledState:async()=>{calls.readOrder.push("account");return {mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0};},
-  getLeverageInfo:async instId=>{calls.readOrder.push("leverage");return leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]});},
+  getReconciledState:getReconciledStateOverride|| (async()=>{calls.readOrder.push("account");return {mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0};}),
+  getLeverageInfo:getLeverageInfoOverride|| (async instId=>{calls.readOrder.push("leverage");return leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]});}),
   getMarketSnapshot:async instId=>{calls.readOrder.push("market");calls.marketSnapshots.push(instId);return marketSnapshot||{instrumentId:instId,bidPrice:49999,askPrice:50001,markPrice:50000,marketDataTimestamp:now,source:"OKX_PUBLIC_REST",authenticated:false};},
   policy,maxSnapshotAgeMs:5000,
   fetchImpl:async(url,options)=>{calls.requests.push({url,options});return fetchImpl?fetchImpl(url,options):{
@@ -75,6 +75,30 @@ test("stale approved market data is rejected before the durable submission claim
  assert.equal(calls.claims.length,0);
  assert.equal(calls.requests.length,0);
  assert.equal(calls.outcomes.length,0);
+});
+
+test("waits for both private reads to finish before fetching the final market quote",async()=>{
+ const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
+ const account=deferred(),leverage=deferred();
+ const {client,calls}=setup({
+  getReconciledStateOverride:()=>account.promise,
+  getLeverageInfoOverride:()=>leverage.promise
+ });
+ const pending=client.submitApprovedIntent({intentId:"intent-final-quote-order",fingerprint:"a".repeat(64)});
+ await Promise.resolve();
+ assert.equal(calls.marketSnapshots.length,0);
+ assert.equal(calls.claims.length,0);
+ account.resolve({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,
+  accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[],
+  dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0});
+ await Promise.resolve();
+ assert.equal(calls.marketSnapshots.length,0);
+ assert.equal(calls.claims.length,0);
+ leverage.resolve({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",
+  data:[{instId:"BTC-USDT-SWAP",mgnMode:"isolated",posSide:"net",lever:"2"}]});
+ await pending;
+ assert.deepEqual(calls.marketSnapshots,["BTC-USDT-SWAP"]);
+ assert.equal(calls.claims.length,1);
 });
 
 test("rejects a stale current market quote before claim or POST",async()=>{
