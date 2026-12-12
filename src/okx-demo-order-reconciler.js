@@ -182,12 +182,8 @@ export function createOkxDemoOrderReconciler({
       let positionReconciled=snapshotIncludesOrderUpdate && (expectedExposure
         ? !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
         : !positionRisk && positionNotionalUsdt===0);
-      // positions-history has no order/client-order identifier. Similar
-      // instrument/side/time/size is not sufficient to attribute a close to
-      // this intent; retain the reservation until independent attribution exists.
-      if(hasFills && !positionRisk && positionNotionalUsdt===0 && terminal) {
-        positionReconciled=false;
-      }
+      // Full exits are attributable only because complete instrument-wide
+      // fill history and linked TP/SL child fills were validated above.
       const reconciledFilledNotionalUsdt=positionReconciled ? cumulativeFilledNotionalUsdt : 0;
       const algo=algoResult.data[0]||null;
       const protectionVerified=hasFills && positionReconciled &&
