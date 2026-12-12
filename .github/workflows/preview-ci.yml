@@ -20,7 +20,7 @@ on:
       - "package.json"
       - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
-  workflow_dispatch:
+  workflow_dispatch: # allow explicit isolated validation runs
 
 permissions:
   contents: read
