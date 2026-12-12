@@ -46,7 +46,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
   const createdAt=Number(order.cTime);
   if(!Number.isSafeInteger(createdAt)||createdAt<=0||createdAt<now-90*24*60*60*1000) fail("ORDER_FILL_HISTORY_OUTSIDE_RETENTION");
   let after,total="0",pages=0,complete=false,priorBillId=null,priorTimestamp=null;
-  const seenBills=new Set(),seenTrades=new Set();
+  const seenBills=new Set(),seenTrades=new Set(),relatedFills=[];
   while(pages<10) {
     const result=await accountClient.getFillsHistory({instId:proposal.instrumentId,after,limit:100});
     if(!trusted(result,"OKX_LIVE_PRIVATE_READ")) fail("UNTRUSTED_ORDER_FILL_HISTORY");
@@ -68,6 +68,9 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
       seenBills.add(row.billId);seenTrades.add(row.tradeId);
       priorBillId=bill;priorTimestamp=timestamp;
       oldestBillId=row.billId;oldestTimestamp=timestamp;
+      if(row.posSide===order.posSide && timestamp>=createdAt && row.ordId!==order.ordId) {
+        relatedFills.push(Object.freeze({ordId:row.ordId,tradeId:row.tradeId,side:row.side,posSide:row.posSide,timestamp}));
+      }
       if(row.ordId===order.ordId) {
         if(row.side!==order.side||row.posSide!==order.posSide||
             (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))||timestamp<createdAt) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
@@ -82,7 +85,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
   }
   if(!complete) fail("ORDER_FILL_HISTORY_INCOMPLETE");
   if(compareDecimal(total,order.accFillSz)!==0) fail("ORDER_FILL_TOTAL_MISMATCH");
-  return Object.freeze({verified:true,filledSize:total,pages});
+  return Object.freeze({verified:true,filledSize:total,pages,relatedFills:Object.freeze(relatedFills)});
 }
 
 
@@ -297,6 +300,10 @@ export function createOkxLiveOrderReconciler({
         ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now:childVerificationNow})
         : null;
       const expectedResidual=ocoChildren ? ocoChildren.residualContracts : filledSize;
+      const verifiedChildIds=new Set(ocoChildren?.children.map(child=>child.ordId)||[]);
+      if(fillHistory.relatedFills.some(fill=>!verifiedChildIds.has(fill.ordId))) {
+        fail("UNATTRIBUTED_POSITION_SIDE_FILL");
+      }
       const riskState=await getRiskState();
       const now=clock();
       if(!riskState||riskState.mode!=="live"||riskState.readOnly!==true||
