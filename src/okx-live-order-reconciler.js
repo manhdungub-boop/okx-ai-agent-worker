@@ -189,18 +189,43 @@ export function createOkxLiveOrderReconciler({
         try {
           fillHistory=await verifyCumulativeFills({accountClient,order,proposal,now:clock()});
         } catch(error) {
-          // OKX order state and fills history are separate reads. If the parent
-          // order was updated moments ago, a fill may land between those reads.
-          // Defer once through the ledger's normal retry path; if the mismatch
-          // persists beyond this short settling window, the existing fail-closed
-          // path freezes the scope. Other integrity failures are never deferred.
-          if(error?.message==="ORDER_FILL_TOTAL_MISMATCH" && clock()-orderUpdatedAt<=10_000) {
+          // OKX order state and fills history are separate reads. On a total
+          // mismatch, make exactly one fresh private order read. Defer only if
+          // that read proves the same parent order advanced after our first
+          // snapshot; a recent timestamp alone is not evidence of a race.
+          if(error?.message==="ORDER_FILL_TOTAL_MISMATCH") {
+            const refreshedResult=await accountClient.getOrderByClientId(proposal.instrumentId,proposal.clientOrderId);
+            if(!trusted(refreshedResult,"OKX_LIVE_PRIVATE_READ")||refreshedResult.data.length!==1) {
+              fail("ORDER_FILL_REFRESH_LOOKUP_INVALID");
+            }
+            const refreshed=refreshedResult.data[0];
+            const refreshedCreatedAt=Number(refreshed.cTime),refreshedUpdatedAt=Number(refreshed.uTime);
+            if(!Number.isSafeInteger(refreshedCreatedAt)||!Number.isSafeInteger(refreshedUpdatedAt)||
+                refreshedCreatedAt!==orderCreatedAt||refreshedUpdatedAt<=orderUpdatedAt||
+                refreshedUpdatedAt>clock()||refreshed.ordId!==order.ordId||
+                refreshed.clOrdId!==proposal.clientOrderId||refreshed.instId!==proposal.instrumentId||
+                refreshed.side!==order.side||refreshed.posSide!==order.posSide||
+                refreshed.tdMode!==order.tdMode||refreshed.ordType!==order.ordType||
+                refreshed.attachAlgoClOrdId!==order.attachAlgoClOrdId||
+                compareDecimal(refreshed.sz,order.sz)!==0||compareDecimal(refreshed.px,order.px)!==0||
+                compareDecimal(refreshed.accFillSz,order.accFillSz)<0) {
+              fail("ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+            }
+            mapOrderState(refreshed.state);
+            const refreshedFilled=parseDecimal(refreshed.accFillSz,"EXCHANGE_FILL_SIZE_INVALID");
+            const refreshedTotal=parseDecimal(refreshed.sz,"EXCHANGE_ORDER_SIZE_INVALID");
+            if(refreshedFilled.units*(10n**BigInt(refreshedTotal.scale))>
+                refreshedTotal.units*(10n**BigInt(refreshedFilled.scale))) fail("FILLED_SIZE_EXCEEDS_ORDER_SIZE");
+            if(compareDecimal(refreshed.accFillSz,"0")>0 &&
+                (typeof refreshed.avgPx!=="string"||compareDecimal(refreshed.avgPx,"0")<=0)) {
+              fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
+            }
             const deferredAt=clock();
-            await ledger.deferReconciliation({intentId,reason:"ORDER_FILL_HISTORY_SETTLING",now:deferredAt,retryAfterMs:15_000});
+            await ledger.deferReconciliation({intentId,reason:"ORDER_FILL_HISTORY_REFRESHED",now:deferredAt,retryAfterMs:15_000});
             const freezeState=typeof ledger.getFreeze==="function"?await ledger.getFreeze():null;
             return Object.freeze({status:"FILL_HISTORY_PENDING",intentId,
               ...(freezeState&&typeof freezeState.frozen==="boolean"?{scopeFrozen:freezeState.frozen}:{}),
-              reason:"ORDER_FILL_HISTORY_SETTLING"});
+              reason:"ORDER_FILL_HISTORY_REFRESHED"});
           }
           throw error;
         }

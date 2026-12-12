@@ -18,7 +18,7 @@ const riskState=(overrides={})=>{
 };
 function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
- const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0};
+ const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0,orderLookups:0};
  const ledger={
   async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal:activeProposal};},
   async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:recordedState||input.observation.state,scopeFrozen:recordedFrozen};},
@@ -33,7 +33,7 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
  }));
  const accountClient={
   async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;if(fillsPages){const page=fillsPages[calls.fillHistoryLookups-1]||[];if(calls.fillHistoryLookups>1)assert.equal(after,fillsPages[calls.fillHistoryLookups-2].at(-1)?.billId);return tagged(page);}return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
-  async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);return tagged(orderRows);},
+  async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);calls.orderLookups++;const rows=Array.isArray(orderRows[0])?orderRows[Math.min(calls.orderLookups-1,orderRows.length-1)]:orderRows;return tagged(rows);},
   async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);return tagged(algo);},
   async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);return tagged(childOrders.filter(item=>item.ordId===ordId));},
   async getPositionsHistory(instId){assert.equal(instId,activeProposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
@@ -438,12 +438,14 @@ test("defers a fill-history total mismatch while the parent order is still settl
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
   fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
- const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
+ const refreshedOrder={...filledOrder,uTime:String(now-500)};
+ const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"FILL_HISTORY_PENDING");
  assert.equal(result.scopeFrozen,false);
+ assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,1);
- assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_SETTLING");
+ assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_REFRESHED");
  assert.equal(calls.deferred[0].retryAfterMs,15000);
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,0);
@@ -453,12 +455,15 @@ test("preserves an existing account freeze while deferring a recent fill-history
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
   fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
- const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills,
+ const refreshedOrder={...filledOrder,uTime:String(now-500)};
+ const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills,
   recordedState:"PARTIALLY_FILLED_UNPROTECTED",recordedFrozen:true});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"FILL_HISTORY_PENDING");
  assert.equal(result.scopeFrozen,true);
  assert.equal(calls.deferred.length,1);
+ assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(calls.orderLookups,2);
  assert.equal(calls.frozen.length,0);
 });
 
@@ -470,9 +475,37 @@ test("freezes when a stale order still disagrees with independently fetched fill
  const {reconciler,calls}=setup({order:staleOrder,algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_TOTAL_MISMATCH");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+ assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("freezes a recent fill-history mismatch when the second parent-order read has not advanced",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
+ const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[filledOrder]],algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("freezes when the refreshed parent order identity changes",async()=>{
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
+ const changedOrder={...filledOrder,ordId:"999999",uTime:String(now-500)};
+ const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[changedOrder]],algo:[liveAlgo],fillsHistory:fills});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,0);
  assert.equal(calls.frozen.length,1);
 });
 
