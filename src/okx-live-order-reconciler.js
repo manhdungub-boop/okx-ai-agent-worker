@@ -158,7 +158,7 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
     if(child.state==="live"||child.state==="partially_filled") {
       activeRemaining=addDecimal(activeRemaining,subtractDecimal(child.sz,child.accFillSz));
     }
-    children.push(Object.freeze({ordId,state:child.state,sz:child.sz,accFillSz:child.accFillSz,
+    children.push(Object.freeze({ordId,clOrdId:child.clOrdId,createdAt, state:child.state,sz:child.sz,accFillSz:child.accFillSz,
       remainingSize:subtractDecimal(child.sz,child.accFillSz),updatedAt}));
   }
   if(compareDecimal(totalChildFilled,parentFilledSize)>0) fail("OCO_CHILD_FILL_EXCEEDS_PARENT");
@@ -171,6 +171,29 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
   }
   return Object.freeze({verified:true,actualSide:algo.actualSide,childFilledSize:totalChildFilled,
     residualContracts:residual,activeRemaining,latestChildUpdate,children:Object.freeze(children)});
+}
+
+
+async function recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,proposal,parentOrder,riskSnapshotTimestamp,now}) {
+  for(const expected of ocoChildren.children) {
+    const result=await accountClient.getOrderById(proposal.instrumentId,expected.ordId);
+    if(!trusted(result,"OKX_LIVE_PRIVATE_READ")||result.data.length!==1) {
+      fail("OCO_CHILD_FINAL_LOOKUP_UNRESOLVED");
+    }
+    const child=result.data[0];
+    const createdAt=Number(child?.cTime),updatedAt=Number(child?.uTime);
+    if(!child||child.ordId!==expected.ordId||child.instId!==proposal.instrumentId||
+        child.clOrdId!==expected.clOrdId||child.source!=="7"||
+        child.algoClOrdId!==proposal.algoClientOrderId||
+        child.side!==(parentOrder.side==="buy"?"sell":"buy")||
+        child.posSide!==parentOrder.posSide||child.tdMode!=="isolated"||
+        child.ordType!=="market"||child.isTpLimit==="true"||
+        createdAt!==expected.createdAt||updatedAt!==expected.updatedAt||
+        updatedAt>riskSnapshotTimestamp||updatedAt>now||
+        child.state!==expected.state||child.sz!==expected.sz||child.accFillSz!==expected.accFillSz) {
+      fail("OCO_CHILD_CHANGED_DURING_RECONCILIATION");
+    }
+  }
 }
 
 function numericMoney(value) {
@@ -414,6 +437,10 @@ export function createOkxLiveOrderReconciler({
         remainingSize:terminal?"0":remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
+      if(ocoChildren) {
+        await recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,proposal,parentOrder:order,
+          riskSnapshotTimestamp:riskState.accountSnapshotTimestamp,now:clock()});
+      }
       const recorded=await ledger.recordReconciliation({intentId,observation,now});
       const attentionRequired = recorded?.scopeFrozen === true ||
         ["PARTIALLY_FILLED_UNPROTECTED","PROTECTION_FAILED"].includes(recorded?.state);
