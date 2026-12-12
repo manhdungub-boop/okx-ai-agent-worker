@@ -17,7 +17,8 @@ const riskState=(overrides={})=>({
 function setup({order,algo=[],history=[],state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false}={}){
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0};
  const ledger={
-  async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal};},
+  async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal,
+   risk_snapshot_json:JSON.stringify({observedAt:now-3000,openPositions:[]})};},
   async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:recordedState||input.observation.state,scopeFrozen:recordedFrozen};},
   async freezeScope(input){calls.frozen.push(input);return {frozen:true};},
   async deferReconciliation(input){calls.deferred.push(input);return {nextReconcileAt:input.now+input.retryAfterMs};}
@@ -232,4 +233,50 @@ test("freezes when the parent entry order is unexpectedly reduce-only",async()=>
 });
 test("rejects invalid mode and incomplete dependencies",()=>{
  assert.throws(()=>createOkxDemoOrderReconciler({mode:"live"}),/DEMO_MODE_REQUIRED/);
+});
+
+
+test("freezes when the persisted pre-entry flat-position baseline is missing",async()=>{
+ const {reconciler,calls}=setup({order:filledOrder});
+ const original= calls;
+ // Replace the fixture ledger's baseline through a focused wrapper.
+ const invalidBaselineReconciler=createOkxDemoOrderReconciler({
+  mode:"demo",
+  accountClient:{
+   async getOrderByClientId(){return tagged([filledOrder]);},
+   async getAlgoOrderByClientId(){return tagged([liveAlgo]);}
+  },
+  ledger:{
+   async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal,risk_snapshot_json:"{}"};},
+   async freezeScope(input){original.frozen.push(input);},
+   async recordReconciliation(input){original.recorded.push(input);},
+   async deferReconciliation(input){original.deferred.push(input);}
+  },
+  getRiskState:async()=>riskState(),clock:()=>now,maxSnapshotAgeMs:5000
+ });
+ const result=await invalidBaselineReconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"PRE_ENTRY_FLAT_POSITION_BASELINE_REQUIRED");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("freezes when the pre-entry snapshot contains an existing position in the same instrument",async()=>{
+ const invalidLedger={
+  async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal,
+   risk_snapshot_json:JSON.stringify({observedAt:now-3000,openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:10}]})};},
+  async freezeScope(input){calls.frozen.push(input);},
+  async recordReconciliation(input){calls.recorded.push(input);},
+  async deferReconciliation(input){calls.deferred.push(input);}
+ };
+ const calls={recorded:[],frozen:[],deferred:[]};
+ const reconciler=createOkxDemoOrderReconciler({mode:"demo",accountClient:{
+  async getOrderByClientId(){return tagged([filledOrder]);},
+  async getAlgoOrderByClientId(){return tagged([liveAlgo]);}
+ },ledger:invalidLedger,getRiskState:async()=>riskState(),clock:()=>now,maxSnapshotAgeMs:5000});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"PRE_ENTRY_FLAT_POSITION_BASELINE_REQUIRED");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
 });
