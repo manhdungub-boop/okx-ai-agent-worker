@@ -8,8 +8,8 @@ const env = { PREVIEW_URL: url, CRON_TOKEN: "t".repeat(64) };
 const now = 1800000000000;
 const schedulerConfig = JSON.parse(await readFile(new URL("../wrangler.live-accounting-scheduler.jsonc", import.meta.url), "utf8"));
 
-test("scheduler config pins the canonical active Preview accounting host", () => {
-  assert.equal(schedulerConfig.vars.PREVIEW_URL, "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron");
+test("scheduler config retains the currently verified branch Preview accounting host", () => {
+  assert.equal(schedulerConfig.vars.PREVIEW_URL, "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron");
 });
 const good = () => new Response(JSON.stringify({ status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: 4, equitySnapshotRecorded: true, equitySnapshotDuplicate: false, latestEquitySnapshotAt: now }), { status: 200, headers: { "content-type": "application/json" } });
 
