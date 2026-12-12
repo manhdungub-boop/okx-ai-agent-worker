@@ -11,8 +11,9 @@ function fixture({ reviewer={subject:"reviewer-1",roles:["reviewer"]}, ledger={}
       {streamKey:"okx_live_fills:BTC-USDT-SWAP",complete:true,pagesCommitted:2,rowsCommitted:10},
       {streamKey:"okx_live_fills:ETH-USDT-SWAP",complete:false,pagesCommitted:1,rowsCommitted:4},
       {streamKey:"sensitive/invalid",complete:true,pagesCommitted:999,rowsCommitted:999}
-    ],...ledger};}
+    ];}
   };
+  Object.assign(stub,ledger);
   const handler=createOkxLiveExecutionPreviewStatusHandler({
     authenticateRequest:async()=>reviewer,
     ledgerStubFactory:()=>stub
@@ -70,7 +71,7 @@ test("returns only sanitized, authenticated read-only execution ledger status",a
  assert.deepEqual(calls.sort(),["baseline","freeze","streams"]);
 });
 
-test("fails closed when the reviewer ledger is incomplete or unavailable",async()=>{
+test("fails closed when the reviewer ledger is unavailable",async()=>{
  const {handler}=fixture({ledger:{
   async getExecutionFreeze(){throw new Error("secret internal detail");}
  }});
