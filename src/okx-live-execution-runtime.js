@@ -29,6 +29,9 @@ export function createOkxLiveExecutionRuntime({
   if (mode !== "live") fail("LIVE_MODE_REQUIRED");
   if (typeof accountScopeId !== "string" || !/^okx-live-execution-[a-z0-9-]{1,96}$/.test(accountScopeId)) fail("INVALID_LIVE_EXECUTION_SCOPE");
   if (!policy || typeof policy !== "object") fail("LIVE_OPERATOR_RISK_POLICY_REQUIRED");
+  if (typeof policy.capitalUsdt !== "number" || !Number.isFinite(policy.capitalUsdt) || policy.capitalUsdt <= 0) {
+    fail("LIVE_OPERATOR_RISK_POLICY_CAPITAL_REQUIRED");
+  }
   if (!accountClient || !publicClient || typeof clock !== "function" || typeof writeEnabled !== "boolean" || !Number.isSafeInteger(historyMaxPagesPerStream) || historyMaxPagesPerStream < 1 || historyMaxPagesPerStream > 10) fail("INVALID_LIVE_RUNTIME_DEPENDENCIES");
   if (writeEnabled === true && (!signer || signer.mode !== "live" || signer.writeEnabled !== true || !signerAuthority || typeof signerAuthority !== "object")) {
     fail("LIVE_SIGNER_AND_AUTHORITY_REQUIRED");
@@ -38,7 +41,11 @@ export function createOkxLiveExecutionRuntime({
     ? getRiskWindow
     : createOkxLiveRiskWindowProvider({ timezone, clock, maxSnapshotAgeMs });
   const ledger = createOkxLiveExecutionLedgerAdapter(reviewerLedgerStub);
-  const getRiskMetrics = createStrategyRiskMetricsProvider({ ledger, getRiskWindow: trustedRiskWindow, clock, maxSnapshotAgeMs });
+  const getRiskMetrics = createStrategyRiskMetricsProvider({
+    ledger,
+    getRiskWindow: trustedRiskWindow,
+    initialEquityUsdt: policy.capitalUsdt
+  });
   const getRiskState = createOkxLiveRiskStateProvider({
     mode: "live", accountClient, publicClient,
     getStrategyRiskMetrics: getRiskMetrics,
