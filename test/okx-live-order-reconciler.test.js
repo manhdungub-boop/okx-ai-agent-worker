@@ -478,11 +478,11 @@ test("paginates complete private fills history and sums multiple fills with exac
 });
 
 test("fails closed when the fill-history pagination budget is exhausted before reaching order creation",async()=>{
- const page=Array.from({length:100},(_,i)=>({
-  instType:"SWAP",instId:proposal.instrumentId,billId:String(10000-i),tradeId:"recent-"+i,
-  ordId:"700000",side:"sell",posSide:"short",fillSz:"0.1",fillPx:"50000",ts:String(now-1000-i)
- }));
- const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsPages:Array.from({length:10},()=>page)});
+ const pages=Array.from({length:10},(_,pageIndex)=>Array.from({length:100},(_,i)=>({
+  instType:"SWAP",instId:proposal.instrumentId,billId:String(10000-pageIndex*100-i),tradeId:"recent-"+pageIndex+"-"+i,
+  ordId:"700000",side:"sell",posSide:"short",fillSz:"0.1",fillPx:"50000",ts:String(now-1000-pageIndex*100-i)
+ })));
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsPages:pages});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.reason,"ORDER_FILL_HISTORY_INCOMPLETE");
