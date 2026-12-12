@@ -332,7 +332,7 @@ test("reconciles the approved long side when both hedge-mode sides exist for one
 
 test("reconciles a short intent against the short hedge row, not the long row",async()=>{
  const shortProposal={...proposal,direction:"short",side:"short",clientOrderId:"liveOrder0002",algoClientOrderId:"liveProtect0002",sz:"0.5"};
- const shortOrder={...filledOrder,clOrdId:shortProposal.clientOrderId,side:"sell",sz:"0.5",accFillSz:"0.5"};
+ const shortOrder={...filledOrder,clOrdId:shortProposal.clientOrderId,side:"sell",posSide:"short",sz:"0.5",accFillSz:"0.5"};
  const shortAlgo={...liveAlgo,algoClOrdId:shortProposal.algoClientOrderId,sz:"0.5"};
  const {reconciler,calls}=setup({
   proposal:shortProposal,order:shortOrder,algo:[shortAlgo],
