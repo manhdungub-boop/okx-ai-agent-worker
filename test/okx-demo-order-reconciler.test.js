@@ -43,7 +43,8 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  side:"buy",tdMode:"isolated",ordType:"limit",sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
-const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"effective",
+const liveAlgo={instType:"SWAP",instId:proposal.instrumentId,ordType:"conditional",tdMode:"isolated",
+ side:"sell",posSide:"long",algoClOrdId:proposal.algoClientOrderId,state:"effective",
  sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
@@ -64,6 +65,29 @@ test("reconciles a filled order and verifies protection against a fresh position
  assert.equal(observation.positionReconciled,true);
  assert.equal(observation.protectionVerified,true);
  assert.equal(calls.frozen.length,0);
+});
+
+test("requires attached protection to match the position side, isolated mode and SWAP conditional type",async()=>{
+ const invalidAlgos=[
+  {...liveAlgo,side:"buy"},
+  {...liveAlgo,posSide:"short"},
+  {...liveAlgo,tdMode:"cross"},
+  {...liveAlgo,ordType:"trigger"},
+  {...liveAlgo,instType:"FUTURES"},
+  {...liveAlgo,side:undefined},
+  {...liveAlgo,posSide:undefined}
+ ];
+ for(const algo of invalidAlgos){
+  const {reconciler,calls}=setup({order:filledOrder,algo:[algo],state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5.2,marginUsdt:2.6}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]
+  })});
+  const result=await reconciler.reconcileIntent("intent-1");
+  assert.equal(result.status,"RECONCILED");
+  assert.equal(calls.recorded[0].observation.positionReconciled,true);
+  assert.equal(calls.recorded[0].observation.protectionVerified,false);
+  assert.equal(calls.frozen.length,0);
+ }
 });
 
 test("matches equivalent TP SL decimal representations returned by OKX",async()=>{
