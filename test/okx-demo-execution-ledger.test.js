@@ -725,6 +725,6 @@ test("freezes a canceled partial fill when attached TP/SL does not protect the l
   assert.equal(mismatch.state,S.PROTECTION_FAILED);
   assert.equal(mismatch.scopeFrozen,true);
   assert.equal(ledger.getFreeze().frozen,true);
-  assert.equal(mismatch.reservedNotionalUsdt,5);
+  assert.equal(mismatch.reservedNotionalUsdt,0);
  } finally {db.close();}
 });
