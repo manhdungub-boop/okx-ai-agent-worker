@@ -35,6 +35,49 @@ function moneyProduct(values) {
   if(units>BigInt(Number.MAX_SAFE_INTEGER)) fail("NOTIONAL_OVERFLOW");
   return Number(units)/100000000;
 }
+function addDecimal(a,b) {
+ const x=parseDecimal(a),y=parseDecimal(b),scale=Math.max(x.scale,y.scale);
+ const units=x.units*(10n**BigInt(scale-x.scale))+y.units*(10n**BigInt(scale-y.scale));
+ const base=10n**BigInt(scale),whole=units/base;
+ const fraction=(units%base).toString().padStart(scale,"0").replace(/0+$/,"");
+ return fraction?whole.toString()+"."+fraction:whole.toString();
+}
+async function verifyDemoOrderFills({accountClient,order,proposal,now}) {
+ const createdAt=Number(order.cTime);
+ if(!Number.isSafeInteger(createdAt)||createdAt<=0||createdAt<now-90*24*60*60*1000) fail("DEMO_ORDER_FILL_HISTORY_OUTSIDE_RETENTION");
+ let after,total="0",pages=0,complete=false,priorBillId=null,priorTimestamp=null;
+ const seenBills=new Set(),seenTrades=new Set();
+ while(pages<10) {
+  const result=await accountClient.getFillsHistory({instId:proposal.instrumentId,after,limit:100});
+  if(!trusted(result,"OKX_DEMO_PRIVATE_REST")) fail("UNTRUSTED_DEMO_FILL_HISTORY");
+  if(result.data.length>100) fail("DEMO_FILL_HISTORY_PAGE_INVALID");
+  if(result.data.length===0) { complete=true; break; }
+  let oldestBillId=null,oldestTimestamp=null;
+  for(const row of result.data) {
+   if(!row||row.instType!=="SWAP"||row.instId!==proposal.instrumentId||
+      typeof row.ordId!=="string"||!(/^[0-9]{1,24}$/).test(row.ordId)||
+      typeof row.clOrdId!=="string"||typeof row.billId!=="string"||!(/^[0-9]{1,24}$/).test(row.billId)||
+      typeof row.tradeId!=="string"||!row.tradeId||typeof row.fillTime!=="string"||!(/^[0-9]{13}$/).test(row.fillTime)||
+      !DECIMAL.test(row.fillSz)||compareDecimal(row.fillSz,"0")<=0||!DECIMAL.test(row.fillPx)||compareDecimal(row.fillPx,"0")<=0||
+      !["buy","sell"].includes(row.side)||!["net","long","short"].includes(row.posSide)) fail("DEMO_FILL_HISTORY_ROW_INVALID");
+   const bill=BigInt(row.billId),timestamp=Number(row.fillTime);
+   if(seenBills.has(row.billId)||seenTrades.has(row.tradeId)||(priorBillId!==null&&bill>=priorBillId)||(priorTimestamp!==null&&timestamp>priorTimestamp)) fail("DEMO_FILL_HISTORY_ORDER_INVALID");
+   seenBills.add(row.billId);seenTrades.add(row.tradeId);priorBillId=bill;priorTimestamp=timestamp;
+   oldestBillId=row.billId;oldestTimestamp=timestamp;
+   if(row.ordId===order.ordId) {
+    if(row.clOrdId!==proposal.clientOrderId||row.side!==order.side||row.posSide!==order.posSide||timestamp<createdAt||timestamp>now) fail("DEMO_FILL_HISTORY_IDENTITY_MISMATCH");
+    total=addDecimal(total,row.fillSz);
+   }
+  }
+  pages++;
+  if(oldestTimestamp<createdAt||result.data.length<100) { complete=true; break; }
+  if(!oldestBillId) fail("DEMO_FILL_HISTORY_CURSOR_MISSING");
+  after=oldestBillId;
+ }
+ if(!complete) fail("DEMO_FILL_HISTORY_INCOMPLETE");
+ if(compareDecimal(total,order.accFillSz)!==0) fail("DEMO_FILL_TOTAL_MISMATCH");
+ return Object.freeze({verified:true,filledSize:total,pages});
+}
 function numericMoney(value) {
   if(typeof value!=="number"||!Number.isFinite(value)||value<0) fail("POSITION_NOTIONAL_INVALID");
   return Math.round(value*100000000)/100000000;
@@ -51,8 +94,13 @@ function mapOrderState(state) {
   fail("UNKNOWN_EXCHANGE_ORDER_STATE");
 }
 function protectionMatches(algo,proposal,positionContracts) {
-  if(!algo || !["live","effective"].includes(algo.state) ||
-      algo.instId!==proposal.instrumentId || algo.algoClOrdId!==proposal.algoClientOrderId ||
+  const expectedSide=proposal.direction==="long"?"sell":"buy";
+  if(!algo || algo.state!=="live" ||
+      (algo.ordIdList!==undefined && (!Array.isArray(algo.ordIdList) || algo.ordIdList.length!==0)) ||
+      algo.instType!=="SWAP" || algo.instId!==proposal.instrumentId ||
+      algo.ordType!=="conditional" || algo.tdMode!=="isolated" ||
+      algo.side!==expectedSide || algo.posSide!==proposal.direction ||
+      algo.algoClOrdId!==proposal.algoClientOrderId ||
       typeof algo.tpTriggerPx!=="string" || typeof algo.slTriggerPx!=="string" ||
       !DECIMAL.test(algo.tpTriggerPx) || !DECIMAL.test(algo.slTriggerPx) ||
       compareDecimal(algo.tpTriggerPx,proposal.tpTriggerPx)!==0 ||
@@ -74,7 +122,7 @@ export function createOkxDemoOrderReconciler({
   maxSnapshotAgeMs=5000
 }={}) {
   if(mode!=="demo") fail("DEMO_MODE_REQUIRED");
-  if(!accountClient || !["getOrderByClientId","getAlgoOrderByClientId","getPositionsHistory"].every(k=>typeof accountClient[k]==="function") ||
+  if(!accountClient || !["getOrderByClientId","getAlgoOrderByClientId","getPositionsHistory","getFillsHistory"].every(k=>typeof accountClient[k]==="function") ||
       typeof getRiskState!=="function" || !ledger ||
       !["getIntent","recordReconciliation","freezeScope","deferReconciliation"].every(k=>typeof ledger[k]==="function") ||
       typeof clock!=="function" || !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs<1) {
@@ -88,6 +136,7 @@ export function createOkxDemoOrderReconciler({
     const proposal=intent.proposal;
     if(proposal.mode!=="demo"||proposal.product!=="SWAP"||!ALLOWED.has(proposal.instrumentId)||
         typeof proposal.clientOrderId!=="string"||typeof proposal.algoClientOrderId!=="string"||
+        !["long","short"].includes(proposal.direction)||
         !DECIMAL.test(proposal.contractValue)||!DECIMAL.test(proposal.sz)||!DECIMAL.test(proposal.px)) {
       fail("INVALID_STORED_DEMO_PROPOSAL");
     }
@@ -122,6 +171,9 @@ export function createOkxDemoOrderReconciler({
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
+      const fillHistory=hasFills
+        ? await verifyDemoOrderFills({accountClient,order,proposal,now:clock()})
+        : Object.freeze({verified:true,filledSize:"0",pages:0});
       const cumulativeFilledNotionalUsdt=hasFills
         ? moneyProduct([filledSize,proposal.contractValue,averagePrice]) : 0;
       const terminal=["FILLED","CANCELED","REJECTED"].includes(state);
@@ -148,6 +200,12 @@ export function createOkxDemoOrderReconciler({
       const positionNotionalUsdt=matchingPositions.length ? numericMoney(matchingPositions[0].notionalUsdt) : 0;
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
+      // Aggregate positions cannot prove that a difference from this order's
+      // cumulative fills came from a verified TP/SL or manual close. Fail closed
+      // for both smaller and larger quantities until close fills are attributed.
+      if (hasFills && compareDecimal(positionContracts,filledSize)!==0) {
+        fail("POSITION_QUANTITY_MISMATCH");
+      }
       const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
       // The account position is an aggregate, not an order-sized lot. Once a
       // fresh snapshot includes the exchange order update, any positive same-side
@@ -167,7 +225,8 @@ export function createOkxDemoOrderReconciler({
         protectionMatches(algo,proposal,positionContracts);
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
-        filledSize,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
+        filledSize,fillHistoryVerified:fillHistory.verified,fillHistoryPages:fillHistory.pages,
+        cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
       const recorded=await ledger.recordReconciliation({intentId,observation,now});
