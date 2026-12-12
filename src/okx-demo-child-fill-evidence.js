@@ -32,7 +32,7 @@ function positiveDecimal(value, code) {
 }
 
 function timestamp(value) {
-  return typeof value === "string" && /^\\d{13}$/.test(value) && Number(value) > 0;
+  return typeof value === "string" && /^[0-9]{13}$/.test(value) && Number(value) > 0;
 }
 
 /**
