@@ -245,6 +245,7 @@ test("freezes when the persisted pre-entry flat-position baseline is missing",as
   accountClient:{
    async getOrderByClientId(){return tagged([filledOrder]);},
    async getAlgoOrderByClientId(){return tagged([liveAlgo]);}
+   async getPositionsHistory(){return tagged([]);}
   },
   ledger:{
    async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal,risk_snapshot_json:"{}"};},
@@ -273,6 +274,7 @@ test("freezes when the pre-entry snapshot contains an existing position in the s
  const reconciler=createOkxDemoOrderReconciler({mode:"demo",accountClient:{
   async getOrderByClientId(){return tagged([filledOrder]);},
   async getAlgoOrderByClientId(){return tagged([liveAlgo]);}
+   async getPositionsHistory(){return tagged([]);}
  },ledger:invalidLedger,getRiskState:async()=>riskState(),clock:()=>now,maxSnapshotAgeMs:5000});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
