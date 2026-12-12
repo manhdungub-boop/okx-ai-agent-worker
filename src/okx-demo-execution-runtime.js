@@ -93,9 +93,12 @@ export async function createOkxDemoExecutionRuntime({
      passphrase:env.OKX_DEMO_PASSPHRASE,cryptoProvider,clock}),
     fetchImpl,timeoutMs:5000
    });
-   const [config,balance,positions,risk]=await Promise.all([
+   const reads=await Promise.allSettled([
     client.getAccountConfig(),client.getBalance(),client.getPositions(),client.getAccountPositionRisk()
    ]);
+   const failedRead=reads.find(result=>result.status==="rejected");
+   if(failedRead)throw failedRead.reason;
+   const [config,balance,positions,risk]=reads.map(result=>result.value);
    const validTagged=value=>value?.source==="OKX_DEMO_PRIVATE_REST"&&value.mode==="demo"&&value.readOnly===true&&Array.isArray(value.data);
    if(!validTagged(config)||!validTagged(balance)||!validTagged(positions)||!validTagged(risk)||
       config.data.length!==1||!Array.isArray(balance.data[0]?.details)||
@@ -107,8 +110,13 @@ export async function createOkxDemoExecutionRuntime({
     positionsCount:positions.data.length,
     riskPositionCount:risk.data[0].posData.length
    }),{status:200,headers});
-  }catch{
-   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE"}),{status:503,headers});
+  }catch(error){
+   // Expose only a fixed, allowlisted diagnostic identifier; never return upstream bodies,
+   // credentials, signatures, request headers, or arbitrary exception text.
+   const message=typeof error?.message==="string"?error.message:"";
+   const diagnosticCode=/^(?:OKX_DEMO_[A-Z0-9_]{1,48}|DEMO_ACCOUNT_READ_INVALID|INVALID_CLOCK|WEB_CRYPTO_UNAVAILABLE|INVALID_OKX_DEMO_WORKER_CLIENT_CONFIGURATION)$/.test(message)
+    ?message:"DEMO_ACCOUNT_READ_FAILED";
+   return new Response(JSON.stringify({error:"DEMO_ACCOUNT_READ_UNAVAILABLE",diagnosticCode}),{status:503,headers});
   }
  };
  if(!executionEnabled||!orderWritesEnabled){
