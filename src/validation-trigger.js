@@ -1,0 +1,1 @@
+// No-op validation marker; not imported by the Worker.
