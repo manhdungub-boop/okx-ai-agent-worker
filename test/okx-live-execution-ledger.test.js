@@ -1034,3 +1034,21 @@ test("rejects FOK when policy has not explicitly allowed the order type", async 
   await assert.rejects(()=>ledger.createIntent({intentId:"fok-denied",proposal:p,riskDecision:risk(),now,expiresAt:now+60000}),/INVALID_LIVE_PROPOSAL/);
  } finally {db.close();}
 });
+
+
+test("keeps legacy limit-only policies compatible when allowedOrderTypes is absent", async () => {
+ const {db,ledger}=fixture();
+ try {
+  const legacyPolicy={...policy};
+  delete legacyPolicy.allowedOrderTypes;
+  const p=proposal();
+  const result=await ledger.createIntent({
+   intentId:"legacy-limit-policy",
+   proposal:p,
+   riskDecision:risk(legacyPolicy),
+   now,
+   expiresAt:now+60000
+  });
+  assert.equal(result.state,S.AWAITING_APPROVAL);
+ } finally {db.close();}
+});
