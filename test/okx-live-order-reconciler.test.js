@@ -16,7 +16,7 @@ const riskState=(overrides={})=>{
  state.positionRisk=state.positionRisk.map(item=>({markPrice:50000,...item}));
  return state;
 };
-function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"child-1",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
+function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"234567",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0,orderLookups:0};
  const ledger={
@@ -210,7 +210,7 @@ test("freezes a smaller remaining position even when TP/SL matches that smaller 
 });
 test("live OCO with spawned child order IDs is not verified as ongoing protection",async()=>{
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[{...liveAlgo,ordIdList:["child-1"]}],
+  order:filledOrder,algo:[{...liveAlgo,ordIdList:["234567"]}],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
  await reconciler.reconcileIntent("intent-1");
@@ -218,11 +218,11 @@ test("live OCO with spawned child order IDs is not verified as ongoing protectio
 });
 
 test("effective OCO with a canceled child and no active residual protection freezes",async()=>{
- const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
   algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
   state:"canceled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]}],
+  order:filledOrder,algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
   childOrders:[child],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
@@ -348,12 +348,12 @@ test("effective OCO verifies one active child covering the residual while its si
  const base={instId:proposal.instrumentId,clOrdId:"childClient0001",source:"7",
   algoClOrdId:proposal.algoClientOrderId,cTime:String(now-1000),uTime:String(now-500),
   side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
- const algo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-tp","child-sl"]};
+ const algo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234568","234569"]};
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[algo],
   childOrders:[
-   {...base,ordId:"child-tp",state:"live"},
-   {...base,clOrdId:"childClient0002",ordId:"child-sl",state:"canceled"}
+   {...base,ordId:"234568",state:"live"},
+   {...base,clOrdId:"childClient0002",ordId:"234569",state:"canceled"}
   ],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:1}]})
  });
@@ -363,8 +363,8 @@ test("effective OCO verifies one active child covering the residual while its si
 });
 
 test("attributes a partial TP child fill and verifies the remaining active close quantity",async()=>{
- const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
- const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
   algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
   state:"partially_filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0.4"};
  const {reconciler,calls}=setup({
@@ -383,8 +383,8 @@ test("attributes a partial TP child fill and verifies the remaining active close
 
 
 test("attributes a fully filled TP child and accepts a fresh flat position snapshot",async()=>{
- const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
- const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
   algoClOrdId:proposal.algoClientOrderId,source:"7",cTime:String(now-1000),uTime:String(now-500),
   state:"filled",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"1"};
  const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child],state:riskState()});
@@ -396,8 +396,8 @@ test("attributes a fully filled TP child and accepts a fresh flat position snaps
 });
 
 test("rejects an OCO child order that is not linked to the approved attached algo",async()=>{
- const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["child-1"]};
- const child={instId:proposal.instrumentId,ordId:"child-1",clOrdId:"childClient0001",
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
   algoClOrdId:"unrelatedAlgo0001",source:"7",cTime:String(now-1000),uTime:String(now-500),
   state:"live",side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
  const {reconciler,calls}=setup({order:filledOrder,algo:[triggeredAlgo],childOrders:[child]});
