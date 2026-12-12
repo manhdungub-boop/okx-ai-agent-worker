@@ -11,6 +11,7 @@ import { createOkxLivePreviewHomeHandler } from "./okx-live-preview-home.js";
 import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "./okx-live-readonly-handler.js";
 import { createOkxLiveExecutionAccountingHandler } from "./okx-live-execution-accounting-handler.js";
+import { createOkxLiveExecutionPreviewStatusHandler } from "./okx-live-execution-preview-handler.js";
 import { runOkxLiveAccountingCron } from "./okx-live-accounting-cron.js";
 import { createOkxLiveAccountingCronAuthHandler } from "./okx-live-accounting-cron-auth.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
@@ -141,6 +142,24 @@ async function handleLiveAccounting(request, env) {
   }
 }
 
+async function handleLiveExecutionPreviewStatus(request, env) {
+  try {
+    const ledger = getOkxLiveReviewerLedgerStub(env);
+    const authenticateRequest = createGoogleReviewerSessionAuthenticator({
+      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+      cookieName: "__Host-okx_live_reviewer_session"
+    });
+    const handler = createOkxLiveExecutionPreviewStatusHandler({
+      authenticateRequest, ledgerStubFactory: () => ledger
+    });
+    return await handler(request);
+  } catch {
+    return new Response(JSON.stringify({ error: "LIVE_PREVIEW_STATUS_UNAVAILABLE" }), {
+      status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+    });
+  }
+}
+
 const handleInternalLiveAccountingCron = createOkxLiveAccountingCronAuthHandler({ runCron: runOkxLiveAccountingCron });
 
 const wrappedWorker = {
@@ -160,6 +179,7 @@ const wrappedWorker = {
     if (url.pathname === "/api/internal/live/accounting/cron") return handleInternalLiveAccountingCron(request, env);
     if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
+    if (url.pathname === "/api/live/execution/preview/status") return handleLiveExecutionPreviewStatus(request, env);
     if (url.pathname === "/api/live/execution/accounting/status" || url.pathname === "/api/live/execution/accounting/sync" || url.pathname === "/api/live/execution/kill-switch/activate") return handleLiveAccounting(request, env);
     if (url.pathname.startsWith("/api/live/")) {
       return new Response(JSON.stringify({ error: "LIVE_ROUTE_NOT_ENABLED" }), {
