@@ -329,6 +329,10 @@ export function createOkxLiveOrderReconciler({
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
       const algo=algoResult.data[0]||null;
+      // Capture the position snapshot before reading OCO children. Otherwise a
+      // child canceled/amended between its lookup and the later snapshot could
+      // be stale while still appearing to protect the newer position state.
+      const riskState=await getRiskState();
       const childVerificationNow=clock();
       const ocoChildren=algo?.state==="effective"
         ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now:childVerificationNow})
@@ -338,7 +342,6 @@ export function createOkxLiveOrderReconciler({
       if(fillHistory.relatedFills.some(fill=>!verifiedChildIds.has(fill.ordId))) {
         fail("UNATTRIBUTED_POSITION_SIDE_FILL");
       }
-      const riskState=await getRiskState();
       const now=clock();
       if(!riskState||riskState.mode!=="live"||riskState.readOnly!==true||
           riskState.source!=="OKX_LIVE_RECONCILIATION"||
@@ -347,6 +350,9 @@ export function createOkxLiveOrderReconciler({
           now-riskState.accountSnapshotTimestamp>maxSnapshotAgeMs||
           !Array.isArray(riskState.openPositions)||!Array.isArray(riskState.positionRisk)) {
         fail("FRESH_RECONCILED_POSITION_STATE_REQUIRED");
+      }
+      if(ocoChildren && ocoChildren.latestChildUpdate>riskState.accountSnapshotTimestamp) {
+        fail("OCO_CHILD_UPDATED_AFTER_POSITION_SNAPSHOT");
       }
       const matchingRisk=riskState.positionRisk.filter(p=>p.instrumentId===proposal.instrumentId);
       const matchingPositions=riskState.openPositions.filter(p=>p.instrumentId===proposal.instrumentId);
