@@ -19,7 +19,7 @@ const signerAuthority=Object.freeze({trustedExecutionClient:true});
 const instrumentMetadata={instrumentId:"BTC-USDT-SWAP",instType:"SWAP",ctType:"linear",ctVal:"0.0001",
  ctValCcy:"BTC",settleCcy:"USDT",lotSz:"1",minSz:"1",tickSz:"0.1"};
 function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult,marketSnapshot}={}){
- const calls={claims:[],outcomes:[],requests:[],marketSnapshots:[]};
+ const calls={claims:[],outcomes:[],requests:[],marketSnapshots:[],readOrder:[]};
  const proposal={mode:"live",product:"SWAP",accountScopeId:"scope-a",instrumentId:"BTC-USDT-SWAP",
   direction:"long",positionMode:"net_mode",marginMode:"isolated",orderType:"limit",leverage:2,
   clientOrderId:"liveOrder0001",algoClientOrderId:"liveProtect0001",
@@ -41,9 +41,9 @@ function setup({fetchImpl,signerOverride,marketDataTimestamp=now,leverageResult,
  }};
  const client=createOkxLiveExecutionClient({
   mode:"live",writeEnabled:true,signer,signerAuthority,ledger,
-  getReconciledState:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0}),
-  getLeverageInfo:async instId=>leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]}),
-  getMarketSnapshot:async instId=>{calls.marketSnapshots.push(instId);return marketSnapshot||{instrumentId:instId,bidPrice:49999,askPrice:50001,markPrice:50000,marketDataTimestamp:now,source:"OKX_PUBLIC_REST",authenticated:false};},
+  getReconciledState:async()=>{calls.readOrder.push("account");return {mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",reconciled:true,accountSnapshotTimestamp:now,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0};},
+  getLeverageInfo:async instId=>{calls.readOrder.push("leverage");return leverageResult||({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId,mgnMode:"isolated",posSide:"net",lever:"2"}]});},
+  getMarketSnapshot:async instId=>{calls.readOrder.push("market");calls.marketSnapshots.push(instId);return marketSnapshot||{instrumentId:instId,bidPrice:49999,askPrice:50001,markPrice:50000,marketDataTimestamp:now,source:"OKX_PUBLIC_REST",authenticated:false};},
   policy,maxSnapshotAgeMs:5000,
   fetchImpl:async(url,options)=>{calls.requests.push({url,options});return fetchImpl?fetchImpl(url,options):{
    status:200,ok:true,headers:{get:name=>name==="content-type"?"application/json":null},
@@ -59,6 +59,7 @@ test("submits one exact signed Live POST and durably records exchange acknowledg
  assert.deepEqual(result,{submitted:true,status:"ACKNOWLEDGED",intentId:"intent-1",exchangeOrderId:"order-123"});
  assert.equal(calls.requests.length,1);
  assert.deepEqual(calls.marketSnapshots,["BTC-USDT-SWAP"]);
+ assert.deepEqual(calls.readOrder,["account","leverage","market"]);
  assert.equal(calls.requests[0].url,"https://openapi.okx.com/api/v5/trade/order");
  assert.equal(calls.requests[0].options.method,"POST");
  assert.equal(calls.requests[0].options.headers["x-simulated-trading"],undefined);
