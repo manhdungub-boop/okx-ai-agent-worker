@@ -229,8 +229,11 @@ export function createOkxLiveOrderReconciler({
       // The approved intent is the only permitted source of same-side exposure
       // in this isolated one-position scope. A larger position may include an
       // unrelated/manual fill and cannot be attributed to this intent.
-      if (hasFills && compareDecimal(positionContracts,filledSize)>0) {
-        fail("POSITION_EXCEEDS_INTENT_FILL");
+      if (hasFills && compareDecimal(positionContracts,filledSize)!==0) {
+        // Aggregate position snapshots cannot attribute a partial close to this
+        // intent. Require exact quantity equality until close/child fills are
+        // independently verified and linked to this order.
+        fail("POSITION_QUANTITY_MISMATCH");
       }
       // Keep the account-wide instrument notional for risk limits in riskState,
       // but use only this intent's hedge side for protection and reconciliation.
