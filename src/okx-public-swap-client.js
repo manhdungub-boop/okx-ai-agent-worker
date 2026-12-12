@@ -361,7 +361,7 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
       Number.isFinite(Number(row[0])) && Number(row[0]) > 0 &&
       typeof row[1] === "string" && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row[1]) &&
       Number.isFinite(Number(row[1])) && Number(row[1]) > 0 &&
-      typeof row[3] === "string" && /^\d+$/.test(row[3]) && Number(row[3]) >= 1;
+      typeof row[3] === "string" && /^\d+$/.test(row[3]) && Number.isSafeInteger(Number(row[3])) && Number(row[3]) >= 1;
     if (!book || (book.instId !== undefined && book.instId !== instId) ||
         typeof book.ts !== "string" || !/^\d{13}$/.test(book.ts) ||
         !Array.isArray(book.bids) || !Array.isArray(book.asks) ||
