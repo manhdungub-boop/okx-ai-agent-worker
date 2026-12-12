@@ -345,7 +345,7 @@ test("rejects invalid mode and incomplete dependencies",()=>{
 });
 
 test("effective OCO verifies one active child covering the residual while its sibling is canceled",async()=>{
- const base={instId:proposal.instrumentId,clOrdId:"childClient0001",source:"7",
+ const base={instId:proposal.instrumentId,clOrdId:"childClient0001",source:"7",ordType:"market",isTpLimit:"false",
   algoClOrdId:proposal.algoClientOrderId,cTime:String(now-1000),uTime:String(now-500),
   side:"sell",tdMode:"isolated",posSide:"long",sz:"1",accFillSz:"0"};
  const algo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234568","234569"]};
