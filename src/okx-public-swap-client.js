@@ -76,8 +76,10 @@ async function requestJson(fetchImpl, path, timeoutMs) {
     if (!response && lastNetworkError) {
       const endpoint = (path.startsWith("/api/v5/market/candles?") || path.startsWith("/api/v5/market/history-candles?"))
         ? "CANDLES"
-        : path.startsWith("/api/v5/market/ticker?")
-          ? "TICKER"
+        : path.startsWith("/api/v5/market/books?")
+          ? "BOOKS"
+          : path.startsWith("/api/v5/market/ticker?")
+            ? "TICKER"
           : path.startsWith("/api/v5/public/instruments?")
             ? "INSTRUMENTS"
             : path.startsWith("/api/v5/public/mark-price?")
@@ -112,8 +114,10 @@ async function requestJson(fetchImpl, path, timeoutMs) {
           if (error?.name === "TypeError") {
             const endpoint = (path.startsWith("/api/v5/market/candles?") || path.startsWith("/api/v5/market/history-candles?"))
               ? "CANDLES"
-              : path.startsWith("/api/v5/market/ticker?")
-                ? "TICKER"
+              : path.startsWith("/api/v5/market/books?")
+                ? "BOOKS"
+                : path.startsWith("/api/v5/market/ticker?")
+                  ? "TICKER"
                 : path.startsWith("/api/v5/public/instruments?")
                   ? "INSTRUMENTS"
                   : path.startsWith("/api/v5/public/mark-price?")
@@ -345,6 +349,47 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
       instrumentId:instId,bar,data:Object.freeze(rows.map(row=>Object.freeze([...row])))});
   }
 
+  async function getOrderBook(instId, depth = 20) {
+    if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
+    if (!Number.isSafeInteger(depth) || depth < 1 || depth > 50) fail("INVALID_ORDER_BOOK_DEPTH");
+    const params = new URLSearchParams({ instId, sz: String(depth) });
+    const rows = await requestJson(fetchImpl, "/api/v5/market/books?" + params.toString(), timeoutMs);
+    if (!Array.isArray(rows) || rows.length !== 1) fail("OKX_ORDER_BOOK_MISSING");
+    const book = rows[0];
+    const validLevel = row => Array.isArray(row) && row.length >= 4 &&
+      typeof row[0] === "string" && /^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row[0]) &&
+      Number.isFinite(Number(row[0])) && Number(row[0]) > 0 &&
+      typeof row[1] === "string" && /^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row[1]) &&
+      Number.isFinite(Number(row[1])) && Number(row[1]) > 0 &&
+      typeof row[3] === "string" && /^\\d+$/.test(row[3]) && Number(row[3]) >= 1;
+    if (!book || book.instId && book.instId !== instId ||
+        typeof book.ts !== "string" || !/^\\d{13}$/.test(book.ts) ||
+        !Array.isArray(book.bids) || !Array.isArray(book.asks) ||
+        book.bids.length < 1 || book.asks.length < 1 ||
+        book.bids.length > depth || book.asks.length > depth ||
+        !book.bids.every(validLevel) || !book.asks.every(validLevel)) {
+      fail("OKX_ORDER_BOOK_INVALID");
+    }
+    const bids = book.bids.map(row => ({ price: row[0], size: row[1], orders: Number(row[3]) }));
+    const asks = book.asks.map(row => ({ price: row[0], size: row[1], orders: Number(row[3]) }));
+    for (let i = 1; i < bids.length; i += 1) {
+      if (Number(bids[i - 1].price) < Number(bids[i].price)) fail("OKX_ORDER_BOOK_BID_ORDER_INVALID");
+    }
+    for (let i = 1; i < asks.length; i += 1) {
+      if (Number(asks[i - 1].price) > Number(asks[i].price)) fail("OKX_ORDER_BOOK_ASK_ORDER_INVALID");
+    }
+    if (Number(bids[0].price) >= Number(asks[0].price)) fail("OKX_ORDER_BOOK_CROSSED");
+    return Object.freeze({
+      instrumentId: instId,
+      source: "OKX_PUBLIC_REST",
+      authenticated: false,
+      timestamp: Number(book.ts),
+      sequenceId: Number.isSafeInteger(book.seqId) ? book.seqId : null,
+      bids: Object.freeze(bids.map(row => Object.freeze(row))),
+      asks: Object.freeze(asks.map(row => Object.freeze(row)))
+    });
+  }
+
   async function getPositionTiers(instId) {
     if (!ALLOWED_INSTRUMENTS.has(instId)) fail("INSTRUMENT_NOT_ALLOWED");
     const underlying = instId.replace(/-SWAP$/, "");
@@ -367,5 +412,5 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     });
   }
 
-  return Object.freeze({ getInstrument, getMarketSnapshot, getCandles, getHistoryCandles, getFundingRateHistory, getHistoryMarkPriceCandles, getPositionTiers });
+  return Object.freeze({ getInstrument, getMarketSnapshot, getOrderBook, getCandles, getHistoryCandles, getFundingRateHistory, getHistoryMarkPriceCandles, getPositionTiers });
 }
