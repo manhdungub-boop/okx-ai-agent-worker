@@ -290,6 +290,8 @@ export function createOkxDemoWorkerAccountClient({
     getOrderByClientId,
     getOrderById,
     getAlgoOrderByClientId,
-    getAlgoOrdersHistory
+    getAlgoOrdersHistory,
+    getPendingOrders,
+    getPendingAlgoOrders
   });
 }
