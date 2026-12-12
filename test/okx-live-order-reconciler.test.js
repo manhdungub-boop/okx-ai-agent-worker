@@ -435,6 +435,27 @@ test("rejects child timestamps that are reversed or newer than the reconciliatio
  }
 });
 
+test("freezes when an OCO child update is newer than the position snapshot",async()=>{
+ const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
+ const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
+  algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
+  cTime:String(now-1000),uTime:String(now-500),state:"live",side:"sell",tdMode:"isolated",
+  posSide:"long",sz:"1",accFillSz:"0"};
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[triggeredAlgo],childOrders:[child],
+  state:riskState({
+   accountSnapshotTimestamp:now-600,
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_CHILD_UPDATED_AFTER_POSITION_SNAPSHOT");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
 test("rejects an OCO child order that is not linked to the approved attached algo",async()=>{
  const triggeredAlgo={...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]};
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
