@@ -65,12 +65,20 @@ export function validateDemoChildFillEvidence({
   const ids = algoHistory.ordIdList;
   if (ids.some(id => typeof id !== "string" || !ID.test(id)) ||
       new Set(ids).size !== ids.length) fail("CHILD_ALGO_ORDER_IDS_INVALID");
-  // This validator is specifically for proving child-fill attribution. An armed
-  // algo with no child IDs may be valid operationally, but it is not fill evidence.
-  if (ids.length === 0) fail("CHILD_ALGO_HAS_NO_ORDER_IDS");
   if (!Array.isArray(childOrders) || childOrders.length !== ids.length ||
       !fillsByOrderId || typeof fillsByOrderId !== "object" || Array.isArray(fillsByOrderId)) {
     fail("CHILD_ORDER_EVIDENCE_INCOMPLETE");
+  }
+  // An effective attached TP/SL algo can be armed before either trigger creates
+  // child orders. Accept that state only with an empty child list and no fill rows.
+  if (ids.length === 0) {
+    if (algoHistory.state !== "effective" || childOrders.length !== 0 ||
+        Object.keys(fillsByOrderId).length !== 0) fail("CHILD_ALGO_HAS_NO_ORDER_IDS");
+    return Object.freeze({
+      verified:true,algoId:algoHistory.algoId,algoClOrdId:algoHistory.algoClOrdId,
+      childOrderCount:0,totalExitSize:"0",remainingContracts:parentFilledSize,
+      childOrders:Object.freeze([])
+    });
   }
 
   const orderById = new Map();
