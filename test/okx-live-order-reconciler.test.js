@@ -221,10 +221,11 @@ test("live OCO with spawned child order IDs is not verified as ongoing protectio
 test("freezes when the position snapshot expires during the final OCO child reread",async()=>{
  const child={instId:proposal.instrumentId,ordId:"234567",clOrdId:"childClient0001",
   algoClOrdId:proposal.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
-  cTime:String(now-1000),uTime:String(now-500),state:"live",side:"sell",tdMode:"isolated",
+  cTime:String(now-5000),uTime:String(now-4600),state:"live",side:"sell",tdMode:"isolated",
   posSide:"long",sz:"1",accFillSz:"0"};
  const {reconciler,calls}=setup({
-  order:filledOrder,algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
+  order:{...filledOrder,cTime:String(now-6000),uTime:String(now-5500)},
+  algo:[{...liveAlgo,state:"effective",actualSide:"tp",ordIdList:["234567"]}],
   childOrders:[child],childOrderReads:[[child],[child]],
   state:riskState({
    accountSnapshotTimestamp:now-4500,
