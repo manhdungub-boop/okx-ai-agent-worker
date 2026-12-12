@@ -5,7 +5,7 @@ import { createOkxLiveOrderReconciler } from "../src/okx-live-order-reconciler.j
 const now=1800000000000;
 const proposal={
  mode:"live",product:"SWAP",positionMode:"long_short_mode",instrumentId:"BTC-USDT-SWAP",direction:"long",side:"long",
- clientOrderId:"liveOrder0001",algoClientOrderId:"liveProtect0001",
+ clientOrderId:"liveOrder0001",algoClientOrderId:"liveProtect0001",orderType:"limit",
  contractValue:"0.0001",sz:"1",px:"50000",
  tpTriggerPx:"52000",slTriggerPx:"49000"
 };
@@ -413,4 +413,27 @@ test("an unfilled long intent ignores an unrelated existing short hedge position
  assert.equal(observation.positionNotionalUsdt,0);
  assert.equal(observation.protectionVerified,false);
  assert.equal(calls.frozen.length,0);
+});
+
+
+test("FOK canceled with zero fills reconciles as a clean no-exposure terminal outcome", async () => {
+ const {reconciler,calls}=setup({order:{...liveOrder,state:"canceled"},algo:[]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(result.observation.state,"CANCELED");
+ assert.equal(result.observation.filledSize,"0");
+ assert.equal(result.observation.positionReconciled,true);
+ assert.equal(result.observation.protectionVerified,false);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("freezes if an exchange reports any partial fill for an approved FOK intent", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...filledOrder,ordType:"fok",accFillSz:"0.5",state:"canceled"};
+ const {reconciler,calls}=setup({order:fokOrder,algo:[],proposal:fokProposal});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FOK_PARTIAL_FILL_UNEXPECTED");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
 });
