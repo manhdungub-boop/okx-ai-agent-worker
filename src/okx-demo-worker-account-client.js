@@ -58,7 +58,14 @@ export function createOkxDemoWorkerAccountClient({
   }
 
   async function get(path) {
-    const headers = await signer.signGet(path);
+    let headers;
+    try {
+      headers = await signer.signGet(path);
+    } catch (error) {
+      const message = typeof error?.message === "string" ? error.message : "";
+      if (/^OKX_DEMO_[A-Z0-9_]{1,48}$/.test(message)) throw error;
+      fail("OKX_DEMO_SIGNING_RUNTIME_ERROR");
+    }
     const controller = new AbortController();
     let timer;
     try {
@@ -71,13 +78,24 @@ export function createOkxDemoWorkerAccountClient({
       // Keep the timeout active through response-body consumption and JSON parsing,
       // not merely until fetch() returns the response headers.
       const operation = (async () => {
-        const response = await fetchImpl(API_BASE + path, {
-          method: "GET",
-          headers,
-          redirect: "error",
-          signal: controller.signal
-        });
-        return await readJsonResponse(response);
+        let response;
+        try {
+          response = await fetchImpl(API_BASE + path, {
+            method: "GET",
+            headers,
+            redirect: "error",
+            signal: controller.signal
+          });
+        } catch {
+          fail("OKX_DEMO_TRANSPORT_ERROR");
+        }
+        try {
+          return await readJsonResponse(response);
+        } catch (error) {
+          const message = typeof error?.message === "string" ? error.message : "";
+          if (/^OKX_DEMO_[A-Z0-9_]{1,48}$/.test(message)) throw error;
+          fail("OKX_DEMO_RESPONSE_READ_ERROR");
+        }
       })();
       return await Promise.race([operation, timeout]);
     } finally {
