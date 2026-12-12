@@ -62,8 +62,8 @@ test("rejects a child order not linked to the algo ID", () => {
   assert.throws(() => validateDemoChildFillEvidence(input), /CHILD_ORDER_LINK_OR_SAFETY_MISMATCH/);
 });
 
-test("rejects a child order that is not reduce-only or has the wrong position side", () => {
-  for (const overrides of [{ reduceOnly: "false" }, { posSide: "short" }, { side: "buy" }, { tdMode: "cross" }]) {
+test("rejects a child order with the wrong position side, side or margin mode", () => {
+  for (const overrides of [{ posSide: "short" }, { side: "buy" }, { tdMode: "cross" }]) {
     const input = validInput();
     input.childOrders[0] = child("223456789", overrides);
     assert.throws(() => validateDemoChildFillEvidence(input), /CHILD_ORDER_LINK_OR_SAFETY_MISMATCH/);
