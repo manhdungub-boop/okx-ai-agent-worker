@@ -41,7 +41,7 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  side:"buy",posSide:"long",tdMode:"isolated",ordType:"limit",attachAlgoClOrdId:proposal.algoClientOrderId,sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
-const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
+const liveAlgo={instType:"SWAP",instId:proposal.instrumentId,ordType:"oco",algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
  side:"sell",posSide:"long",tdMode:"isolated",sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("freezes when exchange order position side differs from the approved hedge side",async()=>{
@@ -63,6 +63,26 @@ test("freezes when OKX omits the attached TP/SL client ID from the parent order"
  assert.equal(calls.frozen.length,1);
 });
 
+
+test("does not verify an attached algo unless OKX reports a SWAP OCO",async()=>{
+ for(const algo of [
+  {...liveAlgo,instType:"SPOT"},
+  {...liveAlgo,ordType:"conditional"}
+ ]){
+  const {reconciler,calls}=setup({
+   order:filledOrder,algo:[algo],
+   state:riskState({
+    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+   })
+  });
+  const result=await reconciler.reconcileIntent("intent-1");
+  assert.equal(result.status,"ATTENTION_REQUIRED");
+  assert.equal(result.observation.protectionVerified,false);
+  assert.equal(calls.recorded.length,1);
+  assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ }
+});
 
 test("does not verify attached TP/SL with a mismatched side, position side or margin mode",async()=>{
  for(const algo of [
