@@ -23,6 +23,13 @@ const positive = value => typeof value === "number" && Number.isFinite(value) &&
 const positiveOrZeroMoney = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const nonNegativeDecimalString = value => typeof value === "string" && /^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value);
 const positiveDecimalString = value => nonNegativeDecimalString(value) && /[1-9]/.test(value);
+function decimalSumEquals(a,b,total) {
+  if(!nonNegativeDecimalString(a)||!nonNegativeDecimalString(b)||!nonNegativeDecimalString(total)) return false;
+  const parse=value=>{const [whole,fraction=""]=value.split(".");return {units:BigInt(whole+fraction),scale:fraction.length};};
+  const x=parse(a),y=parse(b),z=parse(total),scale=Math.max(x.scale,y.scale);
+  const sum=x.units*10n**BigInt(scale-x.scale)+y.units*10n**BigInt(scale-y.scale);
+  return sum*10n**BigInt(z.scale)===z.units*10n**BigInt(scale);
+}
 function compareDecimalStrings(a,b) {
   const parse=value=>{
     if(typeof value!=="string"||!/^(?:0|[1-9][0-9]*)(?:[.][0-9]+)?$/.test(value)) fail("INVALID_DECIMAL_STRING");
@@ -596,11 +603,20 @@ export class OkxDemoExecutionLedger {
           cumulativeUnits + remainingUnits > approvedUnits ||
           reconciledFilledUnits > cumulativeUnits ||
           observation.positionReconciled === true && reconciledFilledUnits !== cumulativeUnits) fail("RECONCILIATION_NOTIONAL_MISMATCH");
-      // A flat position cannot independently attribute a previously filled order to a
-      // closed trade. Keep the scope frozen until a future reconciler can prove that
-      // closure with exchange-side trade/algo evidence; never release on a bare zero.
+      // A flat position after fills is releasable only when complete instrument-wide
+      // history proves every entry and exit, the pending-order scan is complete,
+      // and exact decimal quantities show that all parent fills were closed.
       if (observation.positionReconciled === true && cumulativeUnits > 0 && positionUnits === 0) {
-        fail("FILLED_POSITION_NOT_ATTRIBUTED");
+        const fullyAttributedExit =
+          observation.parentTerminal === true &&
+          observation.activityEvidenceVerified === true &&
+          observation.activityHistoryComplete === true &&
+          observation.pendingEvidenceVerified === true &&
+          Number.isSafeInteger(observation.activityTradeCount) && observation.activityTradeCount >= 2 &&
+          observation.expectedRemainingContracts === "0" &&
+          observation.attributedExitSize === observation.filledSize &&
+          decimalSumEquals(observation.attributedExitSize,observation.expectedRemainingContracts,observation.filledSize);
+        if(!fullyAttributedExit) fail("FILLED_POSITION_NOT_ATTRIBUTED");
       }
       const cumulativeFilled = cumulativeUnits / 100000000;
       const remainingOrder = remainingUnits / 100000000;
