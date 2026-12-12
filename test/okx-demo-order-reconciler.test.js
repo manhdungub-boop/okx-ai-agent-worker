@@ -363,3 +363,19 @@ test("passes a partial-fill TP/SL size mismatch to the ledger as unverified prot
  assert.equal(calls.recorded[0].observation.protectionVerified,false);
  assert.equal(calls.frozen.length,0);
 });
+
+
+test("freezes a larger same-side position because aggregate exposure is not attributable to this intent",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[{...liveAlgo,sz:"1.5"}],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:7.5,marginUsdt:3.75}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1.5"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
