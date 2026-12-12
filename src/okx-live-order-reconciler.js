@@ -115,6 +115,11 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
     fail("OCO_CHILD_LIST_INVALID");
   }
   if (!ocoTermsMatch(algo,proposal,parentOrder)) fail("OCO_TERMS_MISMATCH");
+  const algoCreatedAt=Number(algo.cTime),algoUpdatedAt=Number(algo.uTime);
+  if(!Number.isSafeInteger(algoCreatedAt)||algoCreatedAt<=0||
+      !Number.isSafeInteger(algoUpdatedAt)||algoUpdatedAt<algoCreatedAt||algoUpdatedAt>now) {
+    fail("OCO_ALGO_TIMESTAMP_INVALID");
+  }
   if (!Array.isArray(algo.ordIdList) || algo.ordIdList.length === 0 || algo.ordIdList.length > 20) {
     fail("OCO_CHILD_LIST_INVALID");
   }
@@ -158,7 +163,7 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
     if(child.state==="live"||child.state==="partially_filled") {
       activeRemaining=addDecimal(activeRemaining,subtractDecimal(child.sz,child.accFillSz));
     }
-    children.push(Object.freeze({ordId,state:child.state,sz:child.sz,accFillSz:child.accFillSz,
+    children.push(Object.freeze({ordId,clOrdId:child.clOrdId,createdAt, state:child.state,sz:child.sz,accFillSz:child.accFillSz,
       remainingSize:subtractDecimal(child.sz,child.accFillSz),updatedAt}));
   }
   if(compareDecimal(totalChildFilled,parentFilledSize)>0) fail("OCO_CHILD_FILL_EXCEEDS_PARENT");
@@ -169,8 +174,54 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
   if(compareDecimal(residual,"0")===0 && compareDecimal(activeRemaining,"0")!==0) {
     fail("OCO_CHILD_REMAINS_ACTIVE_AFTER_FLAT");
   }
-  return Object.freeze({verified:true,actualSide:algo.actualSide,childFilledSize:totalChildFilled,
-    residualContracts:residual,activeRemaining,latestChildUpdate,children:Object.freeze(children)});
+  return Object.freeze({verified:true,actualSide:algo.actualSide,algoCreatedAt,algoUpdatedAt,
+    childFilledSize:totalChildFilled,residualContracts:residual,activeRemaining,latestChildUpdate,
+    children:Object.freeze(children)});
+}
+
+
+async function recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,algo,proposal,parentOrder,riskSnapshotTimestamp,now}) {
+  for(const expected of ocoChildren.children) {
+    const result=await accountClient.getOrderById(proposal.instrumentId,expected.ordId);
+    if(!trusted(result,"OKX_LIVE_PRIVATE_READ")||result.data.length!==1) {
+      fail("OCO_CHILD_FINAL_LOOKUP_UNRESOLVED");
+    }
+    const child=result.data[0];
+    const createdAt=Number(child?.cTime),updatedAt=Number(child?.uTime);
+    if(updatedAt>=riskSnapshotTimestamp) fail("OCO_CHILD_SNAPSHOT_ORDER_UNPROVEN");
+    if(!child||child.ordId!==expected.ordId||child.instId!==proposal.instrumentId||
+        child.clOrdId!==expected.clOrdId||child.source!=="7"||
+        child.algoClOrdId!==proposal.algoClientOrderId||
+        child.side!==(parentOrder.side==="buy"?"sell":"buy")||
+        child.posSide!==parentOrder.posSide||child.tdMode!=="isolated"||
+        child.ordType!=="market"||child.isTpLimit==="true"||
+        createdAt!==expected.createdAt||updatedAt!==expected.updatedAt||updatedAt>now||
+        child.state!==expected.state||child.sz!==expected.sz||child.accFillSz!==expected.accFillSz) {
+      fail("OCO_CHILD_CHANGED_DURING_RECONCILIATION");
+    }
+  }
+  // Re-read the parent algo after the child reads: its TP/SL terms or child list
+  // may have been amended while the first child observations were collected.
+  const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+  if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length!==1) {
+    fail("OCO_PARENT_FINAL_LOOKUP_UNRESOLVED");
+  }
+  const currentAlgo=algoResult.data[0];
+  const createdAt=Number(currentAlgo?.cTime),updatedAt=Number(currentAlgo?.uTime);
+  if(updatedAt>=riskSnapshotTimestamp) fail("OCO_PARENT_SNAPSHOT_ORDER_UNPROVEN");
+  const expectedChildIds=ocoChildren.children.map(child=>child.ordId);
+  const currentChildIds=Array.isArray(currentAlgo?.ordIdList)?currentAlgo.ordIdList:[];
+  if(!currentAlgo||currentAlgo.state!=="effective"||
+      currentAlgo.actualSide!==ocoChildren.actualSide||
+      currentAlgo.algoClOrdId!==proposal.algoClientOrderId||
+      (algo.algoId!==undefined&&currentAlgo.algoId!==algo.algoId)||
+      createdAt!==ocoChildren.algoCreatedAt||updatedAt!==ocoChildren.algoUpdatedAt||
+      !ocoTermsMatch(currentAlgo,proposal,parentOrder)||
+      currentChildIds.length!==expectedChildIds.length||
+      new Set(currentChildIds).size!==expectedChildIds.length||
+      expectedChildIds.some(id=>!currentChildIds.includes(id))) {
+    fail("OCO_PARENT_CHANGED_DURING_RECONCILIATION");
+  }
 }
 
 function numericMoney(value) {
@@ -329,6 +380,10 @@ export function createOkxLiveOrderReconciler({
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
       const algo=algoResult.data[0]||null;
+      // Capture the position snapshot before reading OCO children. Otherwise a
+      // child canceled/amended between its lookup and the later snapshot could
+      // be stale while still appearing to protect the newer position state.
+      const riskState=await getRiskState();
       const childVerificationNow=clock();
       const ocoChildren=algo?.state==="effective"
         ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now:childVerificationNow})
@@ -338,7 +393,6 @@ export function createOkxLiveOrderReconciler({
       if(fillHistory.relatedFills.some(fill=>!verifiedChildIds.has(fill.ordId))) {
         fail("UNATTRIBUTED_POSITION_SIDE_FILL");
       }
-      const riskState=await getRiskState();
       const now=clock();
       if(!riskState||riskState.mode!=="live"||riskState.readOnly!==true||
           riskState.source!=="OKX_LIVE_RECONCILIATION"||
@@ -347,6 +401,9 @@ export function createOkxLiveOrderReconciler({
           now-riskState.accountSnapshotTimestamp>maxSnapshotAgeMs||
           !Array.isArray(riskState.openPositions)||!Array.isArray(riskState.positionRisk)) {
         fail("FRESH_RECONCILED_POSITION_STATE_REQUIRED");
+      }
+      if(ocoChildren && ocoChildren.latestChildUpdate>=riskState.accountSnapshotTimestamp) {
+        fail("OCO_CHILD_SNAPSHOT_ORDER_UNPROVEN");
       }
       const matchingRisk=riskState.positionRisk.filter(p=>p.instrumentId===proposal.instrumentId);
       const matchingPositions=riskState.openPositions.filter(p=>p.instrumentId===proposal.instrumentId);
@@ -381,8 +438,9 @@ export function createOkxLiveOrderReconciler({
       const positionNotionalUsdt=positionRisk
         ? moneyProduct([positionContracts,proposal.contractValue,String(positionRisk.markPrice)],"up")
         : 0;
-      const latestExecutionUpdate=Math.max(orderUpdatedAt,ocoChildren?.latestChildUpdate||0);
-      const snapshotIncludesExecutionUpdate=riskState.accountSnapshotTimestamp>=latestExecutionUpdate;
+      const latestExecutionUpdate=Math.max(orderUpdatedAt,ocoChildren?.latestChildUpdate||0,ocoChildren?.algoUpdatedAt||0);
+      // Millisecond timestamps cannot establish ordering when equal; require the snapshot to be strictly later.
+      const snapshotIncludesExecutionUpdate=riskState.accountSnapshotTimestamp>latestExecutionUpdate;
       let positionReconciled=snapshotIncludesExecutionUpdate && (hasFills
         ? compareDecimal(expectedResidual,"0")===0
           ? !positionRisk
@@ -408,7 +466,21 @@ export function createOkxLiveOrderReconciler({
         remainingSize:terminal?"0":remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
-      const recorded=await ledger.recordReconciliation({intentId,observation,now});
+      let commitNow=now;
+      if(ocoChildren) {
+        await recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,algo,proposal,parentOrder:order,
+          riskSnapshotTimestamp:riskState.accountSnapshotTimestamp,now:clock()});
+        // The final child reads may take long enough to age the position snapshot.
+        // Revalidate at commit time so the ledger cannot accept stale evidence.
+        commitNow=clock();
+        if(!Number.isSafeInteger(commitNow)||commitNow<now||
+            riskState.accountSnapshotTimestamp>commitNow||
+            commitNow-riskState.accountSnapshotTimestamp>maxSnapshotAgeMs) {
+          fail("FRESH_RECONCILED_POSITION_STATE_REQUIRED");
+        }
+        observation.observedAt=commitNow;
+      }
+      const recorded=await ledger.recordReconciliation({intentId,observation,now:commitNow});
       const attentionRequired = recorded?.scopeFrozen === true ||
         ["PARTIALLY_FILLED_UNPROTECTED","PROTECTION_FAILED"].includes(recorded?.state);
       return Object.freeze({status:attentionRequired?"ATTENTION_REQUIRED":"RECONCILED",intentId,...recorded,observation:Object.freeze({...observation})});
