@@ -955,6 +955,31 @@ test("risk metrics fail closed on liquidation and ADL fills already persisted be
  }
 });
 
+test("orders equity drawdown by exchange timestamp and rejects delayed older snapshots",()=>{
+ const {db,ledger}=fixture();
+ try{
+  seedRiskMetricsLedger(db,{instrumentId:"BTC-USDT-SWAP",tradeId:"trade-100",subtype:"5"},{equityUsdt:100});
+  const addSnapshot=(eventId,exchangeAt,observedAt,equity)=>{
+   const details=JSON.stringify({currency:"USDT",accountingField:"balData.USDT.eq",totalEqIgnored:true,accountSnapshotTimestamp:exchangeAt,observedAt});
+   db.prepare("INSERT INTO okx_live_strategy_risk_events(event_id,scope_id,event_type,occurred_at,pnl_usdt,equity_usdt,source,source_ref,details_json) VALUES(?,?,'equity_snapshot',?,NULL,?,?,?,?)")
+    .run(eventId,"live-account-scope-1",observedAt,equity,"okx_live_account_position_risk",String(exchangeAt)+":"+String(observedAt),details);
+  };
+  // Newer OKX equity (110) was observed first; an older 100-USDT response arrived later.
+  addSnapshot("equity-newer",now-500,now-400,110);
+  addSnapshot("equity-delayed-older",now-700,now-300,100);
+  const metrics=ledger.getRiskMetrics({now,dayStart:now-10000,weekStart:now-20000,initialEquityUsdt:100});
+  assert.equal(metrics.strategyDrawdownUsdt,0);
+  assert.equal(metrics.currentDrawdownUsdt,0);
+  assert.equal(metrics.currentEquityUsdt,110);
+  assert.equal(metrics.equitySnapshotAt,now-400);
+  assert.equal(ledger.getLatestEquitySnapshotAt(),now-400);
+  assert.throws(()=>ledger.appendEquitySnapshot({
+   eventId:"equity-too-old",occurredAt:now-200,equityUsdt:99,sourceRef:String(now-800)+":"+String(now-200),
+   details:{currency:"USDT",accountingField:"balData.USDT.eq",totalEqIgnored:true,accountSnapshotTimestamp:now-800,observedAt:now-200}
+  }),/STRATEGY_EQUITY_SNAPSHOT_OUT_OF_ORDER/);
+ }finally{db.close();}
+});
+
 test("risk metrics remain available for previously imported ordinary fills",()=>{
  const {db,ledger}=fixture();
  try{
