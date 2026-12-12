@@ -86,8 +86,15 @@ export function createOkxDemoWorkerAccountClient({
             redirect: "error",
             signal: controller.signal
           });
-        } catch {
-          fail("OKX_DEMO_TRANSPORT_ERROR");
+        } catch (error) {
+          // Keep the diagnostic bounded to fixed identifiers. Never return the runtime
+          // exception message because it may contain URLs, headers, or other details.
+          const name = typeof error?.name === "string" ? error.name : "";
+          const message = typeof error?.message === "string" ? error.message.toLowerCase() : "";
+          if (name === "AbortError") fail("OKX_DEMO_FETCH_ABORTED");
+          if (name === "TypeError" && /redirect/.test(message)) fail("OKX_DEMO_REDIRECT_BLOCKED");
+          if (name === "TypeError") fail("OKX_DEMO_FETCH_TYPE_ERROR");
+          fail("OKX_DEMO_FETCH_RUNTIME_ERROR");
         }
         try {
           return await readJsonResponse(response);
