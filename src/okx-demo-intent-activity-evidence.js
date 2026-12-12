@@ -21,7 +21,7 @@ function add(a, b) {
   const fraction = (units % base).toString().padStart(scale, "0").replace(/0+$/, "");
   return fraction ? whole.toString() + "." + fraction : whole.toString();
 }
-function timestamp(value) { return typeof value === "string" && /^\\d{13}$/.test(value) && Number(value) > 0; }
+function timestamp(value) { return typeof value === "string" && /^\d{13}$/.test(value) && Number(value) > 0; }
 
 /**
  * Attribute every fill in a complete, bounded instrument-history snapshot to
