@@ -259,6 +259,13 @@ test("fails closed on crossed, unsorted, malformed, or excessive order-book dept
   }]) });
   await assert.rejects(() => unsorted.getOrderBook(instId), /OKX_ORDER_BOOK_BID_ORDER_INVALID/);
 
+  const unsafeCount = createOkxPublicSwapClient({ fetchImpl: async () => response([{
+    instId, ts: "1800000000000",
+    bids: [["59999", "1", "0", "9007199254740992"]],
+    asks: [["60001", "1", "0", "1"]]
+  }]) });
+  await assert.rejects(() => unsafeCount.getOrderBook(instId), /OKX_ORDER_BOOK_INVALID/);
+
   const malformed = createOkxPublicSwapClient({ fetchImpl: async () => response([{
     instId, ts: "bad", bids: [["59999", "1", "0", "1"]], asks: [["60001", "1", "0", "1"]]
   }]) });
