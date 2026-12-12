@@ -28,8 +28,12 @@ function setup({order,algo=[],history=[],state=riskState(),orderRows=[order],rec
   async getAlgoOrderByClientId(id){assert.equal(id,proposal.algoClientOrderId);return tagged(algo);},
   async getPositionsHistory(instId){assert.equal(instId,proposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
  };
+ const collectEvidence=async({parentOrder})=>({verified:true,
+  activity:{verified:true,historyComplete:true,remainingContracts:parentOrder.accFillSz,
+   totalExitSize:"0",uniqueTradeCount:parentOrder.accFillSz==="0"?0:1},
+  pending:{verified:true,standardPendingCount:parentOrder.state==="live"?1:0,algoPendingCount:0}});
  const reconciler=createOkxDemoOrderReconciler({
-  mode:"demo",accountClient,ledger,getRiskState:async()=>{calls.risk++;return state;},
+  mode:"demo",accountClient,ledger,collectEvidence,getRiskState:async()=>{calls.risk++;return state;},
   clock:()=>now,maxSnapshotAgeMs:5000
  });
  return {reconciler,calls};
@@ -253,6 +257,7 @@ test("freezes when the persisted pre-entry flat-position baseline is missing",as
    async recordReconciliation(input){original.recorded.push(input);},
    async deferReconciliation(input){original.deferred.push(input);}
   },
+  collectEvidence:async()=>({verified:true,activity:{verified:true,historyComplete:true,remainingContracts:"1",totalExitSize:"0",uniqueTradeCount:1},pending:{verified:true,standardPendingCount:0,algoPendingCount:0}}),
   getRiskState:async()=>riskState(),clock:()=>now,maxSnapshotAgeMs:5000
  });
  const result=await invalidBaselineReconciler.reconcileIntent("intent-1");
@@ -275,7 +280,7 @@ test("freezes when the pre-entry snapshot contains an existing position in the s
   async getOrderByClientId(){return tagged([filledOrder]);},
   async getAlgoOrderByClientId(){return tagged([liveAlgo]);},
    async getPositionsHistory(){return tagged([]);}
- },ledger:invalidLedger,getRiskState:async()=>riskState(),clock:()=>now,maxSnapshotAgeMs:5000});
+ },ledger:invalidLedger,collectEvidence:async()=>({verified:true,activity:{verified:true,historyComplete:true,remainingContracts:"1",totalExitSize:"0",uniqueTradeCount:1},pending:{verified:true,standardPendingCount:0,algoPendingCount:0}}),getRiskState:async()=>riskState(),clock:()=>now,maxSnapshotAgeMs:5000});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.reason,"PRE_ENTRY_FLAT_POSITION_BASELINE_REQUIRED");
