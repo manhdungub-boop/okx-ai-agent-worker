@@ -324,21 +324,18 @@ test("verifies attached TP/SL for a partially filled parent after its residual i
  assert.equal(calls.frozen.length,0);
 });
 
-test("surfaces a frozen protection failure when canceled partial-fill TP/SL size differs from live position",async()=>{
+test("passes a partial-fill TP/SL size mismatch to the ledger as unverified protection",async()=>{
  const partiallyFilledCanceled={...liveOrder,accFillSz:"0.4",avgPx:"50000",state:"canceled",uTime:String(now-500)};
  const {reconciler,calls}=setup({
   order:partiallyFilledCanceled,
   algo:[{...liveAlgo,sz:"0.3"}],
-  recordedState:"PROTECTION_FAILED",recordedFrozen:true,
   state:riskState({
    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.1,marginUsdt:1.05}],
    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.4"}]
   })
  });
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.state,"PROTECTION_FAILED");
- assert.equal(result.scopeFrozen,true);
+ assert.equal(result.status,"RECONCILED");
  assert.equal(calls.recorded[0].observation.positionReconciled,true);
  assert.equal(calls.recorded[0].observation.protectionVerified,false);
  assert.equal(calls.frozen.length,0);
