@@ -51,7 +51,7 @@ export function validateDemoChildFillEvidence({
       typeof proposal.algoClientOrderId !== "string" ||
       typeof proposal.clientOrderId !== "string") fail("INVALID_CHILD_FILL_PROPOSAL");
   positiveDecimal(parentFilledSize, "INVALID_PARENT_FILLED_SIZE");
-  if (!timestamp(String(observedAt))) fail("INVALID_CHILD_FILL_OBSERVATION_TIME");
+  if (!(typeof observedAt === "number" && Number.isSafeInteger(observedAt) && observedAt > 0) && !timestamp(observedAt)) fail("INVALID_CHILD_FILL_OBSERVATION_TIME");
   if (!algoHistory || algoHistory.instId !== proposal.instrumentId ||
       algoHistory.algoClOrdId !== proposal.algoClientOrderId ||
       !ID.test(algoHistory.algoId || "") ||
