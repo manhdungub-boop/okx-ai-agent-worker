@@ -438,3 +438,16 @@ test("freezes if an exchange reports any partial fill for an approved FOK intent
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
+
+
+test("freezes if a zero-fill FOK cancellation unexpectedly has an attached algo", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const {reconciler,calls}=setup({
+  order:{...liveOrder,ordType:"fok",state:"canceled"},algo:[liveAlgo],proposal:fokProposal
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FOK_UNEXPECTED_ATTACHED_ALGO_WITHOUT_FILL");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
