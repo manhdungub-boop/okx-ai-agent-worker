@@ -357,13 +357,13 @@ export function createOkxPublicSwapClient({ fetchImpl = globalThis.fetch, timeou
     if (!Array.isArray(rows) || rows.length !== 1) fail("OKX_ORDER_BOOK_MISSING");
     const book = rows[0];
     const validLevel = row => Array.isArray(row) && row.length >= 4 &&
-      typeof row[0] === "string" && /^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row[0]) &&
+      typeof row[0] === "string" && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row[0]) &&
       Number.isFinite(Number(row[0])) && Number(row[0]) > 0 &&
-      typeof row[1] === "string" && /^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(row[1]) &&
+      typeof row[1] === "string" && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(row[1]) &&
       Number.isFinite(Number(row[1])) && Number(row[1]) > 0 &&
-      typeof row[3] === "string" && /^\\d+$/.test(row[3]) && Number(row[3]) >= 1;
+      typeof row[3] === "string" && /^\d+$/.test(row[3]) && Number(row[3]) >= 1;
     if (!book || book.instId && book.instId !== instId ||
-        typeof book.ts !== "string" || !/^\\d{13}$/.test(book.ts) ||
+        typeof book.ts !== "string" || !/^\d{13}$/.test(book.ts) ||
         !Array.isArray(book.bids) || !Array.isArray(book.asks) ||
         book.bids.length < 1 || book.asks.length < 1 ||
         book.bids.length > depth || book.asks.length > depth ||
