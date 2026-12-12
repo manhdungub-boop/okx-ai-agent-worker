@@ -24,11 +24,11 @@ function fixture() {
   return {db,ledger,authority,storage};
 }
 const now=1800000000000;
-const policy={capitalUsdt:50,maxAggregateExposureUsdt:50,maxConcurrentPositions:3,maxSnapshotAgeMs:10000,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxDrawdownUsdt:2.5,maxLossPerTradeUsdt:0.25};
-const proposal=(instrumentId="BTC-USDT-SWAP",notionalUsdt=20,clientOrderId="cl-1",algoClientOrderId="algo-1")=>{
- const body={instId:instrumentId,tdMode:"isolated",clOrdId:clientOrderId,side:"buy",ordType:"limit",px:"20000",sz:"1",
+const policy={capitalUsdt:50,maxAggregateExposureUsdt:50,maxConcurrentPositions:3,maxSnapshotAgeMs:10000,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxDrawdownUsdt:2.5,maxLossPerTradeUsdt:0.25,allowedOrderTypes:["limit"]};
+const proposal=(instrumentId="BTC-USDT-SWAP",notionalUsdt=20,clientOrderId="cl-1",algoClientOrderId="algo-1",orderType="limit")=>{
+ const body={instId:instrumentId,tdMode:"isolated",clOrdId:clientOrderId,side:"buy",ordType:orderType,...(orderType==="fok"?{stpMode:"cancel_taker"}:{}),px:"20000",sz:"1",
   attachAlgoOrds:[{attachAlgoClOrdId:algoClientOrderId,tpTriggerPx:"22000",tpTriggerPxType:"mark",tpOrdPx:"-1",slTriggerPx:"19000",slTriggerPxType:"mark",slOrdPx:"-1"}]};
- return {mode:"live",product:"SWAP",marginMode:"isolated",orderType:"limit",direction:"long",
+ return {mode:"live",product:"SWAP",marginMode:"isolated",orderType,...(orderType==="fok"?{stpMode:"cancel_taker"}:{}),direction:"long",
   accountScopeId:"live-account-scope-1",instrumentId,notionalUsdt,leverage:2,contractValue:"0.0001",clientOrderId,algoClientOrderId,positionMode:"net_mode",posSide:"net",
   side:"long",sz:"1",px:"20000",tpTriggerPx:"22000",slTriggerPx:"19000",triggerPxType:"mark",
   orderBodyJson:JSON.stringify(body)};
@@ -1012,4 +1012,24 @@ test("risk metrics ignore liquidation records outside the baseline and all appli
   assert.equal(metrics.dailyRealizedLossUsdt,0);
   assert.equal(metrics.weeklyRealizedLossUsdt,0);
  }finally{db.close();}
+});
+
+
+test("persists FOK only when policy explicitly allows it and the body pins cancel_taker", async () => {
+ const {db,ledger}=fixture();
+ try {
+  const {result,p}=await prepared(ledger,{intentId:"fok-intent",orderType:"fok",clientOrderId:"fok-cl-1",algoClientOrderId:"fok-algo-1"});
+  assert.equal(result.state,S.AWAITING_APPROVAL);
+  assert.equal(p.orderType,"fok");
+  assert.equal(p.stpMode,"cancel_taker");
+  assert.equal(ledger.getIntent("fok-intent").proposal.orderBodyJson.includes('"stpMode":"cancel_taker"'),true);
+ } finally {db.close();}
+});
+
+test("rejects FOK when policy has not explicitly allowed the order type", async () => {
+ const {db,ledger}=fixture();
+ try {
+  const p=proposal("BTC-USDT-SWAP",20,"fok-cl-2","fok-algo-2","fok");
+  await assert.rejects(()=>ledger.createIntent({intentId:"fok-denied",proposal:p,riskDecision:risk(),now,expiresAt:now+60000}),/INVALID_LIVE_PROPOSAL/);
+ } finally {db.close();}
 });
