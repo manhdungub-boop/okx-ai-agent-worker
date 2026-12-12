@@ -437,11 +437,21 @@ export function createOkxLiveOrderReconciler({
         remainingSize:terminal?"0":remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
+      let commitNow=now;
       if(ocoChildren) {
         await recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,proposal,parentOrder:order,
           riskSnapshotTimestamp:riskState.accountSnapshotTimestamp,now:clock()});
+        // The final child reads may take long enough to age the position snapshot.
+        // Revalidate at commit time so the ledger cannot accept stale evidence.
+        commitNow=clock();
+        if(!Number.isSafeInteger(commitNow)||commitNow<now||
+            riskState.accountSnapshotTimestamp>commitNow||
+            commitNow-riskState.accountSnapshotTimestamp>maxSnapshotAgeMs) {
+          fail("FRESH_RECONCILED_POSITION_STATE_REQUIRED");
+        }
+        observation.observedAt=commitNow;
       }
-      const recorded=await ledger.recordReconciliation({intentId,observation,now});
+      const recorded=await ledger.recordReconciliation({intentId,observation,now:commitNow});
       const attentionRequired = recorded?.scopeFrozen === true ||
         ["PARTIALLY_FILLED_UNPROTECTED","PROTECTION_FAILED"].includes(recorded?.state);
       return Object.freeze({status:attentionRequired?"ATTENTION_REQUIRED":"RECONCILED",intentId,...recorded,observation:Object.freeze({...observation})});
