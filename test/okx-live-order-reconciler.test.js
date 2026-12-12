@@ -484,3 +484,15 @@ test("fully filled FOK reconciles only with exact active OCO protection on the a
  assert.equal(result.observation.protectionVerified,true);
  assert.equal(calls.frozen.length,0);
 });
+
+
+test("freezes if OKX reports FILLED for FOK with zero cumulative fills", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...liveOrder,ordType:"fok",state:"filled",accFillSz:"0",avgPx:"0"};
+ const {reconciler,calls}=setup({order:fokOrder,algo:[],proposal:fokProposal});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FOK_FILL_STATE_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
