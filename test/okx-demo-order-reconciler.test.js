@@ -254,8 +254,8 @@ test("freezes Demo reconciliation when fill history has a different client order
 
 test("sums multiple Demo fills with exact decimal arithmetic",async()=>{
  const fills=[
-  {instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:proposal.clientOrderId,billId:"9002",tradeId:"trade-1",fillSz:"0.4",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1999)},
-  {instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:proposal.clientOrderId,billId:"9001",tradeId:"trade-2",fillSz:"0.6",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1998)}
+  {instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:proposal.clientOrderId,billId:"9002",tradeId:"trade-1",fillSz:"0.4",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1998)},
+  {instType:"SWAP",instId:proposal.instrumentId,ordId:"123456",clOrdId:proposal.clientOrderId,billId:"9001",tradeId:"trade-2",fillSz:"0.6",fillPx:"50000",side:"buy",posSide:"long",fillTime:String(now-1999)}
  ];
  const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills,state:riskState({
   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5.2,marginUsdt:2.6}],
