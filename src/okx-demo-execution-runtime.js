@@ -96,8 +96,17 @@ export async function createOkxDemoExecutionRuntime({
    const reads=await Promise.allSettled([
     client.getAccountConfig(),client.getBalance(),client.getPositions(),client.getAccountPositionRisk()
    ]);
-   const failedRead=reads.find(result=>result.status==="rejected");
-   if(failedRead)throw failedRead.reason;
+   const failedIndex=reads.findIndex(result=>result.status==="rejected");
+   if(failedIndex>=0){
+    const reason=reads[failedIndex].reason;
+    const message=typeof reason?.message==="string"?reason.message:"";
+    const stages=["ACCOUNT_CONFIG","BALANCE","POSITIONS","POSITION_RISK"];
+    if(message==="OKX_DEMO_TRANSPORT_ERROR"||message==="OKX_DEMO_SIGNING_RUNTIME_ERROR"||
+       message==="OKX_DEMO_RESPONSE_READ_ERROR"){
+     throw new Error(`OKX_DEMO_${stages[failedIndex]}_${message.slice("OKX_DEMO_".length)}`);
+    }
+    throw reason;
+   }
    const [config,balance,positions,risk]=reads.map(result=>result.value);
    const validTagged=value=>value?.source==="OKX_DEMO_PRIVATE_REST"&&value.mode==="demo"&&value.readOnly===true&&Array.isArray(value.data);
    if(!validTagged(config)||!validTagged(balance)||!validTagged(positions)||!validTagged(risk)||
