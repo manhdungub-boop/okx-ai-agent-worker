@@ -118,7 +118,7 @@ export function createOkxLiveOrderReconciler({
       if(!expectedPosSide||order.posSide!==expectedPosSide) fail("EXCHANGE_ORDER_POSITION_SIDE_MISMATCH");
       if(order.attachAlgoClOrdId!==proposal.algoClientOrderId) fail("EXCHANGE_ORDER_PROTECTION_LINK_MISMATCH");
       if(order.instId!==proposal.instrumentId||order.clOrdId!==proposal.clientOrderId||
-          order.side!==(proposal.direction==="long"?"buy":"sell")||order.tdMode!=="isolated"||order.ordType!=="limit"||
+          order.side!==(proposal.direction==="long"?"buy":"sell")||order.tdMode!=="isolated"||order.ordType!==proposal.orderType||
           compareDecimal(order.sz,proposal.sz)!==0||compareDecimal(order.px,proposal.px)!==0) {
         fail("EXCHANGE_ORDER_DOES_NOT_MATCH_APPROVED_INTENT");
       }
@@ -130,6 +130,7 @@ export function createOkxLiveOrderReconciler({
       }
       const filledSize=order.accFillSz;
       const hasFills=compareDecimal(filledSize,"0")>0;
+      if (proposal.orderType === "fok" && hasFills && (state !== "FILLED" || compareDecimal(filledSize,order.sz)!==0)) fail("FOK_PARTIAL_FILL_UNEXPECTED");
       let averagePrice="0";
       if(hasFills) {
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
@@ -144,6 +145,7 @@ export function createOkxLiveOrderReconciler({
 
       const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
+      if (proposal.orderType === "fok" && !hasFills && algoResult.data.length !== 0) fail("FOK_UNEXPECTED_ATTACHED_ALGO_WITHOUT_FILL");
       const riskState=await getRiskState();
       const now=clock();
       if(!riskState||riskState.mode!=="live"||riskState.readOnly!==true||

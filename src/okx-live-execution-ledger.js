@@ -271,8 +271,15 @@ export class OkxLiveExecutionLedger {
       modeledLossUsdt:riskDecision.metrics?.modeledLossUsdt??riskDecision.policy?.maxLossPerTradeUsdt,
       modeledLossUnits:String(exactLossUnits)
     });
+    // Backward-compatible default: existing policies authorize limit only;
+    // FOK requires an explicit allowedOrderTypes opt-in.
+    const allowedOrderTypes = Array.isArray(riskDecision.policy.allowedOrderTypes)
+      ? riskDecision.policy.allowedOrderTypes : ["limit"];
     if (canonical.mode !== "live" || canonical.product !== "SWAP" || canonical.marginMode !== "isolated" ||
-        canonical.orderType !== "limit" || canonical.accountScopeId !== this.scopeId ||
+        !["limit", "fok"].includes(canonical.orderType) || canonical.accountScopeId !== this.scopeId ||
+        !allowedOrderTypes.includes(canonical.orderType) ||
+        (canonical.orderType === "fok" && canonical.stpMode !== "cancel_taker") ||
+        (canonical.orderType === "limit" && canonical.stpMode !== undefined) ||
         !text(canonical.instrumentId) || !text(canonical.clientOrderId) ||
         !text(canonical.algoClientOrderId) || !positive(canonical.notionalUsdt) || !positiveDecimalString(canonical.contractValue) ||
         !["long","short"].includes(canonical.direction) || !["net_mode","long_short_mode"].includes(canonical.positionMode) ||
@@ -283,7 +290,9 @@ export class OkxLiveExecutionLedger {
     if (!orderBody || typeof orderBody !== "object" || Array.isArray(orderBody) ||
         JSON.stringify(orderBody) !== canonical.orderBodyJson ||
         orderBody.instId !== canonical.instrumentId || orderBody.tdMode !== "isolated" ||
-        orderBody.ordType !== "limit" || orderBody.clOrdId !== canonical.clientOrderId ||
+        orderBody.ordType !== canonical.orderType ||
+        (canonical.orderType === "fok" ? orderBody.stpMode !== "cancel_taker" : orderBody.stpMode !== undefined) ||
+        orderBody.clOrdId !== canonical.clientOrderId ||
         orderBody.px !== canonical.px || orderBody.sz !== canonical.sz ||
         orderBody.side !== (canonical.direction === "long" ? "buy" : "sell") ||
         (canonical.positionMode === "long_short_mode" ? orderBody.posSide !== canonical.direction : orderBody.posSide !== undefined) ||
@@ -524,7 +533,7 @@ export class OkxLiveExecutionLedger {
           parentOrder.ordId !== row.exchange_order_id ||
           parentOrder.state !== "live" ||
           parentOrder.side !== (proposal.direction === "long" ? "buy" : "sell") ||
-          parentOrder.tdMode !== "isolated" || parentOrder.ordType !== "limit" ||
+          parentOrder.tdMode !== "isolated" || parentOrder.ordType !== proposal.orderType ||
           parentOrder.attachAlgoClOrdId !== proposal.algoClientOrderId ||
           !positiveDecimalString(parentOrder.sz) || !positiveDecimalString(parentOrder.px) ||
           !nonNegativeDecimalString(parentOrder.accFillSz) ||

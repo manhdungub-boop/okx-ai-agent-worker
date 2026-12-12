@@ -5,7 +5,7 @@ import { createOkxLiveOrderReconciler } from "../src/okx-live-order-reconciler.j
 const now=1800000000000;
 const proposal={
  mode:"live",product:"SWAP",positionMode:"long_short_mode",instrumentId:"BTC-USDT-SWAP",direction:"long",side:"long",
- clientOrderId:"liveOrder0001",algoClientOrderId:"liveProtect0001",
+ clientOrderId:"liveOrder0001",algoClientOrderId:"liveProtect0001",orderType:"limit",
  contractValue:"0.0001",sz:"1",px:"50000",
  tpTriggerPx:"52000",slTriggerPx:"49000"
 };
@@ -151,7 +151,8 @@ test("acknowledged unfilled parent remains reserved without false TP/SL failure"
 });
 
 test("reports zero residual contracts for an unfilled canceled terminal parent",async()=>{
- const {reconciler,calls}=setup({order:{...liveOrder,state:"canceled"},algo:[]});
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const {reconciler,calls}=setup({order:{...liveOrder,ordType:"fok",state:"canceled"},algo:[],proposal:fokProposal});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"RECONCILED");
  const observation=calls.recorded[0].observation;
@@ -412,5 +413,74 @@ test("an unfilled long intent ignores an unrelated existing short hedge position
  assert.equal(observation.positionReconciled,true);
  assert.equal(observation.positionNotionalUsdt,0);
  assert.equal(observation.protectionVerified,false);
+ assert.equal(calls.frozen.length,0);
+});
+
+
+test("FOK canceled with zero fills reconciles as a clean no-exposure terminal outcome", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...liveOrder,ordType:"fok",state:"canceled"};
+ const {reconciler,calls}=setup({order:fokOrder,algo:[],proposal:fokProposal});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(result.observation.state,"CANCELED");
+ assert.equal(result.observation.filledSize,"0");
+ assert.equal(result.observation.positionReconciled,true);
+ assert.equal(result.observation.protectionVerified,false);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("freezes if an exchange reports any partial fill for an approved FOK intent", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...filledOrder,ordType:"fok",accFillSz:"0.5",state:"canceled"};
+ const {reconciler,calls}=setup({order:fokOrder,algo:[],proposal:fokProposal});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FOK_PARTIAL_FILL_UNEXPECTED");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+
+test("freezes if a zero-fill FOK cancellation unexpectedly has an attached algo", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const {reconciler,calls}=setup({
+  order:{...liveOrder,ordType:"fok",state:"canceled"},algo:[liveAlgo],proposal:fokProposal
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FOK_UNEXPECTED_ATTACHED_ALGO_WITHOUT_FILL");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+
+test("freezes if FOK state is filled but cumulative fill is less than requested size", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...filledOrder,ordType:"fok",accFillSz:"0.5"};
+ const {reconciler,calls}=setup({order:fokOrder,algo:[liveAlgo],proposal:fokProposal});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"FOK_PARTIAL_FILL_UNEXPECTED");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("fully filled FOK reconciles only with exact active OCO protection on the actual position", async () => {
+ const fokProposal={...proposal,orderType:"fok",stpMode:"cancel_taker"};
+ const fokOrder={...filledOrder,ordType:"fok"};
+ const {reconciler,calls}=setup({
+  order:fokOrder,algo:[liveAlgo],proposal:fokProposal,
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(result.observation.state,"FILLED");
+ assert.equal(result.observation.filledSize,"1");
+ assert.equal(result.observation.positionReconciled,true);
+ assert.equal(result.observation.protectionVerified,true);
  assert.equal(calls.frozen.length,0);
 });

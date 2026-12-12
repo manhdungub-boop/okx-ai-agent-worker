@@ -123,3 +123,21 @@ test("uses the higher mark or limit price for conservative linear-SWAP notional"
     proposal: { entryPrice: "20000.0", markPrice: "260000.0", stopLossPrice: "19000.0", takeProfitPrice: "22000.0" }
   }), /NOTIONAL_LIMIT_EXCEEDED/);
 });
+
+
+test("builds FOK only with explicit cancel_taker STP and preserves the hard limit price", () => {
+  const result = prepare({ proposal: { orderType: "fok", stpMode: "cancel_taker" } });
+  assert.equal(result.body.ordType, "fok");
+  assert.equal(result.body.stpMode, "cancel_taker");
+  assert.equal(result.body.px, "50000.0");
+  assert.equal(result.checks.orderType, "fok");
+  assert.equal(result.checks.fokSemantics, "FULL_FILL_OR_CANCEL_NO_PARTIAL_FILL");
+  assert.equal(result.checks.stpMode, "cancel_taker");
+  assert.equal(result.checks.submissionAuthorized, false);
+});
+
+test("rejects FOK without cancel_taker STP and rejects STP on ordinary limit orders", () => {
+  assert.throws(() => prepare({ proposal: { orderType: "fok" } }), /ORDER_STP_MODE_NOT_ALLOWED/);
+  assert.throws(() => prepare({ proposal: { orderType: "fok", stpMode: "cancel_both" } }), /ORDER_STP_MODE_NOT_ALLOWED/);
+  assert.throws(() => prepare({ proposal: { stpMode: "cancel_taker" } }), /ORDER_STP_MODE_NOT_ALLOWED/);
+});

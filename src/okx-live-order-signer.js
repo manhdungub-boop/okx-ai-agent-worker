@@ -2,7 +2,7 @@ const ORDER_PATH = "/api/v5/trade/order";
 const ID = /^[A-Za-z0-9]{1,32}$/;
 const DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const INSTRUMENTS = new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
-const ROOT_KEYS = new Set(["instId","tdMode","clOrdId","side","ordType","px","sz","attachAlgoOrds","posSide"]);
+const ROOT_KEYS = new Set(["instId","tdMode","clOrdId","side","ordType","px","sz","attachAlgoOrds","posSide","stpMode"]);
 function fail(code) { throw new Error(code); }
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
 function positive(value) { return typeof value === "string" && DECIMAL.test(value) && /[1-9]/.test(value); }
@@ -38,7 +38,9 @@ export function createOkxLiveOrderSigner({
     }
     if (!INSTRUMENTS.has(order.instId) || order.tdMode!=="isolated" ||
         typeof order.clOrdId!=="string" || !ID.test(order.clOrdId) ||
-        !["buy","sell"].includes(order.side) || order.ordType!=="limit" ||
+        !["buy","sell"].includes(order.side) || !["limit","fok"].includes(order.ordType) ||
+        (order.ordType === "fok" && order.stpMode !== "cancel_taker") ||
+        (order.ordType === "limit" && order.stpMode !== undefined) ||
         !positive(order.px) || !positive(order.sz) ||
         (order.posSide!==undefined && !["long","short","net"].includes(order.posSide))) {
       fail("OKX_LIVE_ORDER_BODY_NOT_ALLOWED");

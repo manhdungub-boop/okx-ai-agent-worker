@@ -65,8 +65,8 @@ function freezeDeep(value) {
  * Creates a validated request body only. It performs no signing, network call,
  * approval consumption, or exchange submission.
  *
- * OKX activates attached TP/SL only after the parent order is filled. The
- * execution layer must independently reconcile fills and verify protection.
+ * Attached TP/SL is verified independently after parent completion. FOK is
+ * accepted only with explicit cancel_taker STP and remains opt-in via policy.
  */
 export function prepareOkxLiveSwapLimitOrder({
   mode, positionMode, proposal, instrument, maxNotionalUsdt = 25
@@ -77,7 +77,7 @@ export function prepareOkxLiveSwapLimitOrder({
   if (!instrument || typeof instrument !== "object") fail("INSTRUMENT_METADATA_REQUIRED");
 
   const { instrumentId, direction, contracts, entryPrice, markPrice, stopLossPrice, takeProfitPrice,
-    clientOrderId, attachAlgoClientOrderId, marginMode = "isolated", orderType = "limit" } = proposal;
+    clientOrderId, attachAlgoClientOrderId, marginMode = "isolated", orderType = "limit", stpMode } = proposal;
 
   if (!ALLOWED.has(instrumentId) || instrument.instrumentId !== instrumentId ||
       instrument.instType !== "SWAP" || instrument.ctType !== "linear" ||
@@ -85,7 +85,8 @@ export function prepareOkxLiveSwapLimitOrder({
       instrument.settleCcy !== "USDT") fail("INSTRUMENT_NOT_ALLOWED_OR_UNTRUSTED");
   if (!["long", "short"].includes(direction)) fail("DIRECTION_INVALID");
   if (marginMode !== "isolated") fail("MARGIN_MODE_NOT_ALLOWED");
-  if (orderType !== "limit") fail("ORDER_TYPE_NOT_ALLOWED");
+  if (!["limit", "fok"].includes(orderType)) fail("ORDER_TYPE_NOT_ALLOWED");
+  if ((orderType === "fok" && stpMode !== "cancel_taker") || (orderType === "limit" && stpMode !== undefined)) fail("ORDER_STP_MODE_NOT_ALLOWED");
   if (typeof clientOrderId !== "string" || !CLIENT_ID.test(clientOrderId) ||
       typeof attachAlgoClientOrderId !== "string" || !CLIENT_ID.test(attachAlgoClientOrderId) ||
       attachAlgoClientOrderId === clientOrderId) fail("CLIENT_ORDER_ID_INVALID");
@@ -131,7 +132,7 @@ export function prepareOkxLiveSwapLimitOrder({
     tdMode: "isolated",
     clOrdId: clientOrderId,
     side: direction === "long" ? "buy" : "sell",
-    ordType: "limit",
+    ordType: orderType,
     px: entryPrice,
     sz: contracts,
     attachAlgoOrds: [{
@@ -144,18 +145,21 @@ export function prepareOkxLiveSwapLimitOrder({
       slOrdPx: "-1"
     }]
   };
+  if (orderType === "fok") body.stpMode = "cancel_taker";
   if (positionMode === "long_short_mode") body.posSide = direction;
 
   return freezeDeep({
     body,
     checks: {
       mode: "live",
-      orderType: "limit",
+      orderType,
       marginMode: "isolated",
       notionalUsdt: notional,
       notionalPriceSource: exposurePrice === markPrice ? "MARK_OR_GREATER" : "LIMIT_PRICE_OR_GREATER",
       maxNotionalUsdt,
       protectionActivation: "AFTER_PARENT_ORDER_FILLED",
+      fokSemantics: orderType === "fok" ? "FULL_FILL_OR_CANCEL_NO_PARTIAL_FILL" : null,
+      stpMode: orderType === "fok" ? "cancel_taker" : null,
       submissionAuthorized: false
     }
   });

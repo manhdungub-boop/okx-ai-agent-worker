@@ -58,3 +58,22 @@ test("Live signer rejects market, cross-margin, unsupported instruments and miss
     {...order,withdrawal:true}
   ]) await assert.rejects(signer.signOrder({method:"POST",path:"/api/v5/trade/order",body:JSON.stringify(invalid),authority}));
 });
+
+
+test("Live signer permits FOK only with explicit cancel_taker STP", async () => {
+  const signer = make();
+  const fokOrder = { ...order, ordType: "fok", stpMode: "cancel_taker" };
+  const signed = await signer.signOrder({
+    method: "POST", path: "/api/v5/trade/order",
+    body: JSON.stringify(fokOrder), authority
+  });
+  assert.equal(signed.body, JSON.stringify(fokOrder));
+  await assert.rejects(signer.signOrder({
+    method: "POST", path: "/api/v5/trade/order",
+    body: JSON.stringify({ ...fokOrder, stpMode: "cancel_both" }), authority
+  }), /BODY_NOT_ALLOWED/);
+  await assert.rejects(signer.signOrder({
+    method: "POST", path: "/api/v5/trade/order",
+    body: JSON.stringify({ ...fokOrder, stpMode: undefined }), authority
+  }), /BODY_NOT_ALLOWED/);
+});
