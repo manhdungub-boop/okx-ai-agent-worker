@@ -226,13 +226,14 @@ test("authenticated account health preserves the POSITIONS stage for a Demo fetc
   headers:{cookie:"__Host-okx_reviewer_session="+sessionSecret}
  }));
  assert.equal(response.status,503);
- assert.deepEqual(await response.json(),{
+ const body=await response.json();
+ assert.deepEqual(body,{
   error:"DEMO_ACCOUNT_READ_UNAVAILABLE",
   diagnosticCode:"OKX_DEMO_POSITIONS_FETCH_TYPE_ERROR"
  });
  assert.equal(calls.length,4);
  assert.ok(calls.includes(positionsPath));
- assert.equal(JSON.stringify(await response.clone().json()).includes("fetch failed"),false);
+ assert.equal(JSON.stringify(body).includes("fetch failed"),false);
 });
 
 
