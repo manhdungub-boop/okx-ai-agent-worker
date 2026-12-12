@@ -78,6 +78,28 @@ test("allows a numeric ordId only on fills-history through the real Web Crypto s
  ]) await assert.rejects(()=>s.signGet(bad),/GET_PATH_NOT_ALLOWED/);
 });
 
+test("allows bounded Demo child-order and attached-algo history reads through the real signer", async () => {
+ const s=signer();
+ const child="/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=123456789012345678901234";
+ const algo="/api/v5/trade/orders-algo-history?instType=SWAP&instId=ETH-USDT-SWAP&ordType=conditional&state=effective&limit=100&after=1800000000000&before=1800000005000";
+ for(const path of [child,algo]){
+  const headers=await s.signGet(path);
+  const expected=createHmac("sha256",secretKey).update(timestamp+"GET"+path).digest("base64");
+  assert.equal(headers["OK-ACCESS-SIGN"],expected);
+  assert.equal(headers["x-simulated-trading"],"1");
+ }
+ for(const bad of [
+  "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=bad-id",
+  "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=123&ordId=456",
+  "/api/v5/trade/order?instId=BTC-USDT-SWAP&ordId=123&clOrdId=demoOrder0001",
+  "/api/v5/trade/orders-algo-history?instType=SWAP&instId=BTC-USDT-SWAP&ordType=conditional&state=effective&limit=101",
+  "/api/v5/trade/orders-algo-history?instType=SWAP&instId=BTC-USDT-SWAP&ordType=trigger&state=effective&limit=100",
+  "/api/v5/trade/orders-algo-history?instType=SWAP&instId=BTC-USDT-SWAP&ordType=conditional&state=effective&limit=100&after=bad",
+  "/api/v5/trade/orders-algo-history?instType=SWAP&instId=BTC-USDT-SWAP&ordType=conditional&state=effective&limit=100&after=1800000005000&before=1800000000000",
+  "/api/v5/trade/orders-algo-history?instType=SWAP&instId=BTC-USDT-SWAP&ordType=conditional&state=effective&limit=100&foo=bar"
+ ]) await assert.rejects(()=>s.signGet(bad),/GET_PATH_NOT_ALLOWED/);
+});
+
 test("fails closed for Live mode, non-read-only configuration, missing credentials and invalid clock", async () => {
   assert.throws(() => signer({ mode: "live" }), /DEMO_MODE_REQUIRED/);
   assert.throws(() => signer({ readOnly: false }), /READ_ONLY_MODE_REQUIRED/);

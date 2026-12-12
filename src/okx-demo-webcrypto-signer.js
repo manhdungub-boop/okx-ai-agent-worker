@@ -17,6 +17,8 @@ function allowedGetPath(value) {
   const leveragePrefix = "/api/v5/account/leverage-info?instId=";
   return (value.startsWith(orderPrefix) &&
       /^(?:BTC-USDT-SWAP|ETH-USDT-SWAP)&clOrdId=[A-Za-z0-9]{1,32}$/.test(value.slice(orderPrefix.length))) ||
+    (value.startsWith(orderPrefix) &&
+      /^(?:BTC-USDT-SWAP|ETH-USDT-SWAP)&ordId=\d{1,24}$/.test(value.slice(orderPrefix.length))) ||
     (value.startsWith(algoPrefix) &&
       /^[A-Za-z0-9]{1,32}$/.test(value.slice(algoPrefix.length))) ||
     (value.startsWith(leveragePrefix) &&
@@ -26,8 +28,32 @@ function allowedGetPath(value) {
        new URLSearchParams(value.slice(value.indexOf("?")+1)).get("instId")==="ETH-USDT-SWAP") ||
     allowedHistoryPath(value,"/api/v5/account/bills-archive", {instType:"SWAP",ccy:"USDT",mgnMode:"isolated",ctType:"linear",type:"8"}) &&
       (new URLSearchParams(value.slice(value.indexOf("?")+1)).get("instId")==="BTC-USDT-SWAP" ||
-       new URLSearchParams(value.slice(value.indexOf("?")+1)).get("instId")==="ETH-USDT-SWAP");
+       new URLSearchParams(value.slice(value.indexOf("?")+1)).get("instId")==="ETH-USDT-SWAP") ||
+    allowedAlgoHistoryPath(value);
 }
+function allowedAlgoHistoryPath(value) {
+  const path="/api/v5/trade/orders-algo-history";
+  if(typeof value!=="string")return false;
+  const q=value.indexOf("?");
+  if(q<0||value.slice(0,q)!==path)return false;
+  const query=value.slice(q+1),params=new URLSearchParams(query);
+  if(!query||params.toString()!==query)return false;
+  const entries=[...params.entries()],seen=new Set();
+  for(const [key] of entries){if(seen.has(key))return false;seen.add(key);}
+  const allowed=new Set(["instType","instId","ordType","state","limit","after","before"]);
+  if(entries.some(([key])=>!allowed.has(key)))return false;
+  if(params.get("instType")!=="SWAP"||
+    !["BTC-USDT-SWAP","ETH-USDT-SWAP"].includes(params.get("instId"))||
+    !["conditional","oco"].includes(params.get("ordType"))||
+    !["effective","canceled","order_failed","partially_failed"].includes(params.get("state"))||
+    !/^(?:[1-9]|[1-9][0-9]|100)$/.test(params.get("limit")||""))return false;
+  const after=params.get("after"),before=params.get("before");
+  if(after!==null&&!/^\d{13}$/.test(after))return false;
+  if(before!==null&&!/^\d{13}$/.test(before))return false;
+  if(after!==null&&before!==null&&Number(after)>=Number(before))return false;
+  return true;
+}
+
 function validSecret(value) { return typeof value === "string" && value.trim().length > 0; }
 function allowedHistoryPath(value,path,fixedKeys,allowOrdId=false){
   if(typeof value!=="string")return false;
