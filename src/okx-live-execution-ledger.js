@@ -283,7 +283,9 @@ export class OkxLiveExecutionLedger {
     if (!orderBody || typeof orderBody !== "object" || Array.isArray(orderBody) ||
         JSON.stringify(orderBody) !== canonical.orderBodyJson ||
         orderBody.instId !== canonical.instrumentId || orderBody.tdMode !== "isolated" ||
-        orderBody.ordType !== "limit" || orderBody.clOrdId !== canonical.clientOrderId ||
+        orderBody.ordType !== canonical.orderType ||
+        (canonical.orderType === "fok" ? orderBody.stpMode !== "cancel_taker" : orderBody.stpMode !== undefined) ||
+        orderBody.clOrdId !== canonical.clientOrderId ||
         orderBody.px !== canonical.px || orderBody.sz !== canonical.sz ||
         orderBody.side !== (canonical.direction === "long" ? "buy" : "sell") ||
         (canonical.positionMode === "long_short_mode" ? orderBody.posSide !== canonical.direction : orderBody.posSide !== undefined) ||
@@ -524,7 +526,7 @@ export class OkxLiveExecutionLedger {
           parentOrder.ordId !== row.exchange_order_id ||
           parentOrder.state !== "live" ||
           parentOrder.side !== (proposal.direction === "long" ? "buy" : "sell") ||
-          parentOrder.tdMode !== "isolated" || parentOrder.ordType !== "limit" ||
+          parentOrder.tdMode !== "isolated" || parentOrder.ordType !== proposal.orderType ||
           parentOrder.attachAlgoClOrdId !== proposal.algoClientOrderId ||
           !positiveDecimalString(parentOrder.sz) || !positiveDecimalString(parentOrder.px) ||
           !nonNegativeDecimalString(parentOrder.accFillSz) ||
