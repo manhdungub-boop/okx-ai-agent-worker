@@ -300,3 +300,43 @@ test("freezes Demo reconciliation when fill history page budget is exhausted",as
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
+
+test("verifies attached TP/SL for a partially filled parent after its residual is canceled",async()=>{
+ const partiallyFilledCanceled={...liveOrder,accFillSz:"0.4",avgPx:"50000",state:"canceled",uTime:String(now-500)};
+ const {reconciler,calls}=setup({
+  order:partiallyFilledCanceled,
+  algo:[{...liveAlgo,sz:"0.4"}],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.1,marginUsdt:1.05}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.4"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ const observation=calls.recorded[0].observation;
+ assert.equal(observation.state,"CANCELED");
+ assert.equal(observation.parentTerminal,true);
+ assert.equal(observation.filledSize,"0.4");
+ assert.equal(observation.remainingOrderNotionalUsdt,0);
+ assert.equal(observation.positionReconciled,true);
+ assert.equal(observation.fillHistoryVerified,true);
+ assert.equal(observation.protectionVerified,true);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("passes a partial-fill TP/SL size mismatch to the ledger as unverified protection",async()=>{
+ const partiallyFilledCanceled={...liveOrder,accFillSz:"0.4",avgPx:"50000",state:"canceled",uTime:String(now-500)};
+ const {reconciler,calls}=setup({
+  order:partiallyFilledCanceled,
+  algo:[{...liveAlgo,sz:"0.3"}],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.1,marginUsdt:1.05}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.4"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
+ assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ assert.equal(calls.frozen.length,0);
+});

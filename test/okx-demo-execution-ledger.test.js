@@ -708,3 +708,23 @@ test("unknown cancellation outcome freezes the account scope and requires indepe
   assert.equal(ledger.getFreeze().frozen,false);
  }finally{db.close();}
 });
+
+test("freezes a canceled partial fill when attached TP/SL does not protect the live position",async()=>{
+ const {db,ledger,authority}=fixture();
+ try {
+  const {result}=await prepared(ledger,{notionalUsdt:20});
+  ledger.approveIntent({intentId:"intent-1",fingerprint:result.fingerprint,confirmationPhrase:"APPROVE intent-1",reviewer:"reviewer",authority,now});
+  ledger.claimSubmission({intentId:"intent-1",fingerprint:result.fingerprint,reconciledState:{observedAt:now,openPositions:[]},policy,now});
+  ledger.recordSubmissionOutcome({intentId:"intent-1",outcome:"UNKNOWN",now});
+  const mismatch=ledger.recordReconciliation({intentId:"intent-1",now:now+1000,observation:{
+   verified:true,state:"CANCELED",clOrdId:"cl-1",observedAt:now+1000,exchangeOrderUpdatedAt:now+1000,accountSnapshotAt:now+1000,
+   filledSize:"0.25",cumulativeFilledNotionalUsdt:5,remainingOrderNotionalUsdt:0,
+   positionNotionalUsdt:5,reconciledFilledNotionalUsdt:5,
+   protectionVerified:false,parentTerminal:true,positionReconciled:true
+  }});
+  assert.equal(mismatch.state,S.PROTECTION_FAILED);
+  assert.equal(mismatch.scopeFrozen,true);
+  assert.equal(ledger.getFreeze().frozen,true);
+  assert.equal(mismatch.reservedNotionalUsdt,0);
+ } finally {db.close();}
+});
