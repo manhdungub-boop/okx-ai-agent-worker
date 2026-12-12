@@ -100,6 +100,14 @@ test("rejects child exit quantity greater than the parent filled quantity", () =
   assert.throws(() => validateDemoChildFillEvidence(input), /CHILD_EXIT_EXCEEDS_PARENT_FILL/);
 });
 
+test("does not mark an algo with no child order IDs as verified fill evidence", () => {
+  const input = validInput();
+  input.algoHistory = { ...algo, ordIdList: [] };
+  input.childOrders = [];
+  input.fillsByOrderId = {};
+  assert.throws(() => validateDemoChildFillEvidence(input), /CHILD_ALGO_HAS_NO_ORDER_IDS/);
+});
+
 test("rejects missing, duplicate and unlisted child order IDs", () => {
   const missing = validInput();
   missing.childOrders.pop();
