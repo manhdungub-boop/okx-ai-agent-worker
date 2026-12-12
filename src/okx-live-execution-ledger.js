@@ -272,7 +272,10 @@ export class OkxLiveExecutionLedger {
       modeledLossUnits:String(exactLossUnits)
     });
     if (canonical.mode !== "live" || canonical.product !== "SWAP" || canonical.marginMode !== "isolated" ||
-        !["limit", "fok"].includes(canonical.orderType) || canonical.accountScopeId !== this.scopeId ||\n        !Array.isArray(riskDecision.policy?.allowedOrderTypes) || !riskDecision.policy.allowedOrderTypes.includes(canonical.orderType) ||\n        (canonical.orderType === "fok" && canonical.stpMode !== "cancel_taker") ||\n        (canonical.orderType === "limit" && canonical.stpMode !== undefined) ||
+        !["limit", "fok"].includes(canonical.orderType) || canonical.accountScopeId !== this.scopeId ||
+        !Array.isArray(riskDecision.policy?.allowedOrderTypes) || !riskDecision.policy.allowedOrderTypes.includes(canonical.orderType) ||
+        (canonical.orderType === "fok" && canonical.stpMode !== "cancel_taker") ||
+        (canonical.orderType === "limit" && canonical.stpMode !== undefined) ||
         !text(canonical.instrumentId) || !text(canonical.clientOrderId) ||
         !text(canonical.algoClientOrderId) || !positive(canonical.notionalUsdt) || !positiveDecimalString(canonical.contractValue) ||
         !["long","short"].includes(canonical.direction) || !["net_mode","long_short_mode"].includes(canonical.positionMode) ||
