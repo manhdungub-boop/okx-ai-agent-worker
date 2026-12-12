@@ -43,7 +43,7 @@ function setup({order,algo=[],childOrders=[{instId:proposal.instrumentId,ordId:"
  });
  return {reconciler,calls};
 }
-const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ordId:"ord-1",
+const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ordId:"123456",
  side:"buy",posSide:"long",tdMode:"isolated",ordType:"limit",attachAlgoClOrdId:proposal.algoClientOrderId,sz:"1",px:"50000",accFillSz:"0",avgPx:"0",state:"live",
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
@@ -435,7 +435,7 @@ test("verifies cumulative order fills against independently fetched private fill
 
 test("freezes when independently fetched fills do not sum to the order cumulative fill size",async()=>{
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
-  ordId:"ord-1",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
   fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
  const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
@@ -447,7 +447,7 @@ test("freezes when independently fetched fills do not sum to the order cumulativ
 
 test("freezes when a matching exchange order fill carries a different client order identity",async()=>{
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
-  ordId:"ord-1",clOrdId:"anotherOrder0001",side:"buy",posSide:"long",
+  ordId:"123456",clOrdId:"anotherOrder0001",side:"buy",posSide:"long",
   fillSz:"1",fillPx:"50000",ts:String(now-1500)}];
  const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
