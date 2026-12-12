@@ -614,7 +614,7 @@ export class OkxDemoExecutionLedger {
           observation.pendingEvidenceVerified === true &&
           Number.isSafeInteger(observation.activityTradeCount) && observation.activityTradeCount >= 2 &&
           observation.expectedRemainingContracts === "0" &&
-          observation.attributedExitSize === observation.filledSize &&
+          compareDecimalStrings(observation.attributedExitSize,observation.filledSize) === 0 &&
           decimalSumEquals(observation.attributedExitSize,observation.expectedRemainingContracts,observation.filledSize);
         if(!fullyAttributedExit) fail("FILLED_POSITION_NOT_ATTRIBUTED");
       }
