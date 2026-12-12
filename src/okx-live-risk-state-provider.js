@@ -26,7 +26,7 @@ function positionSignature(rows){
  * its position identities/sizes against the detailed positions endpoint.
  * The detailed endpoint supplies margin, entry, mark and liquidation fields.
  */
-export function createOkxLiveRiskStateProvider({mode,accountClient,publicClient,getStrategyRiskMetrics,clock=()=>Date.now(),maxMarketDataAgeMs=30000,maxAccountSnapshotAgeMs=5000,maxLeverage=2}={}){
+export function createOkxLiveRiskStateProvider({mode,accountClient,publicClient,getStrategyRiskMetrics,syncEquitySnapshot,clock=()=>Date.now(),maxMarketDataAgeMs=30000,maxAccountSnapshotAgeMs=5000,maxLeverage=2}={}){
  if(mode!=="live")fail("LIVE_MODE_REQUIRED");
  if(!accountClient||!["getAccountPositionRisk","getPositions","getAccountConfig","getLeverageInfo","getPendingOrders"].every(k=>typeof accountClient[k]==="function"))fail("LIVE_ACCOUNT_CLIENT_REQUIRED");
  if(!publicClient||typeof publicClient.getInstrument!=="function"||typeof publicClient.getMarketSnapshot!=="function")fail("PUBLIC_MARKET_CLIENT_REQUIRED");
@@ -78,6 +78,14 @@ export function createOkxLiveRiskStateProvider({mode,accountClient,publicClient,
    return Object.freeze({instrumentId:row.instId,reduceOnly:false,notionalUsdt,marginUsdt,clientOrderId:row.clOrdId||null,orderId:row.ordId||null,state:row.state,side:row.side,positionSide:row.posSide,remainingContracts:remaining,leverage});
   }));
   const reconciled=buildOkxLiveFuturesRiskState({mode,balance,positions,accountConfig,instruments,marketSnapshots,now,maxMarketDataAgeMs,maxLeverage});
-  return Object.freeze({...reconciled,openOrders,reconciled:true,...strategyMetrics(await getStrategyRiskMetrics()),accountSnapshotTimestamp:snapshotTimestamp});
+  // Reuse the same validated atomic OKX account snapshot for the equity ledger.
+  // The hook runs after reconciliation and immediately before strategy metrics,
+  // so stale exchange data fails closed instead of relabeling an old snapshot.
+  if(syncEquitySnapshot!==undefined){
+   if(typeof syncEquitySnapshot!=="function")fail("LIVE_EQUITY_SNAPSHOT_SYNC_REQUIRED");
+   await syncEquitySnapshot(accountPositionRisk);
+  }
+  const metrics=strategyMetrics(await getStrategyRiskMetrics());
+  return Object.freeze({...reconciled,openOrders,reconciled:true,...metrics,accountSnapshotTimestamp:snapshotTimestamp});
  };
 }

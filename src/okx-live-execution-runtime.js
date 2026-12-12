@@ -47,9 +47,15 @@ export function createOkxLiveExecutionRuntime({
     initialEquityUsdt: policy.capitalUsdt,
     clock
   });
+  const syncRiskStateEquitySnapshot = accountSnapshot => syncOkxLiveEquitySnapshot({
+    mode: "live",
+    accountClient: { getAccountPositionRisk: async () => accountSnapshot },
+    ledger, clock, maxExchangeSnapshotAgeMs: maxAccountSnapshotAgeMs
+  });
   const getRiskState = createOkxLiveRiskStateProvider({
     mode: "live", accountClient, publicClient,
     getStrategyRiskMetrics: getRiskMetrics,
+    syncEquitySnapshot: syncRiskStateEquitySnapshot,
     clock, maxAccountSnapshotAgeMs, maxMarketDataAgeMs, maxLeverage
   });
   const reconciler = createOkxLiveOrderReconciler({
