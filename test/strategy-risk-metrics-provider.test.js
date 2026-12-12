@@ -34,6 +34,27 @@ test("rejects a durable ledger baseline that differs from the approved policy ca
  await assert.rejects(()=>provider(),/STRATEGY_RISK_POLICY_MISMATCH/);
 });
 
+test("accepts OKX baseline fractional precision within one micro USDT",async()=>{
+ const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER",initialEquityUsdt:100.00000089666489};
+ const provider=createStrategyRiskMetricsProvider({
+  ledger:{getRiskMetrics:async()=>live},
+  getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:30000}),
+  initialEquityUsdt:100,clock:()=>2000
+ });
+ const result=await provider();
+ assert.equal(result.source,"OKX_LIVE_DURABLE_STRATEGY_LEDGER");
+});
+
+test("rejects a Live baseline more than one micro USDT away from approved capital",async()=>{
+ const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER",initialEquityUsdt:100.000002};
+ const provider=createStrategyRiskMetricsProvider({
+  ledger:{getRiskMetrics:async()=>live},
+  getRiskWindow:async()=>({now:2000,maxSnapshotAgeMs:30000}),
+  initialEquityUsdt:100,clock:()=>2000
+ });
+ await assert.rejects(()=>provider(),/STRATEGY_RISK_POLICY_MISMATCH/);
+});
+
 test("requires trusted capital for Live ledger metrics",async()=>{
  const live={...metrics,source:"OKX_LIVE_DURABLE_STRATEGY_LEDGER"};
  const provider=createStrategyRiskMetricsProvider({ledger:{getRiskMetrics:async()=>live},getRiskWindow:()=>({now:2000,maxSnapshotAgeMs:30000})});

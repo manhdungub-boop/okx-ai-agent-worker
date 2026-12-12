@@ -1093,7 +1093,10 @@ export class OkxLiveExecutionLedger {
     const sql=this.ctx.storage.sql;
     const baseline=rows(sql.exec("SELECT occurred_at,equity_usdt FROM okx_live_strategy_equity_baseline WHERE scope_id=?",this.scopeId))[0];
     if(!baseline) fail("STRATEGY_EQUITY_BASELINE_REQUIRED");
-    if(initialEquityUsdt!==undefined&&initialEquityUsdt!==baseline.equity_usdt) fail("STRATEGY_RISK_POLICY_MISMATCH");
+    // OKX may return fractional USDT precision beyond the operator policy's
+    // nominal capital. Allow at most 0.000001 USDT of representation noise.
+    if(initialEquityUsdt!==undefined&&(!Number.isFinite(baseline.equity_usdt)||
+      Math.abs(initialEquityUsdt-baseline.equity_usdt)>1e-6)) fail("STRATEGY_RISK_POLICY_MISMATCH");
     if((dayStart===undefined)!==(weekStart===undefined)) fail("STRATEGY_RISK_POLICY_MISMATCH");
     const latest=rows(sql.exec("SELECT occurred_at,equity_usdt FROM okx_live_strategy_risk_events WHERE scope_id=? AND event_type='equity_snapshot' ORDER BY occurred_at DESC,event_id DESC LIMIT 1",this.scopeId))[0];
     if(!latest) fail("EQUITY_SNAPSHOT_REQUIRED");

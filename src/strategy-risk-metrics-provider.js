@@ -36,7 +36,7 @@ export function createStrategyRiskMetricsProvider({ledger,getRiskWindow,initialE
     if (expectedInitialEquityUsdt !== undefined && metrics.source !== "SQLITE_STRATEGY_LEDGER" &&
         (typeof metrics.initialEquityUsdt !== "number" ||
          !Number.isFinite(metrics.initialEquityUsdt) ||
-         metrics.initialEquityUsdt !== expectedInitialEquityUsdt)) {
+         Math.abs(metrics.initialEquityUsdt - expectedInitialEquityUsdt) > 1e-6)) {
       throw new Error("STRATEGY_RISK_POLICY_MISMATCH");
     }
 
