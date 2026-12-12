@@ -107,10 +107,13 @@ export function createOkxLiveOrderReconciler({
       const orderCreatedAt=Number(order.cTime),orderUpdatedAt=Number(order.uTime);
       if(!Number.isSafeInteger(orderCreatedAt)||!Number.isSafeInteger(orderUpdatedAt)||
           orderCreatedAt<=0||orderUpdatedAt<orderCreatedAt||orderUpdatedAt>clock()) fail("ORDER_TIMESTAMPS_INVALID");
+      const expectedPosSide=proposal.positionMode==="long_short_mode"?proposal.direction:
+        proposal.positionMode==="net_mode"?"net":null;
+      if(!expectedPosSide||order.posSide!==expectedPosSide) fail("EXCHANGE_ORDER_POSITION_SIDE_MISMATCH");
+      if(order.attachAlgoClOrdId!==proposal.algoClientOrderId) fail("EXCHANGE_ORDER_PROTECTION_LINK_MISMATCH");
       if(order.instId!==proposal.instrumentId||order.clOrdId!==proposal.clientOrderId||
           order.side!==(proposal.direction==="long"?"buy":"sell")||order.tdMode!=="isolated"||order.ordType!=="limit"||
-          compareDecimal(order.sz,proposal.sz)!==0||compareDecimal(order.px,proposal.px)!==0||
-          (order.attachAlgoClOrdId && order.attachAlgoClOrdId!==proposal.algoClientOrderId)) {
+          compareDecimal(order.sz,proposal.sz)!==0||compareDecimal(order.px,proposal.px)!==0) {
         fail("EXCHANGE_ORDER_DOES_NOT_MATCH_APPROVED_INTENT");
       }
       const state=mapOrderState(order.state);
