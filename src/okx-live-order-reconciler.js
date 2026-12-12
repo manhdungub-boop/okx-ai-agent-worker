@@ -165,6 +165,12 @@ export function createOkxLiveOrderReconciler({
       }
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
+      // The approved intent is the only permitted source of same-side exposure
+      // in this isolated one-position scope. A larger position may include an
+      // unrelated/manual fill and cannot be attributed to this intent.
+      if (hasFills && compareDecimal(positionContracts,filledSize)>0) {
+        fail("POSITION_EXCEEDS_INTENT_FILL");
+      }
       // Keep the account-wide instrument notional for risk limits in riskState,
       // but use only this intent's hedge side for protection and reconciliation.
       // An unrelated opposite-side position must not make an unfilled intent
