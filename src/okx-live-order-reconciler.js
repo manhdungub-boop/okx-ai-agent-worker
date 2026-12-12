@@ -117,6 +117,14 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
         createdAt<Number(parentOrder.cTime)||updatedAt<createdAt||updatedAt>now) {
       fail("OCO_CHILD_IDENTITY_INVALID");
     }
+    const childFillComparison=compareDecimal(child.accFillSz,child.sz);
+    if((child.state==="live"&&compareDecimal(child.accFillSz,"0")!==0)||
+        (child.state==="partially_filled"&&(compareDecimal(child.accFillSz,"0")<=0||childFillComparison>=0))||
+        (child.state==="filled"&&childFillComparison!==0)||
+        (child.state==="order_failed"&&compareDecimal(child.accFillSz,"0")>0)||
+        ((child.state==="canceled"||child.state==="mmp_canceled")&&childFillComparison===0)) {
+      fail("OCO_CHILD_STATE_FILL_MISMATCH");
+    }
     const history=await verifyCumulativeFills({accountClient,order:child,proposal,now});
     if(compareDecimal(history.filledSize,child.accFillSz)!==0) fail("OCO_CHILD_FILL_TOTAL_MISMATCH");
     totalChildFilled=addDecimal(totalChildFilled,history.filledSize);
