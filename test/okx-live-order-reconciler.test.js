@@ -42,7 +42,7 @@ const liveOrder={instId:proposal.instrumentId,clOrdId:proposal.clientOrderId,ord
  cTime:String(now-2000),uTime:String(now-1000)};
 const filledOrder={...liveOrder,accFillSz:"1",avgPx:"50000",state:"filled"};
 const liveAlgo={instId:proposal.instrumentId,algoClOrdId:proposal.algoClientOrderId,state:"live",ordIdList:[],
- sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
+ side:"sell",posSide:"long",tdMode:"isolated",sz:"1",tpTriggerPx:"52000",slTriggerPx:"49000",tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"};
 
 test("freezes when exchange order position side differs from the approved hedge side",async()=>{
  const {reconciler,calls}=setup({order:{...filledOrder,posSide:"short"},algo:[liveAlgo]});
@@ -61,6 +61,28 @@ test("freezes when OKX omits the attached TP/SL client ID from the parent order"
  assert.equal(result.reason,"EXCHANGE_ORDER_PROTECTION_LINK_MISMATCH");
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
+});
+
+
+test("does not verify attached TP/SL with a mismatched side, position side or margin mode",async()=>{
+ for(const algo of [
+  {...liveAlgo,side:"buy"},
+  {...liveAlgo,posSide:"short"},
+  {...liveAlgo,tdMode:"cross"}
+ ]){
+  const {reconciler,calls}=setup({
+   order:filledOrder,algo:[algo],
+   state:riskState({
+    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+   })
+  });
+  const result=await reconciler.reconcileIntent("intent-1");
+  assert.equal(result.status,"ATTENTION_REQUIRED");
+  assert.equal(result.observation.protectionVerified,false);
+  assert.equal(calls.recorded.length,1);
+  assert.equal(calls.recorded[0].observation.protectionVerified,false);
+ }
 });
 
 test("reconciles a filled order and verifies protection against a fresh position snapshot",async()=>{
@@ -333,7 +355,7 @@ test("reconciles the approved long side when both hedge-mode sides exist for one
 test("reconciles a short intent against the short hedge row, not the long row",async()=>{
  const shortProposal={...proposal,direction:"short",side:"short",clientOrderId:"liveOrder0002",algoClientOrderId:"liveProtect0002",sz:"0.5"};
  const shortOrder={...filledOrder,clOrdId:shortProposal.clientOrderId,side:"sell",posSide:"short",attachAlgoClOrdId:shortProposal.algoClientOrderId,sz:"0.5",accFillSz:"0.5"};
- const shortAlgo={...liveAlgo,algoClOrdId:shortProposal.algoClientOrderId,sz:"0.5"};
+ const shortAlgo={...liveAlgo,algoClOrdId:shortProposal.algoClientOrderId,side:"buy",posSide:"short",sz:"0.5"};
  const {reconciler,calls}=setup({
   proposal:shortProposal,order:shortOrder,algo:[shortAlgo],
   state:riskState({
