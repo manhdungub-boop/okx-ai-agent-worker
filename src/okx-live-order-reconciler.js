@@ -70,7 +70,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
       oldestBillId=row.billId;oldestTimestamp=timestamp;
       if(row.ordId===order.ordId) {
         if(row.side!==order.side||row.posSide!==order.posSide||
-            (row.clOrdId!==undefined&&row.clOrdId!==proposal.clientOrderId)||timestamp<createdAt) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+            (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))||timestamp<createdAt) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
         if(timestamp>now) fail("ORDER_FILL_HISTORY_FROM_FUTURE");
         total=addDecimal(total,row.fillSz);
       }
@@ -83,6 +83,57 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
   if(!complete) fail("ORDER_FILL_HISTORY_INCOMPLETE");
   if(compareDecimal(total,order.accFillSz)!==0) fail("ORDER_FILL_TOTAL_MISMATCH");
   return Object.freeze({verified:true,filledSize:total,pages});
+}
+
+
+async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,parentFilledSize,now}) {
+  if (!algo || algo.state !== "effective" || !["tp","sl"].includes(algo.actualSide) ||
+      !Array.isArray(algo.ordIdList) || algo.ordIdList.length === 0 ||
+      algo.ordIdList.length > 20) fail("OCO_CHILD_LIST_INVALID");
+  const ids=algo.ordIdList;
+  if(ids.some(id=>typeof id!=="string"||!/^\d{1,24}$/.test(id)) || new Set(ids).size!==ids.length) {
+    fail("OCO_CHILD_LIST_INVALID");
+  }
+  let totalChildFilled="0", activeRemaining="0", latestChildUpdate=0;
+  const children=[];
+  for(const ordId of ids) {
+    const result=await accountClient.getOrderById(proposal.instrumentId,ordId);
+    if(!trusted(result,"OKX_LIVE_PRIVATE_READ")||result.data.length!==1) fail("OCO_CHILD_LOOKUP_UNRESOLVED");
+    const child=result.data[0];
+    const createdAt=Number(child?.cTime),updatedAt=Number(child?.uTime);
+    if(!child||child.ordId!==ordId||child.instId!==proposal.instrumentId||
+        child.source!=="7"||child.algoClOrdId!==proposal.algoClientOrderId||
+        (algo.algoId!==undefined&&child.algoId!==algo.algoId)||
+        child.side!==(parentOrder.side==="buy"?"sell":"buy")||
+        child.posSide!==parentOrder.posSide||child.tdMode!=="isolated"||
+        typeof child.clOrdId!=="string"||!/^[A-Za-z0-9]{1,32}$/.test(child.clOrdId)||
+        !["live","partially_filled","filled","canceled","mmp_canceled","order_failed"].includes(child.state)||
+        !DECIMAL.test(child.sz)||compareDecimal(child.sz,"0")<=0||
+        !DECIMAL.test(child.accFillSz)||compareDecimal(child.accFillSz,child.sz)>0||
+        !Number.isSafeInteger(createdAt)||!Number.isSafeInteger(updatedAt)||
+        createdAt<Number(parentOrder.cTime)||updatedAt<createdAt||updatedAt>now) {
+      fail("OCO_CHILD_IDENTITY_INVALID");
+    }
+    const history=await verifyCumulativeFills({accountClient,order:child,proposal,now});
+    if(compareDecimal(history.filledSize,child.accFillSz)!==0) fail("OCO_CHILD_FILL_TOTAL_MISMATCH");
+    totalChildFilled=addDecimal(totalChildFilled,history.filledSize);
+    latestChildUpdate=Math.max(latestChildUpdate,updatedAt);
+    if(child.state==="live"||child.state==="partially_filled") {
+      activeRemaining=addDecimal(activeRemaining,subtractDecimal(child.sz,child.accFillSz));
+    }
+    children.push(Object.freeze({ordId,state:child.state,sz:child.sz,accFillSz:child.accFillSz,
+      remainingSize:subtractDecimal(child.sz,child.accFillSz),updatedAt}));
+  }
+  if(compareDecimal(totalChildFilled,parentFilledSize)>0) fail("OCO_CHILD_FILL_EXCEEDS_PARENT");
+  const residual=subtractDecimal(parentFilledSize,totalChildFilled);
+  if(compareDecimal(residual,"0")>0 && compareDecimal(activeRemaining,residual)!==0) {
+    fail("OCO_CHILD_RESIDUAL_NOT_PROTECTED");
+  }
+  if(compareDecimal(residual,"0")===0 && compareDecimal(activeRemaining,"0")!==0) {
+    fail("OCO_CHILD_REMAINS_ACTIVE_AFTER_FLAT");
+  }
+  return Object.freeze({verified:true,actualSide:algo.actualSide,childFilledSize:totalChildFilled,
+    residualContracts:residual,activeRemaining,latestChildUpdate,children:Object.freeze(children)});
 }
 
 function numericMoney(value) {
@@ -134,7 +185,7 @@ export function createOkxLiveOrderReconciler({
   maxSnapshotAgeMs=5000
 }={}) {
   if(mode!=="live") fail("LIVE_MODE_REQUIRED");
-  if(!accountClient || !["getOrderByClientId","getAlgoOrderByClientId","getFillsHistory"].every(k=>typeof accountClient[k]==="function") ||
+  if(!accountClient || !["getOrderByClientId","getAlgoOrderByClientId","getOrderById","getFillsHistory"].every(k=>typeof accountClient[k]==="function") ||
       typeof getRiskState!=="function" || !ledger ||
       !["getIntent","recordReconciliation","freezeScope","deferReconciliation"].every(k=>typeof ledger[k]==="function") ||
       typeof clock!=="function" || !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs<1) {
@@ -273,10 +324,8 @@ export function createOkxLiveOrderReconciler({
       // The approved intent is the only permitted source of same-side exposure
       // in this isolated one-position scope. A larger position may include an
       // unrelated/manual fill and cannot be attributed to this intent.
-      if (hasFills && compareDecimal(positionContracts,filledSize)!==0) {
-        // Aggregate position snapshots cannot attribute a partial close to this
-        // intent. Require exact quantity equality until close/child fills are
-        // independently verified and linked to this order.
+      const expectedResidual=ocoChildren ? ocoChildren.residualContracts : filledSize;
+      if (hasFills && compareDecimal(positionContracts,expectedResidual)!==0) {
         fail("POSITION_QUANTITY_MISMATCH");
       }
       // Keep the account-wide instrument notional for risk limits in riskState,
@@ -287,8 +336,12 @@ export function createOkxLiveOrderReconciler({
         ? moneyProduct([positionContracts,proposal.contractValue,String(positionRisk.markPrice)],"up")
         : 0;
       const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
-      let positionReconciled=snapshotIncludesOrderUpdate && (hasFills
-        ? !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
+      const latestExecutionUpdate=Math.max(orderUpdatedAt,ocoChildren?.latestChildUpdate||0);
+      const snapshotIncludesExecutionUpdate=riskState.accountSnapshotTimestamp>=latestExecutionUpdate;
+      let positionReconciled=snapshotIncludesExecutionUpdate && (hasFills
+        ? compareDecimal(expectedResidual,"0")===0
+          ? !positionRisk
+          : !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
         : !positionRisk);
       // positions-history has no order/client-order identifier. Similar
       // instrument/side/time/size is not sufficient to attribute a close to
@@ -298,10 +351,20 @@ export function createOkxLiveOrderReconciler({
       }
       const reconciledFilledNotionalUsdt=positionReconciled ? cumulativeFilledNotionalUsdt : 0;
       const algo=algoResult.data[0]||null;
-      const protectionVerified=hasFills && positionReconciled && protectionMatches(algo,proposal,positionContracts);
+      const ocoChildren=algo?.state==="effective"
+        ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now})
+        : null;
+      const reconciledContracts=ocoChildren ? ocoChildren.residualContracts : filledSize;
+      const protectionVerified=hasFills && positionReconciled && (
+        ocoChildren
+          ? compareDecimal(ocoChildren.residualContracts,"0")>0 &&
+            compareDecimal(ocoChildren.activeRemaining,ocoChildren.residualContracts)===0
+          : protectionMatches(algo,proposal,positionContracts)
+      );
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
-        filledSize,fillHistoryVerified:fillHistory.verified,fillHistoryPages:fillHistory.pages,
+        filledSize, ...(ocoChildren ? {ocoChildAttribution:ocoChildren} : {}),
+        fillHistoryVerified:fillHistory.verified,fillHistoryPages:fillHistory.pages,
         remainingSize:terminal?"0":remainingContracts,cumulativeFilledNotionalUsdt,remainingOrderNotionalUsdt,positionNotionalUsdt,
         reconciledFilledNotionalUsdt,positionReconciled,protectionVerified,parentTerminal:terminal
       };
