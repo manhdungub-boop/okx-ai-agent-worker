@@ -6,7 +6,7 @@ function trusted(result) {
     result.source === "OKX_DEMO_PRIVATE_REST" && Array.isArray(result.data);
 }
 function validTimestamp(value) {
-  return typeof value === "string" && /^\\d{13}$/.test(value) && Number(value) > 0;
+  return typeof value === "string" && /^\d{13}$/.test(value) && Number(value) > 0;
 }
 
 /**
@@ -25,7 +25,7 @@ export async function collectOkxDemoInstrumentActivityEvidence({
   if (!proposal || proposal.mode !== "demo" || proposal.product !== "SWAP" ||
       !["BTC-USDT-SWAP", "ETH-USDT-SWAP"].includes(proposal.instrumentId) ||
       !parentOrder || parentOrder.instId !== proposal.instrumentId ||
-      typeof parentOrder.ordId !== "string" || !/^\\d{1,24}$/.test(parentOrder.ordId) ||
+      typeof parentOrder.ordId !== "string" || !/^\d{1,24}$/.test(parentOrder.ordId) ||
       !validTimestamp(parentOrder.cTime) || !Number.isSafeInteger(observedAt) ||
       observedAt <= 0 || Number(parentOrder.cTime) > observedAt) {
     fail("INVALID_INSTRUMENT_ACTIVITY_SCOPE");
