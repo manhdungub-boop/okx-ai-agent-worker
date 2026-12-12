@@ -411,7 +411,8 @@ export function createOkxLiveOrderReconciler({
         ? moneyProduct([positionContracts,proposal.contractValue,String(positionRisk.markPrice)],"up")
         : 0;
       const latestExecutionUpdate=Math.max(orderUpdatedAt,ocoChildren?.latestChildUpdate||0);
-      const snapshotIncludesExecutionUpdate=riskState.accountSnapshotTimestamp>=latestExecutionUpdate;
+      // Millisecond timestamps cannot establish ordering when equal; require the snapshot to be strictly later.
+      const snapshotIncludesExecutionUpdate=riskState.accountSnapshotTimestamp>latestExecutionUpdate;
       let positionReconciled=snapshotIncludesExecutionUpdate && (hasFills
         ? compareDecimal(expectedResidual,"0")===0
           ? !positionRisk
