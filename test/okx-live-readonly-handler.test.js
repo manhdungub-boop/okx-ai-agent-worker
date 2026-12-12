@@ -38,7 +38,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
     clientFactory: options => {
       clientOptions = options;
       return {
-        getAccountConfig: async () => tagged([{ posMode: "long_short_mode" }]),
+        getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only,trade" }]),
         getBalance: async () => tagged([{ details: [{ ccy: "USDT", eq: "100" }] }]),
         getPositions: async () => tagged([{ instId: "BTC-USDT-SWAP" }]),
         getAccountPositionRisk: async () => tagged([{ posData: [{ instId: "BTC-USDT-SWAP" }] }])
@@ -51,6 +51,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
   assert.equal(body.mode, "live");
   assert.equal(body.readOnly, true);
   assert.equal(body.exchangeOrderWrites, false);
+  assert.deepEqual(body.apiKeyPermissions, { verified: true, read: true, trade: true, withdraw: false });
   assert.equal(body.balanceAssetCount, 1);
   assert.equal(body.positionsCount, 1);
   assert.equal(body.riskPositionCount, 1);
@@ -156,4 +157,26 @@ test("Live credential environment diagnostic requires reviewer authentication an
   assert.equal(unauthorized.status, 401);
   const methodRejected = await handler(new Request("https://preview.invalid/api/live/diagnostics/key-environment", { method: "POST" }));
   assert.equal(methodRejected.status, 405);
+});
+
+
+test("Live account health never assumes Trade permission when OKX omits or malforms perm", async () => {
+  for (const perm of [undefined, "read_only,unknown", "read_only,trade,trade"]) {
+    const config = { posMode: "long_short_mode" };
+    if (perm !== undefined) config.perm = perm;
+    const handler = createOkxLiveReadOnlyAccountHandler({
+      env, authenticateRequest: async () => reviewer,
+      signerFactory: () => ({ mode: "live", readOnly: true }),
+      clientFactory: () => ({
+        getAccountConfig: async () => tagged([config]),
+        getBalance: async () => tagged([{ details: [] }]),
+        getPositions: async () => tagged([]),
+        getAccountPositionRisk: async () => tagged([{ posData: [] }])
+      })
+    });
+    const response = await handler(new Request("https://preview.invalid/api/live/account/health"));
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.apiKeyPermissions, { verified: false, read: false, trade: false, withdraw: false });
+  }
 });
