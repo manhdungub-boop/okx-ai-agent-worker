@@ -89,7 +89,6 @@ export function validateDemoChildFillEvidence({
         order.algoClOrdId !== proposal.algoClientOrderId ||
         order.source !== "7" || order.side !== expectedSide ||
         order.posSide !== proposal.direction || order.tdMode !== "isolated" ||
-        order.reduceOnly !== "true" ||
         !["filled", "canceled", "mmp_canceled"].includes(order.state) ||
         !timestamp(String(order.cTime)) || !timestamp(String(order.uTime)) ||
         Number(order.cTime) < Number(algoHistory.cTime) ||
