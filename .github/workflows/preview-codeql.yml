@@ -4,6 +4,22 @@ on:
   push:
     branches:
       - "preview/**"
+      - "fix/**"
+    paths:
+      - "**/*.js"
+      - "**/*.mjs"
+      - "**/*.cjs"
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/preview-codeql.yml"
+
+  pull_request:
+    branches:
+      - "main"
+      - "preview/**"
+      - "fix/**"
     paths:
       - "**/*.js"
       - "**/*.mjs"
