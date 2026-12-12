@@ -271,9 +271,13 @@ export class OkxLiveExecutionLedger {
       modeledLossUsdt:riskDecision.metrics?.modeledLossUsdt??riskDecision.policy?.maxLossPerTradeUsdt,
       modeledLossUnits:String(exactLossUnits)
     });
+    // Backward-compatible default: existing policies authorize limit only;
+    // FOK requires an explicit allowedOrderTypes opt-in.
+    const allowedOrderTypes = Array.isArray(riskDecision.policy.allowedOrderTypes)
+      ? riskDecision.policy.allowedOrderTypes : ["limit"];
     if (canonical.mode !== "live" || canonical.product !== "SWAP" || canonical.marginMode !== "isolated" ||
         !["limit", "fok"].includes(canonical.orderType) || canonical.accountScopeId !== this.scopeId ||
-        !Array.isArray(riskDecision.policy?.allowedOrderTypes) || !riskDecision.policy.allowedOrderTypes.includes(canonical.orderType) ||
+        !allowedOrderTypes.includes(canonical.orderType) ||
         (canonical.orderType === "fok" && canonical.stpMode !== "cancel_taker") ||
         (canonical.orderType === "limit" && canonical.stpMode !== undefined) ||
         !text(canonical.instrumentId) || !text(canonical.clientOrderId) ||
