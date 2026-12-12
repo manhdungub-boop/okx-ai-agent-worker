@@ -324,11 +324,12 @@ test("verifies attached TP/SL for a partially filled parent after its residual i
  assert.equal(calls.frozen.length,0);
 });
 
-test("freezes a partially filled canceled parent when attached TP/SL size differs from live position",async()=>{
+test("surfaces a frozen protection failure when canceled partial-fill TP/SL size differs from live position",async()=>{
  const partiallyFilledCanceled={...liveOrder,accFillSz:"0.4",avgPx:"50000",state:"canceled",uTime:String(now-500)};
  const {reconciler,calls}=setup({
   order:partiallyFilledCanceled,
   algo:[{...liveAlgo,sz:"0.3"}],
+  recordedState:"PROTECTION_FAILED",recordedFrozen:true,
   state:riskState({
    openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:2.1,marginUsdt:1.05}],
    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"0.4"}]
