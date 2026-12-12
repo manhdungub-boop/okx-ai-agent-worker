@@ -274,3 +274,5 @@ export function createOkxLiveOrderReconciler({
   }
   return Object.freeze({mode:"live",readOnly:true,reconcileIntent});
 }
+
+// CI validation branch: no runtime behavior change.
