@@ -25,10 +25,7 @@
       "BTC-USDT-SWAP",
       "ETH-USDT-SWAP"
     ],
-    "allowedSides": [
-      "long",
-      "short"
-    ],
+    "allowedSides": [],
     "allowedOrderTypes": [
       "limit"
     ],

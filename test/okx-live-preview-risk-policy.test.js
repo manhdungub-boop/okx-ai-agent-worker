@@ -13,7 +13,8 @@ const state = { mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",recon
 test("approved operator limits load for Preview validation while execution remains disabled",()=>{
  const loaded=loadOkxLivePreviewRiskPolicy(raw); assert.equal(loaded.valid,true); assert.equal(loaded.enabled,false); assert.equal(loaded.executable,false);
  assert.deepEqual(loaded.summary,{maxLossPerTradeUsdt:0.25,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxConcurrentPositions:1,allowedInstruments:["BTC-USDT-SWAP","ETH-USDT-SWAP"],maxLeverage:2,allowedMarginModes:["isolated"],maxPositionNotionalUsdt:25,maxAggregateExposureUsdt:25});
- const evaluated=evaluateLiveFuturesProposal(proposal,state,loaded.policy,now); assert.equal(evaluated.approved,true); assert.ok(evaluated.metrics.modeledLossUsdt<=0.25);
+ assert.deepEqual(loaded.policy.allowedSides,[]);
+ for (const side of ["long","short"]) { const evaluated=evaluateLiveFuturesProposal({...proposal,side},state,loaded.policy,now); assert.equal(evaluated.approved,false); assert.deepEqual(evaluated.reasons,["SIDE_NOT_ALLOWED"]); }
 });
 
 test("Preview policy loader rejects any attempt to enable execution or remove preview-only fence",()=>{
@@ -52,7 +53,8 @@ test("Preview policy loader rejects invalid JSON and missing approval",()=>{
 });
 
 test("approved policy risk engine blocks losses that exceed remaining daily and weekly budgets",()=>{
- const policy=loadOkxLivePreviewRiskPolicy(raw).policy; const baseline=evaluateLiveFuturesProposal(proposal,state,policy,now); const loss=baseline.metrics.modeledLossUsdt;
+ // Synthetic test-only side permission exercises numeric loss-budget checks; it is not the approved runtime policy.
+ const policy={...loadOkxLivePreviewRiskPolicy(raw).policy,allowedSides:["long"]}; const baseline=evaluateLiveFuturesProposal(proposal,state,policy,now); const loss=baseline.metrics.modeledLossUsdt;
  assert.equal(evaluateLiveFuturesProposal(proposal,{...state,dailyRealizedLossUsdt:1-loss/2},policy,now).reasons[0],"DAILY_LOSS_BUDGET_EXCEEDED");
  assert.equal(evaluateLiveFuturesProposal(proposal,{...state,weeklyRealizedLossUsdt:2.5-loss/2},policy,now).reasons[0],"WEEKLY_LOSS_BUDGET_EXCEEDED");
 });
