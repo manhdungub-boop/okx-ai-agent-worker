@@ -13,12 +13,14 @@ on:
   pull_request:
     branches:
       - "main"
+      - "preview/**"
     paths:
       - "src/**"
       - "test/**"
       - "package.json"
       - "wrangler.jsonc"
       - ".github/workflows/preview-ci.yml"
+  workflow_dispatch: # allow explicit isolated validation runs
 
 permissions:
   contents: read
