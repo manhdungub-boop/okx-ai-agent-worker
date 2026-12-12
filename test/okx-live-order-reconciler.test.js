@@ -469,6 +469,24 @@ test("an unfilled long intent ignores an unrelated existing short hedge position
  assert.equal(calls.frozen.length,0);
 });
 
+test("freezes on an unrelated fill on the same approved position side",async()=>{
+ const fills=[
+  {instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"manual-trade",
+   ordId:"777777",side:"buy",posSide:"long",fillSz:"0.1",fillPx:"50000",ts:String(now-1500)},
+  {instType:"SWAP",instId:proposal.instrumentId,billId:"8000",tradeId:"parent-trade",
+   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+   fillSz:"1",fillPx:"50000",ts:String(now-1999)}
+ ];
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:fills,
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5.5,marginUsdt:2.75}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1.1"}]})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"UNATTRIBUTED_POSITION_SIDE_FILL");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
 test("verifies cumulative order fills against independently fetched private fills history",async()=>{
  const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],state:riskState({
   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
