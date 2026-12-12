@@ -76,10 +76,15 @@ test("collects and validates every linked child order and its complete fills",as
   assert.equal(calls.filter(x=>x[0]==="order").length,2);
 });
 
-test("fails closed when the algo has no child order IDs",async()=>{
+test("accepts an effective attached algo before any child order is triggered",async()=>{
   const empty={...algo,ordIdList:[]};
-  const {client}=clientFor({algoRow:empty});
-  await assert.rejects(()=>collectOkxDemoChildFillEvidence({accountClient:client,...input}),/CHILD_ALGO_ORDER_IDS_UNAVAILABLE/);
+  const {client,calls}=clientFor({algoRow:empty});
+  const result=await collectOkxDemoChildFillEvidence({accountClient:client,...input});
+  assert.equal(result.verified,true);
+  assert.equal(result.childOrderCount,0);
+  assert.equal(result.totalExitSize,"0");
+  assert.equal(result.remainingContracts,input.parentFilledSize);
+  assert.equal(calls.filter(x=>x[0]==="order").length,0);
 });
 
 test("fails closed when any child order lookup is missing",async()=>{
