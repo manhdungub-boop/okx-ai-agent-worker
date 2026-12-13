@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "../src/okx-live-readonly-handler.js";
 
 const env = {
-  OKX_LIVE_API_KEY: "key",
-  OKX_LIVE_SECRET_KEY: "secret",
-  OKX_LIVE_PASSPHRASE: "pass"
+  OKX_LIVE_READONLY_API_KEY: "key",
+  OKX_LIVE_READONLY_SECRET_KEY: "secret",
+  OKX_LIVE_READONLY_PASSPHRASE: "pass"
 };
 const reviewer = { subject: "reviewer", roles: ["reviewer"] };
 const tagged = data => ({
@@ -38,7 +38,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
     clientFactory: options => {
       clientOptions = options;
       return {
-        getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only,trade" }]),
+        getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only" }]),
         getBalance: async () => tagged([{ details: [{ ccy: "USDT", eq: "100" }] }]),
         getPositions: async () => tagged([{ instId: "BTC-USDT-SWAP" }]),
         getAccountPositionRisk: async () => tagged([{ posData: [{ instId: "BTC-USDT-SWAP" }] }])
@@ -51,7 +51,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
   assert.equal(body.mode, "live");
   assert.equal(body.readOnly, true);
   assert.equal(body.exchangeOrderWrites, false);
-  assert.deepEqual(body.apiKeyPermissions, { verified: true, read: true, trade: true, withdraw: false });
+  assert.deepEqual(body.apiKeyPermissions, { verified: true, read: true, trade: false, withdraw: false });
   assert.equal(body.balanceAssetCount, 1);
   assert.equal(body.positionsCount, 1);
   assert.equal(body.riskPositionCount, 1);
@@ -64,7 +64,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
 
 test("Live account health fails closed when credentials are missing", async () => {
   const handler = createOkxLiveReadOnlyAccountHandler({
-    env: { OKX_LIVE_API_KEY: "key" },
+    env: { OKX_LIVE_API_KEY: "legacy-key", OKX_LIVE_SECRET_KEY: "legacy-secret", OKX_LIVE_PASSPHRASE: "legacy-pass" },
     authenticateRequest: async () => reviewer
   });
   const response = await handler(new Request("https://preview.invalid/api/live/account/health"));
@@ -87,7 +87,7 @@ test("Live account health reports sanitized failures independently for all endpo
     authenticateRequest: async () => reviewer,
     signerFactory: () => ({ mode: "live", readOnly: true }),
     clientFactory: () => ({
-      getAccountConfig: async () => tagged([{ posMode: "long_short_mode" }]),
+      getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only" }]),
       getBalance: async () => { throw new Error("OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50101"); },
       getPositions: async () => { throw new Error("OKX_LIVE_HTTP_ERROR_401_UPSTREAM_50101"); },
       getAccountPositionRisk: async () => tagged([{ posData: [] }])
@@ -110,7 +110,7 @@ test("Live credential environment diagnostic performs only reviewer-authenticate
   const signerOptions = [];
   const handler = createOkxLiveCredentialEnvironmentDiagnosticHandler({
     env: {
-      OKX_LIVE_API_KEY: "live-key", OKX_LIVE_SECRET_KEY: "live-secret", OKX_LIVE_PASSPHRASE: "live-pass",
+      OKX_LIVE_READONLY_API_KEY: "live-key", OKX_LIVE_READONLY_SECRET_KEY: "live-secret", OKX_LIVE_READONLY_PASSPHRASE: "live-pass",
       OKX_DEMO_API_KEY: "demo-key", OKX_DEMO_SECRET_KEY: "demo-secret", OKX_DEMO_PASSPHRASE: "demo-pass"
     },
     authenticateRequest: async () => reviewer,
@@ -121,7 +121,7 @@ test("Live credential environment diagnostic performs only reviewer-authenticate
         await options.fetchImpl("https://openapi.okx.com/api/v5/account/config", {
           method: "GET", headers: { "x-simulated-trading": "0" }
         });
-        return { source: "OKX_LIVE_PRIVATE_READ", mode: "live", readOnly: true, data: [{ posMode: "long_short_mode" }] };
+        return { source: "OKX_LIVE_PRIVATE_READ", mode: "live", readOnly: true, data: [{ posMode: "long_short_mode", perm: "read_only" }] };
       }
     }),
     fetchImpl: async (url, init) => {
@@ -160,23 +160,26 @@ test("Live credential environment diagnostic requires reviewer authentication an
 });
 
 
-test("Live account health never assumes Trade permission when OKX omits or malforms perm", async () => {
-  for (const perm of [undefined, "read_only,unknown", "read_only,trade,trade"]) {
+test("Live account health fails closed before any other private read unless permission is exactly read_only", async () => {
+  for (const perm of [undefined, "read_only,unknown", "read_only,trade", "trade", "read_only,read_only"]) {
     const config = { posMode: "long_short_mode" };
     if (perm !== undefined) config.perm = perm;
+    let nonConfigReads = 0;
     const handler = createOkxLiveReadOnlyAccountHandler({
       env, authenticateRequest: async () => reviewer,
       signerFactory: () => ({ mode: "live", readOnly: true }),
       clientFactory: () => ({
         getAccountConfig: async () => tagged([config]),
-        getBalance: async () => tagged([{ details: [] }]),
-        getPositions: async () => tagged([]),
-        getAccountPositionRisk: async () => tagged([{ posData: [] }])
+        getBalance: async () => { nonConfigReads += 1; return tagged([{ details: [] }]); },
+        getPositions: async () => { nonConfigReads += 1; return tagged([]); },
+        getAccountPositionRisk: async () => { nonConfigReads += 1; return tagged([{ posData: [] }]); }
       })
     });
     const response = await handler(new Request("https://preview.invalid/api/live/account/health"));
     const body = await response.json();
-    assert.equal(response.status, 200);
-    assert.deepEqual(body.apiKeyPermissions, { verified: false, read: false, trade: false, withdraw: false });
+    assert.equal(response.status, 503);
+    assert.equal(body.diagnosticCode, "LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");
+    assert.equal(nonConfigReads, 0);
   }
 });
+
