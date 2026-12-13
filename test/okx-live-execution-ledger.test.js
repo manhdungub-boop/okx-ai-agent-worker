@@ -20,8 +20,9 @@ function fixture() {
   };
   const cryptoProvider = globalThis.crypto;
   const authority = Object.freeze({ trustedReviewerBoundary: true });
-  const ledger = new OkxLiveExecutionLedger({storage},{scopeId:"live-account-scope-1",cryptoProvider,clock:()=>1800000000000,approvalAuthority:authority});
-  return {db,ledger,authority,storage};
+  const cancellationAuthority = Object.freeze({ trustedCancellationBoundary: true });
+  const ledger = new OkxLiveExecutionLedger({storage},{scopeId:"live-account-scope-1",cryptoProvider,clock:()=>1800000000000,approvalAuthority:authority,cancellationAuthority});
+  return {db,ledger,authority,cancellationAuthority,storage};
 }
 const now=1800000000000;
 const policy={capitalUsdt:50,maxAggregateExposureUsdt:50,maxConcurrentPositions:3,maxSnapshotAgeMs:10000,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxDrawdownUsdt:2.5,maxLossPerTradeUsdt:0.25};
@@ -647,7 +648,7 @@ test("restart freeze-owner backfill excludes never-submitted pending and rejecte
   db.prepare("INSERT INTO okx_live_execution_freeze_owners(scope_id,intent_id,reason,created_at) VALUES(?,?,?,?)")
    .run("live-account-scope-1","rejected","LEGACY_SCOPE_FREEZE",now);
   const restarted=new OkxLiveExecutionLedger({storage},{scopeId:"live-account-scope-1",
-   cryptoProvider:globalThis.crypto,clock:()=>now,approvalAuthority:authority});
+   cryptoProvider:globalThis.crypto,clock:()=>now,approvalAuthority:authority,cancellationAuthority:Object.freeze({trustedCancellationBoundary:true})});
   assert.equal(restarted.getFreeze().frozen,true);
   const owners=db.prepare("SELECT intent_id FROM okx_live_execution_freeze_owners WHERE scope_id=? ORDER BY intent_id")
    .all("live-account-scope-1").map(row=>row.intent_id);
@@ -782,7 +783,7 @@ test("operator emergency STOP is authority-gated, durable across restart, and bl
   const activated=ledger.activateOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP",actor:"reviewer",authority,now});
   assert.deepEqual(activated,{active:true,reason:"OPERATOR_EMERGENCY_STOP",actor:"reviewer",activatedAt:now});
   assert.deepEqual(ledger.getFreeze(),{frozen:true,reason:"OPERATOR_EMERGENCY_STOP"});
-  const restarted=new OkxLiveExecutionLedger({storage},{scopeId:"live-account-scope-1",cryptoProvider:globalThis.crypto,clock:()=>now,approvalAuthority:authority});
+  const restarted=new OkxLiveExecutionLedger({storage},{scopeId:"live-account-scope-1",cryptoProvider:globalThis.crypto,clock:()=>now,approvalAuthority:authority,cancellationAuthority:Object.freeze({trustedCancellationBoundary:true})});
   assert.deepEqual(restarted.getFreeze(),{frozen:true,reason:"OPERATOR_EMERGENCY_STOP"});
   await assert.rejects(()=>prepared(restarted,{intentId:"blocked-after-stop",clientOrderId:"stop-cl",algoClientOrderId:"stop-algo"}),/ACCOUNT_SCOPE_FROZEN/);
   assert.throws(()=>db.exec("DELETE FROM okx_live_operator_kill_switch"),/append-only/);

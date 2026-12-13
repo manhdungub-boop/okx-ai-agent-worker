@@ -127,17 +127,20 @@ async function sha256Hex(cryptoProvider, value) {
  */
 export class OkxLiveExecutionLedger {
   #approvalAuthority;
+  #cancellationAuthority;
 
-  constructor(ctx, { scopeId, cryptoProvider = globalThis.crypto, clock = () => Date.now(), approvalAuthority } = {}) {
+  constructor(ctx, { scopeId, cryptoProvider = globalThis.crypto, clock = () => Date.now(), approvalAuthority, cancellationAuthority } = {}) {
     if (!ctx?.storage?.sql?.exec || typeof ctx.storage.transactionSync !== "function") fail("DO_SQLITE_TRANSACTION_SYNC_REQUIRED");
     if (!text(scopeId) || scopeId.length > 128) fail("INVALID_EXECUTION_SCOPE");
     if (typeof clock !== "function") fail("INVALID_LEDGER_CLOCK");
     if (!approvalAuthority || typeof approvalAuthority !== "object") fail("APPROVAL_AUTHORITY_REQUIRED");
+    if (!cancellationAuthority || typeof cancellationAuthority !== "object") fail("CANCELLATION_AUTHORITY_REQUIRED");
     this.ctx = ctx;
     this.scopeId = scopeId;
     this.cryptoProvider = cryptoProvider;
     this.clock = clock;
     this.#approvalAuthority = approvalAuthority;
+    this.#cancellationAuthority = cancellationAuthority;
     const sql = ctx.storage.sql;
     const schema = [
       "CREATE TABLE IF NOT EXISTS okx_live_execution_intents (intent_id TEXT PRIMARY KEY, scope_id TEXT NOT NULL, fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64), proposal_json TEXT NOT NULL, risk_snapshot_json TEXT NOT NULL, risk_policy_json TEXT NOT NULL, instrument_id TEXT NOT NULL, notional_usdt REAL NOT NULL CHECK(notional_usdt>0), reserved_notional_usdt REAL NOT NULL CHECK(reserved_notional_usdt>=0), client_order_id TEXT NOT NULL UNIQUE, algo_client_order_id TEXT NOT NULL UNIQUE, state TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, reviewer TEXT, approved_at INTEGER, rejected_at INTEGER, submission_claimed_at INTEGER, exchange_order_id TEXT, filled_size TEXT, protection_status TEXT NOT NULL DEFAULT 'UNVERIFIED', last_reconciled_at INTEGER, next_reconcile_at INTEGER)",
@@ -503,12 +506,16 @@ export class OkxLiveExecutionLedger {
     });
   }
 
-  claimCancellation({ intentId, fingerprint, parentOrder, algoOrder, now = this.clock(), maxSnapshotAgeMs = 5000 } = {}) {
+  claimCancellation({ intentId, fingerprint, parentOrder, algoOrder, authority, emergencyStopRequired = false, reviewer, now = this.clock(), maxSnapshotAgeMs = 5000 } = {}) {
     if (!text(intentId) || !/^[a-f0-9]{64}$/.test(fingerprint || "") || !integer(now) ||
         !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 ||
-        !parentOrder) fail("INVALID_CANCELLATION_CLAIM");
+        typeof emergencyStopRequired !== "boolean" || !parentOrder ||
+        (emergencyStopRequired && (!text(reviewer) || reviewer.length > 256))) fail("INVALID_CANCELLATION_CLAIM");
     return this.#tx(sql => {
-      if (this.#frozen(sql)?.frozen === 1) fail("ACCOUNT_SCOPE_FROZEN");
+      const operatorStop = rows(sql.exec("SELECT reason FROM okx_live_operator_kill_switch WHERE scope_id=?", this.scopeId))[0];
+      if (emergencyStopRequired && !operatorStop) fail("OPERATOR_KILL_SWITCH_REQUIRED");
+      if (operatorStop && authority !== this.#cancellationAuthority) fail("CANCELLATION_AUTHORITY_REQUIRED");
+      if (!operatorStop && this.#frozen(sql)?.frozen === 1) fail("ACCOUNT_SCOPE_FROZEN");
       const row = this.#intent(sql, intentId);
       if (!row) fail("INTENT_NOT_FOUND");
       if (!["ACKNOWLEDGED", "PARTIALLY_FILLED"].includes(row.state)) fail("INTENT_NOT_CANCELLABLE");
@@ -549,16 +556,18 @@ export class OkxLiveExecutionLedger {
         operationId, this.scopeId, intentId, fingerprint, row.exchange_order_id, now, now,
         JSON.stringify({ parentState: parentOrder.state, filledSize: parentOrder.accFillSz, attachedAlgoActive: false })
       );
-      this.#event(sql, { intentId, type:"CANCEL_CLAIMED", now, actor:"execution-cancel-client",
-        fingerprint, details:{ operationId, exchangeOrderId:row.exchange_order_id, parentState:parentOrder.state } });
+      this.#event(sql, { intentId, type:"CANCEL_CLAIMED", now, actor:reviewer || "execution-cancel-client",
+        fingerprint, details:{ operationId, exchangeOrderId:row.exchange_order_id, parentState:parentOrder.state, emergencyStopRequired } });
       return Object.freeze({ claimed:true, operationId, intentId, exchangeOrderId:row.exchange_order_id, status:"CLAIMED" });
     });
   }
 
-  recordCancellationOutcome({ intentId, operationId, outcome, exchangeCode = null, now = this.clock() } = {}) {
+  recordCancellationOutcome({ intentId, operationId, outcome, exchangeCode = null, authority, now = this.clock() } = {}) {
     if (!text(intentId) || !text(operationId) || !["ACKNOWLEDGED", "UNKNOWN"].includes(outcome) ||
         !integer(now) || (exchangeCode !== null && !text(exchangeCode))) fail("INVALID_CANCELLATION_OUTCOME");
     return this.#tx(sql => {
+      const operatorStop = rows(sql.exec("SELECT reason FROM okx_live_operator_kill_switch WHERE scope_id=?", this.scopeId))[0];
+      if (operatorStop && authority !== this.#cancellationAuthority) fail("CANCELLATION_AUTHORITY_REQUIRED");
       const operation = rows(sql.exec(
         "SELECT * FROM okx_live_execution_cancel_operations WHERE scope_id=? AND intent_id=? AND operation_id=? AND operation_type='PARENT_CANCEL'",
         this.scopeId, intentId, operationId
@@ -585,7 +594,7 @@ export class OkxLiveExecutionLedger {
     });
   }
 
-  recordCancellationVerification({ intentId, operationId, observation, now = this.clock() } = {}) {
+  recordCancellationVerification({ intentId, operationId, observation, authority, now = this.clock() } = {}) {
     if (!text(intentId) || !text(operationId) || !observation || observation.verified !== true ||
         !["CANCELED", "FILLED", "REJECTED"].includes(observation.state) ||
         observation.parentTerminal !== true || observation.positionReconciled !== true ||
@@ -600,6 +609,8 @@ export class OkxLiveExecutionLedger {
     if ((observation.state === "FILLED" || observation.positionNotionalUsdt > 0) &&
         observation.protectionVerified !== true) fail("CANCELLATION_POSITION_NOT_PROTECTED");
     return this.#tx(sql => {
+      const operatorStop = rows(sql.exec("SELECT reason FROM okx_live_operator_kill_switch WHERE scope_id=?", this.scopeId))[0];
+      if (operatorStop && authority !== this.#cancellationAuthority) fail("CANCELLATION_AUTHORITY_REQUIRED");
       const operation = rows(sql.exec(
         "SELECT * FROM okx_live_execution_cancel_operations WHERE scope_id=? AND intent_id=? AND operation_id=? AND operation_type='PARENT_CANCEL'",
         this.scopeId, intentId, operationId
