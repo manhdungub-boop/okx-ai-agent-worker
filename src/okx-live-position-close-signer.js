@@ -62,7 +62,11 @@ export function createOkxLivePositionCloseSigner({
     }
     validateBody(body, position);
     const now = clock();
-    if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_CLOCK");
+    // Date accepts a narrower range than Number.isSafeInteger. Reject out-of-range
+    // values explicitly so a malformed clock fails closed with a stable error.
+    if (!Number.isSafeInteger(now) || now <= 0 || now > 8_640_000_000_000_000) {
+      fail("INVALID_CLOCK");
+    }
     const timestamp = new Date(now).toISOString();
     const key = await cryptoProvider.subtle.importKey("raw", new TextEncoder().encode(secretKey),
       { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
