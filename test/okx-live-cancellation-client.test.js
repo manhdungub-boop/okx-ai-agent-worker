@@ -21,7 +21,12 @@ function fixture(overrides = {}) {
   let currentNow = now;
   const ledger = {
     getIntent: async () => intent,
-    claimCancellation: async input => { calls.events.push("claim"); calls.claims.push(input); if (overrides.claimError) throw new Error(overrides.claimError); return overrides.claim ?? { claimed: true, status: "CLAIMED", operationId: "cancel-op-1", exchangeOrderId: "123456789" }; },
+    claimCancellation: async input => {
+      calls.events.push("claim"); calls.claims.push(input);
+      if (overrides.claimError) throw new Error(overrides.claimError);
+      if (overrides.enforceFreshClaim && currentNow - input.parentOrder.observedAt > 5000) throw new Error("STALE_PARENT_ORDER_SNAPSHOT");
+      return overrides.claim ?? { claimed: true, status: "CLAIMED", operationId: "cancel-op-1", exchangeOrderId: "123456789" };
+    },
     recordCancellationOutcome: async input => { calls.outcomes.push(input); if (overrides.outcomeError || (overrides.ackOutcomeError && input.outcome === "ACKNOWLEDGED")) throw new Error("ledger unavailable"); return { status: input.outcome }; },
     recordCancellationVerification: async input => { calls.verified.push(input); if (overrides.verificationError) throw new Error("verification unavailable"); return { status: "VERIFIED_TERMINAL" }; },
     freezeScope: async input => { calls.freezes.push(input); return { frozen: true }; }
@@ -78,14 +83,16 @@ test("sends one fixed Live cancel POST only after reviewer preflight, signing an
 test("preserves parent lookup observation time when the attached-algo lookup is slower", async () => {
   let releaseAlgo;
   const algoReadDelay = () => new Promise(resolve => { releaseAlgo = resolve; });
-  const { client, calls } = fixture({ algoReadDelay, advanceClockOnAlgo: 6000 });
+  const { client, calls } = fixture({ algoReadDelay, advanceClockOnAlgo: 6000, enforceFreshClaim: true });
   const pending = client.cancelUnfilledIntent(request());
   await new Promise(resolve => setImmediate(resolve));
   releaseAlgo();
   const result = await pending;
-  assert.equal(result.status, "TERMINAL_STATE_VERIFIED");
+  assert.equal(result.status, "CANCELLATION_CLAIM_UNRESOLVED_NO_REQUEST_SENT_SCOPE_FROZEN");
   assert.equal(calls.claims[0].parentOrder.observedAt, now);
   assert.equal(calls.claims[0].parentOrder.observedAt < now + 6000, true);
+  assert.equal(calls.fetch, 0);
+  assert.equal(calls.freezes.length, 1);
 });
 
 test("requires an exact reviewer confirmation and session before reading or writing", async () => {
