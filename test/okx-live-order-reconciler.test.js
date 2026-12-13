@@ -637,6 +637,55 @@ test("freezes on an unrelated fill on the same approved position side",async()=>
  assert.equal(calls.frozen.length,1);
 });
 
+test("ignores an older block trade without order attribution fields",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade-0",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
+ const oldBlock={instType:"SWAP",instId:proposal.instrumentId,billId:"8000",tradeId:"older-block-trade",ts:String(now-3000)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[parent,oldBlock],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.fillHistoryLookups,1);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("rejects a pre-creation fill that explicitly identifies the parent order",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade-0",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
+ const oldNamed={...parent,billId:"8000",tradeId:"older-named-fill",ts:String(now-3000)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[parent,oldNamed]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+ assert.equal(calls.frozen.length,1);
+});
+
+test("rejects duplicate trade IDs repeated across the order creation boundary",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"shared-trade",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
+ const older={instType:"SWAP",instId:proposal.instrumentId,billId:"8000",tradeId:"shared-trade",
+  ordId:"777777",ts:String(now-3000)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[parent,older]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_ORDER_INVALID");
+ assert.equal(calls.frozen.length,1);
+});
+
+test("does not freeze on a future-dated opposite-side fill unrelated to the parent order",async()=>{
+ const opposite={instType:"SWAP",instId:proposal.instrumentId,billId:"10000",tradeId:"future-short-fill",
+  ordId:"777777",side:"sell",posSide:"short",fillSz:"0.1",fillPx:"50000",ts:String(now+1)};
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade-0",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[opposite,parent],
+  state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(calls.frozen.length,0);
+});
+
 test("verifies cumulative order fills against independently fetched private fills history",async()=>{
  const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],state:riskState({
   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
