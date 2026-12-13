@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
 
 const url = "https://01456faf-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
+const canonicalUrl = "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
 const env = { PREVIEW_URL: url, CRON_TOKEN: "t".repeat(64) };
 const now = 1800000000000;
 const good = () => new Response(JSON.stringify({ status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: 4, equitySnapshotRecorded: true, equitySnapshotDuplicate: false, latestEquitySnapshotAt: now }), { status: 200, headers: { "content-type": "application/json" } });
@@ -33,6 +34,12 @@ test("scheduler sends only a token-authenticated POST to the configured isolated
   assert.equal(captured.target, url); assert.equal(captured.options.method, "POST");
   assert.equal(captured.options.headers.authorization, `Bearer ${env.CRON_TOKEN}`);
   assert.equal(captured.options.body, "{}"); assert.equal(captured.options.redirect, "manual");
+});
+
+test("scheduler accepts the exact canonical Preview hostname", async () => {
+  let captured;
+  await runOkxLiveAccountingCronWorker({ ...env, PREVIEW_URL: canonicalUrl }, async (target) => { captured = target; return good(); }, () => now);
+  assert.equal(captured, canonicalUrl);
 });
 
 test("scheduler never follows redirects or forwards its bearer token to another host", async () => {
