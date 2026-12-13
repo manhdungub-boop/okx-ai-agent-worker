@@ -74,6 +74,17 @@ test("Live runtime binds write enablement to a fresh allowlisted approval and ex
  // with a caller timezone or a custom risk-window provider.
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,timezone:"UTC"}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,getRiskWindow:async()=>({dayStart:0,weekStart:0,now:1800000000000})}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
+ // Runtime tuning may tighten limits, but cannot loosen approved risk bounds.
+ for (const overrides of [
+  {maxLeverage:3},
+  {maxMarketDataAgeMs:30001},
+  {maxAccountSnapshotAgeMs:5001},
+  {maxSnapshotAgeMs:5001},
+  {approvalTtlMs:60001}
+ ]) {
+  assert.throws(()=>createOkxLiveExecutionRuntime({...args,...overrides}),/LIVE_RUNTIME_RISK_LIMIT_OVERRIDE/);
+ }
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,maxLeverage:1,maxMarketDataAgeMs:10000,maxAccountSnapshotAgeMs:1000,maxSnapshotAgeMs:1000,approvalTtlMs:30000}),/LIVE_SIGNER_AND_AUTHORITY_REQUIRED/);
  // Approval and risk-policy gates pass, but the independent signer gate remains mandatory.
  assert.throws(()=>createOkxLiveExecutionRuntime(args),/LIVE_SIGNER_AND_AUTHORITY_REQUIRED/);
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,policy:{...approvedPolicy,maxLeverage:3}}),/LIVE_APPROVED_POLICY_MISMATCH/);
