@@ -37,7 +37,14 @@ test("Live runtime fails closed without an operator policy or valid ledger",()=>
  const args={mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:{},accountClient:{},publicClient:{}};
  assert.throws(()=>createOkxLiveExecutionRuntime(args),/LIVE_OPERATOR_RISK_POLICY_REQUIRED/);
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,policy:EXAMPLE_LIVE_FUTURES_POLICY}),/LIVE_EXECUTION_LEDGER_RPC_REQUIRED/);
- assert.throws(()=>fixture({writeEnabled:true}),/LIVE_SIGNER_AND_AUTHORITY_REQUIRED/);
+ assert.throws(()=>fixture({writeEnabled:true}),/LIVE_ORDER_WRITE_FLAGS_DISABLED/);
+});
+
+test("Live runtime requires both independent write flags before any Live signer is considered",()=>{
+ const args={mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:{},accountClient:{},publicClient:{},policy:EXAMPLE_LIVE_FUTURES_POLICY,writeEnabled:true};
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,env:{OKX_LIVE_EXECUTION_ENABLED:"true"}}),/LIVE_ORDER_WRITE_FLAGS_DISABLED/);
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,env:{OKX_LIVE_ORDER_WRITES_ENABLED:"true"}}),/LIVE_ORDER_WRITE_FLAGS_DISABLED/);
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,env:{OKX_LIVE_EXECUTION_ENABLED:"true",OKX_LIVE_ORDER_WRITES_ENABLED:"true"}}),/LIVE_EXECUTION_SCOPE_MISMATCH/);
 });
 
 test("Live runtime refuses submission while the durable account freeze is active",async()=>{
