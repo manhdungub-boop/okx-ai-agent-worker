@@ -14,7 +14,7 @@ test("ignores an unattributable block trade older than the parent order creation
     {instType:"SWAP",instId:proposal.instrumentId,billId:"8000",tradeId:"older-block-trade",ordId:"",side:"buy",posSide:"long",fillSz:"0.1",fillPx:"50000",ts:String(now-3000)}
   ];
   const calls={fillHistory:0,recorded:[],frozen:[]};
-  const ledger={async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal};},async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:input.observation.state,scopeFrozen:false};},async freezeScope(input){calls.frozen.push(input);return {frozen:true};}};
+  const ledger={async getIntent(){return {intent_id:"intent-1",state:"UNKNOWN",proposal};},async recordReconciliation(input){calls.recorded.push(input);return {intentId:"intent-1",state:input.observation.state,scopeFrozen:false};},async freezeScope(input){calls.frozen.push(input);return {frozen:true};},async deferReconciliation(){return {nextReconcileAt:now+15000};}};
   const accountClient={
     async getOrderByClientId(){return tagged([liveOrder]);},
     async getFillsHistory(){calls.fillHistory++;return tagged(fills);},
