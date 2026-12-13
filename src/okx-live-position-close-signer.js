@@ -24,7 +24,7 @@ function validateBody(rawBody, position) {
   }
   if (!INSTRUMENTS.has(body.instId) || body.mgnMode !== "isolated" ||
       !["long", "short"].includes(body.posSide) || body.autoCxl !== false ||
-      !ID.test(body.clOrdId || "")) {
+      typeof body.clOrdId !== "string" || !ID.test(body.clOrdId)) {
     fail("OKX_LIVE_POSITION_CLOSE_BODY_NOT_ALLOWED");
   }
   if (!position || body.instId !== position.instrumentId ||
