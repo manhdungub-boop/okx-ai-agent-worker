@@ -27,15 +27,16 @@ function fixture(overrides = {}) {
       if (overrides.enforceFreshClaim && currentNow - input.parentOrder.observedAt > 5000) throw new Error("STALE_PARENT_ORDER_SNAPSHOT");
       return overrides.claim ?? { claimed: true, status: "CLAIMED", operationId: "cancel-op-1", exchangeOrderId: "123456789" };
     },
-    recordCancellationOutcome: async input => { calls.outcomes.push(input); if (overrides.outcomeError || (overrides.ackOutcomeError && input.outcome === "ACKNOWLEDGED")) throw new Error("ledger unavailable"); return { status: input.outcome }; },
+    recordCancellationOutcome: async input => { calls.outcomes.push(input); if (overrides.outcomeError || (overrides.ackOutcomeError && input.outcome === "ACKNOWLEDGED")) throw new Error("ledger unavailable"); return { status: input.outcome, scopeFrozen: input.outcome === "UNKNOWN" }; },
     recordCancellationVerification: async input => { calls.verified.push(input); if (overrides.verificationError) throw new Error("verification unavailable"); return { status: "VERIFIED_TERMINAL" }; },
-    freezeScope: async input => { calls.freezes.push(input); return { frozen: true }; }
+    freezeScope: async input => { calls.freezes.push(input); if (overrides.freezeError) throw new Error("freeze unavailable"); return overrides.freezeResult ?? { frozen: true }; }
   };
   const accountClient = { mode: "live", readOnly: true,
     getOrderByClientId: async () => overrides.orderResult ?? tagged([...(overrides.orders ?? [order])]),
     getAlgoOrderByClientId: async () => {
       if (overrides.algoReadDelay) await overrides.algoReadDelay();
       if (overrides.advanceClockOnAlgo) currentNow += overrides.advanceClockOnAlgo;
+      if (overrides.algoError) throw new Error(overrides.algoError);
       return overrides.algoResult ?? tagged([...(overrides.algos ?? [])]);
     } };
   const signer = { mode: "live", cancelWriteEnabled: true, signCancelOrder: async input => {
@@ -131,6 +132,32 @@ test("an attached algo or untrusted account response fails closed before claim",
   assert.equal(b.calls.fetch, 0); assert.equal(b.calls.claims.length, 0);
 });
 
+test("exact OKX algo-not-found 51603 is treated as confirmed absence", async () => {
+  const { client, calls } = fixture({ algoError: "OKX_LIVE_API_ERROR_51603" });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(result.status, "TERMINAL_STATE_VERIFIED");
+  assert.equal(calls.claims.length, 1);
+  assert.equal(calls.fetch, 1);
+});
+
+test("non-51603 algo errors still freeze and stop before claim or POST", async () => {
+  const { client, calls } = fixture({ algoError: "OKX_LIVE_API_ERROR_51000" });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(result.status, "CANCEL_PREFLIGHT_UNRESOLVED_SCOPE_FROZEN");
+  assert.equal(calls.claims.length, 0);
+  assert.equal(calls.fetch, 0);
+  assert.equal(calls.freezes.length, 1);
+});
+
+test("failed scope-freeze write is reported as unconfirmed and never as frozen", async () => {
+  const { client, calls } = fixture({ freezeError: true, orderResult: { mode: "live", readOnly: false, source: "UNTRUSTED", data: [order] } });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(result.status, "CANCEL_PREFLIGHT_UNRESOLVED_FREEZE_UNCONFIRMED");
+  assert.equal(result.freezeConfirmed, false);
+  assert.equal(calls.claims.length, 0);
+  assert.equal(calls.fetch, 0);
+});
+
 test("local signing failure and simulated-trading header never reach the ledger claim or network", async () => {
   const a = fixture({ signError: true });
   await assert.rejects(() => a.client.cancelUnfilledIntent(request()), /LOCAL_SIGNING_FAILED_NO_REQUEST_SENT/);
@@ -153,7 +180,7 @@ test("private read transport failure freezes and stops before claim or POST", as
   const { client, calls } = fixture();
   // Replace the fixture's client dependency by building one with a failing read-only adapter.
   const ledger = { getIntent: async () => intent, claimCancellation: async () => { throw new Error("must not claim"); },
-    recordCancellationOutcome: async () => ({}), recordCancellationVerification: async () => ({}), freezeScope: async input => { calls.freezes.push(input); } };
+    recordCancellationOutcome: async () => ({}), recordCancellationVerification: async () => ({}), freezeScope: async input => { calls.freezes.push(input); return { frozen: true }; } };
   const signer = { mode: "live", cancelWriteEnabled: true, signCancelOrder: async () => { throw new Error("must not sign"); } };
   const client2 = createOkxLiveCancellationClient({ mode: "live", cancelWriteEnabled: true, signer, signerAuthority: {}, ledger,
     accountClient: { mode: "live", readOnly: true, getOrderByClientId: async () => { throw new Error("read failed"); }, getAlgoOrderByClientId: async () => tagged([]) },
@@ -168,6 +195,7 @@ test("unknown transport outcome records UNKNOWN, reconciles read-only, and never
   const result = await client.cancelUnfilledIntent(request());
   assert.equal(result.status, "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN");
   assert.equal(calls.fetch, 1); assert.equal(calls.outcomes[0].outcome, "UNKNOWN"); assert.equal(calls.reconciles, 1);
+  assert.equal(result.scopeFreezeConfirmed, true);
 });
 
 test("exchange rejection remains UNKNOWN until read-only reconciliation", async () => {
@@ -236,6 +264,7 @@ test("attempts read-only reconciliation after exchange ACK ledger write failure"
   assert.equal(calls.reconciles, 1);
   assert.equal(calls.verified.length, 1);
   assert.equal(result.status, "TERMINAL_STATE_VERIFIED");
+  assert.equal(result.scopeFreezeConfirmed, true);
 });
 
 test("freezes and still reconciles when both ACK and UNKNOWN ledger writes fail", async () => {
