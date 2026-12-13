@@ -22,7 +22,8 @@ const EXPECTED = Object.freeze({
   allowedOrderTypes: ["limit"]
 });
 
-const sameArray = (a, b) => Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+const sameArray = (a, b) => Array.isArray(a) && a.length === b.length &&
+  b.every((value, index) => Object.hasOwn(a, index) && a[index] === value);
 const text = value => typeof value === "string" && value.trim().length > 0;
 const reject = code => Object.freeze({ valid: false, executable: false, enabled: false, code });
 
@@ -59,7 +60,7 @@ export function loadOkxLiveExecutionApprovalPolicy(raw, {
       !doc.approval || typeof doc.approval !== "object" ||
       !text(doc.approval.approvedBy) ||
       !approverSubjects.includes(doc.approval.approvedBy) ||
-      !/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
+      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
       !text(doc.approval.approvedAt)) {
     return reject("LIVE_APPROVAL_OR_SCOPE_INVALID");
   }
@@ -84,10 +85,15 @@ export function loadOkxLiveExecutionApprovalPolicy(raw, {
       p.minRewardRisk !== EXPECTED.minRewardRisk ||
       p.maxMarketDataAgeMs !== EXPECTED.maxMarketDataAgeMs ||
       p.minLiquidationBufferPct !== EXPECTED.minLiquidationBufferPct ||
-      p.roundTripFeeReserveRate !== EXPECTED.roundTripFeeReserveRate ||
+      p.roundTripFeeReserveRate !=== EXPECTED.roundTripFeeReserveRate ||
       p.fundingReserveRate !== EXPECTED.fundingReserveRate ||
       !sameArray(p.allowedSides, EXPECTED.allowedSides) ||
-      !sameArray(p.allowedOrderTypes, EXPECTED.allowedOrderTypes)) {
+      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
+      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
+      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
+      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
+      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
+      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvedAt)) {
     return reject("LIVE_APPROVAL_RISK_LIMITS_INVALID");
   }
   const policy = Object.freeze({
