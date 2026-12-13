@@ -13,6 +13,13 @@ import {
 } from "./okx-live-execution-approval-policy.js";
 
 function fail(code) { throw new Error(code); }
+function stablePolicyValue(value) {
+  if (Array.isArray(value)) return `[${value.map(stablePolicyValue).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stablePolicyValue(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
 
 /**
  * Assembles the isolated Live runtime. It has no HTTP routes and defaults to
@@ -48,7 +55,7 @@ export function createOkxLiveExecutionRuntime({
     if (approval.valid !== true || approval.executable !== true || approval.enabled !== true) {
       fail(approval.code || "LIVE_APPROVAL_POLICY_REQUIRED");
     }
-    if (JSON.stringify(policy) !== JSON.stringify(approval.policy)) fail("LIVE_APPROVED_POLICY_MISMATCH");
+    if (stablePolicyValue(policy) !== stablePolicyValue(approval.policy)) fail("LIVE_APPROVED_POLICY_MISMATCH");
   }
 
   if (writeEnabled === true && (!signer || signer.mode !== "live" || signer.writeEnabled !== true || !signerAuthority || typeof signerAuthority !== "object")) {
