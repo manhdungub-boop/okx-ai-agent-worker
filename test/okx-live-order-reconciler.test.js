@@ -435,6 +435,7 @@ test("effective OCO verifies one active child covering the residual while its si
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"RECONCILED");
  assert.equal(calls.recorded[0].observation.protectionVerified,true);
+ assert.equal(calls.fillHistoryLookups,1,"parent and both OCO children must share one instrument-history scan");
 });
 
 test("attributes a partial TP child fill and verifies the remaining active close quantity",async()=>{
