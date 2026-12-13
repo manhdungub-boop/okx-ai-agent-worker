@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
 
 const url = "https://01456faf-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
@@ -76,4 +77,14 @@ test("scheduler rejects missing, stale, future, or unconfirmed equity snapshots"
   const duplicate = await runOkxLiveAccountingCronWorker(env, async()=>response({ ...payload,
     equitySnapshotRecorded:false, equitySnapshotDuplicate:true }), ()=>now);
   assert.equal(duplicate.equitySnapshotDuplicate,true);
+});
+
+
+test("dedicated scheduler cadence stays inside the Live ledger five-minute PnL freshness limit", async () => {
+  const rawConfig = await readFile(new URL("../wrangler.live-accounting-scheduler.jsonc", import.meta.url), "utf8");
+  const config = JSON.parse(rawConfig);
+  assert.deepEqual(config.triggers?.crons, ["*/2 * * * *"]);
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.ok(2 * 60 * 1000 < 5 * 60 * 1000);
 });
