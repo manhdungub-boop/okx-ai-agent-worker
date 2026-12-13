@@ -42,7 +42,7 @@ function addDecimal(a,b) {
   const fraction=(units%base).toString().padStart(scale,"0").replace(/0+$/,"");
   return fraction?whole.toString()+"."+fraction:whole.toString();
 }
-async function verifyCumulativeFills({accountClient,order,proposal,now,historyCache}) {
+async function verifyCumulativeFills({accountClient,order,proposal,now,historyCache,positionSnapshotTimestamp}) {
   const createdAt=Number(order.cTime);
   if(!Number.isSafeInteger(createdAt)||createdAt<=0||createdAt<now-90*24*60*60*1000) fail("ORDER_FILL_HISTORY_OUTSIDE_RETENTION");
   const cache=historyCache||{};
@@ -103,16 +103,25 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
         !DECIMAL.test(row.fillPx)||compareDecimal(row.fillPx,"0")<=0||
         !["buy","sell"].includes(row.side)||!["long","short","net"].includes(row.posSide)) fail("ORDER_FILL_HISTORY_ROW_INVALID");
     if(row.posSide===order.posSide&&row.ordId!==order.ordId) {
+      if(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>positionSnapshotTimestamp) fail("POSITION_SNAPSHOT_PRECEDES_FILL_HISTORY");
       relatedFills.push(Object.freeze({ordId:row.ordId,tradeId:row.tradeId,side:row.side,posSide:row.posSide,timestamp}));
     }
     if(row.ordId===order.ordId) {
       if(row.side!==order.side||row.posSide!==order.posSide||
           (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
-      if(timestamp>now) fail("ORDER_FILL_HISTORY_FROM_FUTURE");
       total=addDecimal(total,row.fillSz);
+      if(timestamp>now||(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>positionSnapshotTimestamp)) {
+        const error=new Error("ORDER_FILL_HISTORY_FROM_FUTURE");
+        error.historyFilledSize=total;
+        throw error;
+      }
     }
   }
-  if(compareDecimal(total,order.accFillSz)!==0) fail("ORDER_FILL_TOTAL_MISMATCH");
+  if(compareDecimal(total,order.accFillSz)!==0) {
+    const error=new Error("ORDER_FILL_TOTAL_MISMATCH");
+    error.historyFilledSize=total;
+    throw error;
+  }
   return Object.freeze({verified:true,filledSize:total,pages:cache.pages,relatedFills:Object.freeze(relatedFills)});
 }
 
@@ -138,7 +147,7 @@ function ocoTermsMatch(algo,proposal,parentOrder) {
     parentOrder.side===(proposal.direction==="long"?"buy":"sell");
 }
 
-async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,parentFilledSize,now,historyCache}) {
+async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,parentFilledSize,now,historyCache,positionSnapshotTimestamp}) {
   if (!algo || algo.state !== "effective" || !["tp","sl"].includes(algo.actualSide)) {
     fail("OCO_CHILD_LIST_INVALID");
   }
@@ -184,7 +193,7 @@ async function verifyOcoChildOrders({accountClient,algo,proposal,parentOrder,par
         ((child.state==="canceled"||child.state==="mmp_canceled")&&childFillComparison===0)) {
       fail("OCO_CHILD_STATE_FILL_MISMATCH");
     }
-    const history=await verifyCumulativeFills({accountClient,order:child,proposal,now,historyCache});
+    const history=await verifyCumulativeFills({accountClient,order:child,proposal,now,historyCache,positionSnapshotTimestamp});
     if(compareDecimal(history.filledSize,child.accFillSz)!==0) fail("OCO_CHILD_FILL_TOTAL_MISMATCH");
     totalChildFilled=addDecimal(totalChildFilled,history.filledSize);
     latestChildUpdate=Math.max(latestChildUpdate,updatedAt);
@@ -357,9 +366,20 @@ export function createOkxLiveOrderReconciler({
       const algo=algoResult.data[0]||null;
       const fillHistoryCache={};
       let fillHistory=Object.freeze({verified:true,filledSize:"0",pages:0,relatedFills:Object.freeze([])});
+      const cumulativeFilledNotionalUsdt=hasFills
+        ? moneyProduct([filledSize,proposal.contractValue,averagePrice]) : 0;
+      const terminal=["FILLED","CANCELED","REJECTED"].includes(state);
+      const remainingContracts=subtractDecimal(order.sz,filledSize);
+      const remainingOrderNotionalUsdt=terminal ? 0 :
+        moneyProduct([remainingContracts,proposal.contractValue,proposal.px]);
+
+      // Capture the position snapshot before reading OCO children. Otherwise a
+      // child canceled/amended between its lookup and the later snapshot could
+      // be stale while still appearing to protect the newer position state.
+      const riskState=await getRiskState();
       if(hasFills||algo?.state==="effective") {
         try {
-          fillHistory=await verifyCumulativeFills({accountClient,order,proposal,now:clock(),historyCache:fillHistoryCache});
+          fillHistory=await verifyCumulativeFills({accountClient,order,proposal,now:clock(),historyCache:fillHistoryCache,positionSnapshotTimestamp:riskState.accountSnapshotTimestamp});
         } catch(error) {
           // OKX order state and fills history are separate reads. On a total
           // mismatch, make exactly one fresh private order read. Defer only if
@@ -392,6 +412,11 @@ export function createOkxLiveOrderReconciler({
                 (typeof refreshed.avgPx!=="string"||compareDecimal(refreshed.avgPx,"0")<=0)) {
               fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
             }
+            if(typeof error?.historyFilledSize!=="string"||!DECIMAL.test(error.historyFilledSize)||
+                compareDecimal(refreshed.accFillSz,error.historyFilledSize)!==0||
+                compareDecimal(refreshed.accFillSz,order.accFillSz)<=0) {
+              fail("ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
+            }
             const deferredAt=clock();
             await ledger.deferReconciliation({intentId,reason:"ORDER_FILL_HISTORY_REFRESHED",now:deferredAt,retryAfterMs:15_000});
             const freezeState=typeof ledger.getFreeze==="function"?await ledger.getFreeze():null;
@@ -402,20 +427,9 @@ export function createOkxLiveOrderReconciler({
           throw error;
         }
       }
-      const cumulativeFilledNotionalUsdt=hasFills
-        ? moneyProduct([filledSize,proposal.contractValue,averagePrice]) : 0;
-      const terminal=["FILLED","CANCELED","REJECTED"].includes(state);
-      const remainingContracts=subtractDecimal(order.sz,filledSize);
-      const remainingOrderNotionalUsdt=terminal ? 0 :
-        moneyProduct([remainingContracts,proposal.contractValue,proposal.px]);
-
-      // Capture the position snapshot before reading OCO children. Otherwise a
-      // child canceled/amended between its lookup and the later snapshot could
-      // be stale while still appearing to protect the newer position state.
-      const riskState=await getRiskState();
       const childVerificationNow=clock();
       const ocoChildren=algo?.state==="effective"
-        ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now:childVerificationNow,historyCache:fillHistoryCache})
+        ? await verifyOcoChildOrders({accountClient,algo,proposal,parentOrder:order,parentFilledSize:filledSize,now:childVerificationNow,historyCache:fillHistoryCache,positionSnapshotTimestamp:riskState.accountSnapshotTimestamp})
         : null;
       const expectedResidual=ocoChildren ? ocoChildren.residualContracts : filledSize;
       const verifiedChildIds=new Set(ocoChildren?.children.map(child=>child.ordId)||[]);

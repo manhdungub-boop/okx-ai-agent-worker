@@ -712,24 +712,22 @@ test("verifies cumulative order fills against independently fetched private fill
  assert.equal(calls.recorded[0].observation.fillHistoryPages,1);
 });
 
-test("defers a fill-history total mismatch while the parent order is still settling",async()=>{
+test("freezes when a refreshed order timestamp advances but history does not explain the fill mismatch",async()=>{
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
   fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
  const refreshedOrder={...filledOrder,uTime:String(now-500)};
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"FILL_HISTORY_PENDING");
- assert.equal(result.scopeFrozen,false);
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
  assert.equal(calls.orderLookups,2);
- assert.equal(calls.deferred.length,1);
- assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_REFRESHED");
- assert.equal(calls.deferred[0].retryAfterMs,15000);
+ assert.equal(calls.deferred.length,0);
  assert.equal(calls.recorded.length,0);
- assert.equal(calls.frozen.length,0);
+ assert.equal(calls.frozen.length,1);
 });
 
-test("preserves an existing account freeze while deferring a recent fill-history mismatch",async()=>{
+test("preserves an existing account freeze when a refresh does not explain the fill mismatch",async()=>{
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
   fillSz:"0.9",fillPx:"50000",ts:String(now-1500)}];
@@ -737,12 +735,41 @@ test("preserves an existing account freeze while deferring a recent fill-history
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills,
   recordedState:"PARTIALLY_FILLED_UNPROTECTED",recordedFrozen:true});
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.scopeFrozen,true);
- assert.equal(calls.deferred.length,1);
- assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
+ assert.equal(calls.deferred.length,0);
  assert.equal(calls.orderLookups,2);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("defers only when refreshed cumulative fills exactly match the newer history total",async()=>{
+ const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-1500)};
+ const refreshed={...initial,accFillSz:"0.5",uTime:String(now-500)};
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-new",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"0.5",fillPx:"50000",ts:String(now-750)}];
+ const {reconciler,calls}=setup({order:initial,orderRows:[[initial],[refreshed]],algo:[liveAlgo],fillsHistory:fills,
+  state:riskState({accountSnapshotTimestamp:now-1000})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,1);
  assert.equal(calls.frozen.length,0);
+});
+
+test("freezes when same-side fill history is newer than the position snapshot",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1500)};
+ const unrelated={instType:"SWAP",instId:proposal.instrumentId,billId:"9001",tradeId:"unrelated-after-snapshot",
+  ordId:"777777",clOrdId:"unrelatedClient",side:"buy",posSide:"long",fillSz:"0.1",fillPx:"50000",ts:String(now-500)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[unrelated,parent],
+  state:riskState({accountSnapshotTimestamp:now-1000})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_SNAPSHOT_PRECEDES_FILL_HISTORY");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
 });
 
 test("freezes when a stale order still disagrees with independently fetched fills",async()=>{
@@ -760,18 +787,18 @@ test("freezes when a stale order still disagrees with independently fetched fill
  assert.equal(calls.frozen.length,1);
 });
 
-test("defers a future-dated fill only after the second parent-order read proves the order advanced",async()=>{
+test("freezes a future-dated fill when the refreshed cumulative quantity does not advance",async()=>{
  const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-1",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
   fillSz:"1",fillPx:"50000",ts:String(now+1)}];
  const refreshedOrder={...filledOrder,uTime:String(now-500)};
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"FILL_HISTORY_PENDING");
- assert.equal(result.reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
  assert.equal(calls.orderLookups,2);
- assert.equal(calls.deferred.length,1);
- assert.equal(calls.frozen.length,0);
+ assert.equal(calls.deferred.length,0);
+ assert.equal(calls.frozen.length,1);
 });
 
 test("freezes a recent fill-history mismatch when the second parent-order read has not advanced",async()=>{
