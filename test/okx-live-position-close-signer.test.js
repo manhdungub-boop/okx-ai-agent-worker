@@ -77,6 +77,7 @@ test("rejects extra fields, noncanonical JSON and malformed bodies", async () =>
     JSON.stringify({ ...JSON.parse(body), autoCxl: true }),
     JSON.stringify({ ...JSON.parse(body), mgnMode: "cross" }),
     JSON.stringify({ ...JSON.parse(body), posSide: "net" }),
+    JSON.stringify({ ...JSON.parse(body), clOrdId: null }),
     "{",
     "",
     "null"
@@ -86,6 +87,13 @@ test("rejects extra fields, noncanonical JSON and malformed bodies", async () =>
       method: "POST", path: "/api/v5/trade/close-position", body: value, position, authority
     }));
   }
+  // Match the numeric ID in the supplied position so only the string-type
+  // guard can reject it; otherwise the position-mismatch check masks the bug.
+  await assert.rejects(signer.signPositionClose({
+    method: "POST", path: "/api/v5/trade/close-position",
+    body: JSON.stringify({ ...JSON.parse(body), clOrdId: 12345 }),
+    position: { ...position, closeClientOrderId: 12345 }, authority
+  }), /OKX_LIVE_POSITION_CLOSE_BODY_NOT_ALLOWED/);
   await assert.rejects(signer.signPositionClose({
     method: "POST", path: "/api/v5/trade/close-position",
     body: JSON.stringify(JSON.parse(body), null, 2), position, authority
