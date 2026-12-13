@@ -1,7 +1,6 @@
 const REQUIRED = [
   "createExecutionIntent", "approveExecutionIntent", "rejectExecutionIntent",
   "claimExecutionSubmission", "recordExecutionSubmissionOutcome", "recordExecutionReconciliation",
-  "claimExecutionCancellation", "recordExecutionCancellationOutcome", "recordExecutionCancellationVerification",
   "freezeExecutionScope", "deferExecutionReconciliation", "recoverAbandonedExecutionSubmissions",
   "listExecutionReconciliationCandidates", "getExecutionIntent", "getExecutionEvents",
   "getExecutionReconciliations", "getExecutionFreeze", "activateExecutionOperatorKillSwitch", "getExecutionRiskMetrics",
@@ -14,6 +13,10 @@ const REQUIRED = [
   "commitExecutionIncrementalPnlRefreshPage"
 ];
 function fail(code) { throw new Error(code); }
+function callCancellationRpc(stub, name, input) {
+  if (typeof stub[name] !== "function") fail("LIVE_EXECUTION_CANCELLATION_RPC_REQUIRED");
+  return stub[name](input);
+}
 
 /**
  * Maps the Live reviewer Durable Object RPC into the stable ledger interface
@@ -31,9 +34,9 @@ export function createOkxLiveExecutionLedgerAdapter(stub) {
     claimSubmission: input => stub.claimExecutionSubmission(input),
     recordSubmissionOutcome: input => stub.recordExecutionSubmissionOutcome(input),
     recordReconciliation: input => stub.recordExecutionReconciliation(input),
-    claimCancellation: input => stub.claimExecutionCancellation(input),
-    recordCancellationOutcome: input => stub.recordExecutionCancellationOutcome(input),
-    recordCancellationVerification: input => stub.recordExecutionCancellationVerification(input),
+    claimCancellation: input => callCancellationRpc(stub, "claimExecutionCancellation", input),
+    recordCancellationOutcome: input => callCancellationRpc(stub, "recordExecutionCancellationOutcome", input),
+    recordCancellationVerification: input => callCancellationRpc(stub, "recordExecutionCancellationVerification", input),
     freezeScope: input => stub.freezeExecutionScope(input),
     deferReconciliation: input => stub.deferExecutionReconciliation(input),
     recoverAbandonedSubmissions: input => stub.recoverAbandonedExecutionSubmissions(input),

@@ -44,3 +44,16 @@ test("Live ledger adapter fails closed if any required RPC method is absent", ()
   const stub={}; for(const name of methods) stub[name]=()=>{}; delete stub.commitExecutionPnlImportPage;
   assert.throws(()=>createOkxLiveExecutionLedgerAdapter(stub),/LIVE_EXECUTION_LEDGER_RPC_REQUIRED/);
 });
+
+
+test("Live read-only adapter remains compatible without emergency cancellation RPCs and fails closed if invoked", () => {
+  const stub={}; for(const name of methods) stub[name]=()=>name;
+  delete stub.claimExecutionCancellation;
+  delete stub.recordExecutionCancellationOutcome;
+  delete stub.recordExecutionCancellationVerification;
+  const ledger=createOkxLiveExecutionLedgerAdapter(stub);
+  assert.equal(typeof ledger.getRiskMetrics,"function");
+  assert.throws(()=>ledger.claimCancellation({}),/LIVE_EXECUTION_CANCELLATION_RPC_REQUIRED/);
+  assert.throws(()=>ledger.recordCancellationOutcome({}),/LIVE_EXECUTION_CANCELLATION_RPC_REQUIRED/);
+  assert.throws(()=>ledger.recordCancellationVerification({}),/LIVE_EXECUTION_CANCELLATION_RPC_REQUIRED/);
+});
