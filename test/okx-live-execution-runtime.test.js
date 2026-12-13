@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createOkxLiveExecutionRuntime } from "../src/okx-live-execution-runtime.js";
 import { EXAMPLE_LIVE_FUTURES_POLICY } from "../src/okx-live-futures-risk-engine.js";
+import { loadOkxLiveExecutionApprovalPolicy } from "../src/okx-live-execution-approval-policy.js";
 
 const names=["createExecutionIntent","approveExecutionIntent","rejectExecutionIntent","claimExecutionSubmission","recordExecutionSubmissionOutcome","recordExecutionReconciliation","freezeExecutionScope","deferExecutionReconciliation","recoverAbandonedExecutionSubmissions","listExecutionReconciliationCandidates","getExecutionIntent","getExecutionEvents","getExecutionReconciliations","getExecutionFreeze","activateExecutionOperatorKillSwitch","getExecutionRiskMetrics","getExecutionInitialEquityBaseline","recordExecutionInitialEquityBaseline","appendExecutionEquitySnapshot","getExecutionLatestEquitySnapshotAt","getExecutionNextReconciliationAt","getExecutionImportCheckpoint","commitExecutionPnlImportPage","backfillExecutionImportBaselineHighWater","getExecutionImportBaselineBackfillAudit","getExecutionStrategyImportStreams","getExecutionIncrementalRefreshState","beginExecutionIncrementalRefresh","commitExecutionIncrementalPnlRefreshPage"];
 function fixture({writeEnabled=false,freeze={frozen:false},getRiskWindow,timezone="Asia/Ho_Chi_Minh"}={}) {
@@ -69,10 +70,36 @@ test("Live runtime binds write enablement to a fresh allowlisted approval and ex
   env:{OKX_LIVE_EXECUTION_ENABLED:"true",OKX_LIVE_ORDER_WRITES_ENABLED:"true"},
   liveApprovalDocument:approval,approverSubjects:["reviewer-subject"],clock:()=>1800000000000
  };
+ // A write-enabled runtime cannot replace the approved Vietnam calendar
+ // with a caller timezone or a custom risk-window provider.
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,timezone:"UTC"}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,getRiskWindow:async()=>({dayStart:0,weekStart:0,now:1800000000000})}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
  // Approval and risk-policy gates pass, but the independent signer gate remains mandatory.
  assert.throws(()=>createOkxLiveExecutionRuntime(args),/LIVE_SIGNER_AND_AUTHORITY_REQUIRED/);
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,policy:{...approvedPolicy,maxLeverage:3}}),/LIVE_APPROVED_POLICY_MISMATCH/);
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,liveApprovalDocument:{...approval,approval:{...approval.approval,approvedAt:new Date(1800000000000-25*60*60*1000).toISOString()}}}),/LIVE_APPROVAL_EXPIRED_OR_INVALID/);
+});
+
+test("Live approval loader returns an immutable policy snapshot for runtime binding",()=>{
+ const policy={
+  capitalUsdt:100,maxLossPerTradeUsdt:0.25,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,
+  maxDrawdownUsdt:2.5,maxConcurrentPositions:1,maxPositionNotionalUsdt:25,maxAggregateExposureUsdt:25,
+  allowedInstruments:["BTC-USDT-SWAP","ETH-USDT-SWAP"],allowedMarginModes:["isolated"],
+  maxLeverage:2,minRewardRisk:1.5,maxMarketDataAgeMs:30000,minLiquidationBufferPct:0.02,
+  roundTripFeeReserveRate:0.001,fundingReserveRate:0.001,allowedSides:["long","short"],allowedOrderTypes:["limit"]
+ };
+ const document={status:"APPROVED_FOR_LIVE_EXECUTION",enabled:true,approved:true,notForExecution:false,
+  scope:"okx-live-execution-live-v1",accountingCurrency:"USDT",calendar:{timezone:"Asia/Ho_Chi_Minh"},
+  approval:{approvedBy:"reviewer-subject",approvalId:"approval-identifier-20261213",approvedAt:new Date(1800000000000-60000).toISOString()},policy};
+ const result=loadOkxLiveExecutionApprovalPolicy(document,{approverSubjects:["reviewer-subject"],now:1800000000000});
+ assert.equal(result.valid,true);
+ assert.notEqual(result.policy,policy);
+ assert.equal(Object.isFrozen(result.policy),true);
+ assert.equal(Object.isFrozen(result.policy.allowedInstruments),true);
+ policy.maxMarketDataAgeMs=1;
+ policy.allowedInstruments.push("SOL-USDT-SWAP");
+ assert.equal(result.policy.maxMarketDataAgeMs,30000);
+ assert.deepEqual(result.policy.allowedInstruments,["BTC-USDT-SWAP","ETH-USDT-SWAP"]);
 });
 
 test("Live runtime refuses submission while the durable account freeze is active",async()=>{

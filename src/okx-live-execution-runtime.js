@@ -56,6 +56,14 @@ export function createOkxLiveExecutionRuntime({
       fail(approval.code || "LIVE_APPROVAL_POLICY_REQUIRED");
     }
     if (stablePolicyValue(policy) !== stablePolicyValue(approval.policy)) fail("LIVE_APPROVED_POLICY_MISMATCH");
+    // Use the loader's immutable copy for every downstream component. Never
+    // retain the caller-owned object after the one-time approval comparison.
+    policy = approval.policy;
+    // Live loss accounting must use the approved Vietnam calendar. A caller-
+    // supplied window function could silently reset daily/weekly loss limits.
+    if (timezone !== "Asia/Ho_Chi_Minh" || typeof getRiskWindow === "function") {
+      fail("LIVE_APPROVED_RISK_WINDOW_REQUIRED");
+    }
   }
 
   if (writeEnabled === true && (!signer || signer.mode !== "live" || signer.writeEnabled !== true || !signerAuthority || typeof signerAuthority !== "object")) {
