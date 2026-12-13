@@ -46,6 +46,7 @@ export function createOkxLiveExecutionRuntime({
   }
   if (!accountClient || !publicClient || typeof clock !== "function" || typeof writeEnabled !== "boolean" || !Number.isSafeInteger(historyMaxPagesPerStream) || historyMaxPagesPerStream < 1 || historyMaxPagesPerStream > 10) fail("INVALID_LIVE_RUNTIME_DEPENDENCIES");
 
+  let approvedPolicy = policy;
   if (writeEnabled === true) {
     if (!areOkxLiveOrderWriteFlagsEnabled(env)) fail("LIVE_ORDER_WRITE_FLAGS_DISABLED");
     if (accountScopeId !== "okx-live-execution-live-v1") fail("LIVE_EXECUTION_SCOPE_MISMATCH");
@@ -56,20 +57,23 @@ export function createOkxLiveExecutionRuntime({
       fail(approval.code || "LIVE_APPROVAL_POLICY_REQUIRED");
     }
     if (stablePolicyValue(policy) !== stablePolicyValue(approval.policy)) fail("LIVE_APPROVED_POLICY_MISMATCH");
+    approvedPolicy = approval.policy;
   }
 
   if (writeEnabled === true && (!signer || signer.mode !== "live" || signer.writeEnabled !== true || !signerAuthority || typeof signerAuthority !== "object")) {
     fail("LIVE_SIGNER_AND_AUTHORITY_REQUIRED");
   }
 
-  const trustedRiskWindow = typeof getRiskWindow === "function"
-    ? getRiskWindow
-    : createOkxLiveRiskWindowProvider({ timezone, clock, maxSnapshotAgeMs });
+  const trustedRiskWindow = writeEnabled === true
+    ? createOkxLiveRiskWindowProvider({ timezone: "Asia/Ho_Chi_Minh", clock, maxSnapshotAgeMs })
+    : typeof getRiskWindow === "function"
+      ? getRiskWindow
+      : createOkxLiveRiskWindowProvider({ timezone, clock, maxSnapshotAgeMs });
   const ledger = createOkxLiveExecutionLedgerAdapter(reviewerLedgerStub);
   const getRiskMetrics = createStrategyRiskMetricsProvider({
     ledger,
     getRiskWindow: trustedRiskWindow,
-    initialEquityUsdt: policy.capitalUsdt,
+    initialEquityUsdt: approvedPolicy.capitalUsdt,
     clock
   });
   const syncRiskStateEquitySnapshot = accountSnapshot => syncOkxLiveEquitySnapshot({
@@ -91,7 +95,7 @@ export function createOkxLiveExecutionRuntime({
     getReconciledState: getRiskState,
     getLeverageInfo: accountClient.getLeverageInfo.bind(accountClient),
     getMarketSnapshot: publicClient.getMarketSnapshot.bind(publicClient),
-    policy, maxSnapshotAgeMs, fetchImpl, clock
+    policy: approvedPolicy, maxSnapshotAgeMs, fetchImpl, clock
   }) : undefined;
   const approvalGate = Object.freeze({
     approve: input => ledger.approveIntent(input),
@@ -100,7 +104,7 @@ export function createOkxLiveExecutionRuntime({
   const coordinator = createOkxLiveExecutionCoordinator({
     mode: "live", accountScopeId, getRiskState, publicClient,
     getLeverageInfo: accountClient.getLeverageInfo.bind(accountClient),
-    ledger, approvalGate, executionClient, reconciler, policy,
+    ledger, approvalGate, executionClient, reconciler, policy: approvedPolicy,
     writeEnabled, cryptoProvider, clock, approvalTtlMs, maxSnapshotAgeMs
   });
 
