@@ -18,16 +18,21 @@ const terminalObservation = { verified: true, state: "CANCELED", clOrdId: "liveO
   positionReconciled: true, protectionVerified: true, positionNotionalUsdt: 0 };
 function fixture(overrides = {}) {
   const calls = { events: [], fetch: 0, claims: [], outcomes: [], verified: [], freezes: [], reconciles: 0 };
+  let currentNow = now;
   const ledger = {
     getIntent: async () => intent,
     claimCancellation: async input => { calls.events.push("claim"); calls.claims.push(input); if (overrides.claimError) throw new Error(overrides.claimError); return overrides.claim ?? { claimed: true, status: "CLAIMED", operationId: "cancel-op-1", exchangeOrderId: "123456789" }; },
-    recordCancellationOutcome: async input => { calls.outcomes.push(input); if (overrides.outcomeError) throw new Error("ledger unavailable"); return { status: input.outcome }; },
-    recordCancellationVerification: async input => { calls.verified.push(input); return { status: "VERIFIED_TERMINAL" }; },
+    recordCancellationOutcome: async input => { calls.outcomes.push(input); if (overrides.outcomeError || (overrides.ackOutcomeError && input.outcome === "ACKNOWLEDGED")) throw new Error("ledger unavailable"); return { status: input.outcome }; },
+    recordCancellationVerification: async input => { calls.verified.push(input); if (overrides.verificationError) throw new Error("verification unavailable"); return { status: "VERIFIED_TERMINAL" }; },
     freezeScope: async input => { calls.freezes.push(input); return { frozen: true }; }
   };
   const accountClient = { mode: "live", readOnly: true,
     getOrderByClientId: async () => overrides.orderResult ?? tagged([...(overrides.orders ?? [order])]),
-    getAlgoOrderByClientId: async () => overrides.algoResult ?? tagged([...(overrides.algos ?? [])]) };
+    getAlgoOrderByClientId: async () => {
+      if (overrides.algoReadDelay) await overrides.algoReadDelay();
+      if (overrides.advanceClockOnAlgo) currentNow += overrides.advanceClockOnAlgo;
+      return overrides.algoResult ?? tagged([...(overrides.algos ?? [])]);
+    } };
   const signer = { mode: "live", cancelWriteEnabled: true, signCancelOrder: async input => {
     calls.events.push("sign"); calls.signedInput = input;
     if (overrides.signError) throw new Error("local signing failed");
@@ -68,6 +73,19 @@ test("sends one fixed Live cancel POST only after reviewer preflight, signing an
   assert.equal(calls.outcomes[0].outcome, "ACKNOWLEDGED");
   assert.equal(calls.outcomes[0].sessionSecret, sessionSecret);
   assert.equal(calls.verified[0].sessionSecret, sessionSecret);
+});
+
+test("preserves parent lookup observation time when the attached-algo lookup is slower", async () => {
+  let releaseAlgo;
+  const algoReadDelay = () => new Promise(resolve => { releaseAlgo = resolve; });
+  const { client, calls } = fixture({ algoReadDelay, advanceClockOnAlgo: 6000 });
+  const pending = client.cancelUnfilledIntent(request());
+  await new Promise(resolve => setImmediate(resolve));
+  releaseAlgo();
+  const result = await pending;
+  assert.equal(result.status, "TERMINAL_STATE_VERIFIED");
+  assert.equal(calls.claims[0].parentOrder.observedAt, now);
+  assert.equal(calls.claims[0].parentOrder.observedAt < now + 6000, true);
 });
 
 test("requires an exact reviewer confirmation and session before reading or writing", async () => {
@@ -178,6 +196,24 @@ test("nonterminal reconciliation remains pending after a valid exchange acknowle
   const result = await client.cancelUnfilledIntent(request());
   assert.equal(result.status, "CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ");
   assert.equal(calls.outcomes[0].outcome, "ACKNOWLEDGED"); assert.equal(calls.verified.length, 0);
+});
+
+test("attempts read-only reconciliation after exchange ACK ledger write failure", async () => {
+  const { client, calls } = fixture({ ackOutcomeError: true });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(calls.outcomes[0].outcome, "ACKNOWLEDGED");
+  assert.equal(calls.outcomes[1].outcome, "UNKNOWN");
+  assert.equal(calls.reconciles, 1);
+  assert.equal(calls.verified.length, 1);
+  assert.equal(result.status, "TERMINAL_STATE_VERIFIED");
+});
+
+test("freezes and still reconciles when both ACK and UNKNOWN ledger writes fail", async () => {
+  const { client, calls } = fixture({ outcomeError: true, verificationError: true });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(calls.reconciles, 1);
+  assert.equal(calls.freezes.length >= 2, true);
+  assert.equal(result.status, "CANCEL_ACK_LEDGER_WRITE_FAILED_SCOPE_FROZEN");
 });
 
 test("cancel client requires independent flag and does not accept order-write mode as a substitute", () => {

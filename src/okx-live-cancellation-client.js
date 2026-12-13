@@ -95,12 +95,15 @@ export function createOkxLiveCancellationClient({
         !decimal(proposal.sz) || !decimal(proposal.px) || !["long", "short"].includes(proposal.direction) ||
         !["net_mode", "long_short_mode"].includes(proposal.positionMode)) fail("APPROVED_LIVE_CANCEL_PROPOSAL_INVALID");
 
-    let orderResult, algoResult;
+    let orderResult, algoResult, parentObservedAt;
     try {
-      [orderResult, algoResult] = await Promise.all([
-        accountClient.getOrderByClientId(proposal.instrumentId, proposal.clientOrderId),
-        accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId)
-      ]);
+      const parentLookup = accountClient.getOrderByClientId(proposal.instrumentId, proposal.clientOrderId)
+        .then(result => ({ result, observedAt: clock() }));
+      const algoLookup = accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+      const [parentSnapshot, algoSnapshot] = await Promise.all([parentLookup, algoLookup]);
+      orderResult = parentSnapshot.result;
+      parentObservedAt = parentSnapshot.observedAt;
+      algoResult = algoSnapshot;
     } catch {
       await freeze(intentId, "LIVE_CANCEL_PREFLIGHT_READ_FAILED");
       return Object.freeze({ cancelled: false, status: "CANCEL_PREFLIGHT_UNRESOLVED_SCOPE_FROZEN", intentId });
@@ -117,7 +120,8 @@ export function createOkxLiveCancellationClient({
     const createdAt = Number(order?.cTime), updatedAt = Number(order?.uTime);
     const expectedPosSide = proposal.positionMode === "net_mode" ? "net" : proposal.direction;
     if (!order || typeof order !== "object" || Array.isArray(order) ||
-        !Number.isSafeInteger(now) || now <= 0 || !Number.isSafeInteger(createdAt) || !Number.isSafeInteger(updatedAt) ||
+        !Number.isSafeInteger(now) || now <= 0 || !Number.isSafeInteger(parentObservedAt) || parentObservedAt <= 0 ||
+        parentObservedAt > now || !Number.isSafeInteger(createdAt) || !Number.isSafeInteger(updatedAt) ||
         createdAt <= 0 || updatedAt < createdAt || updatedAt > now ||
         order.instId !== proposal.instrumentId || order.clOrdId !== proposal.clientOrderId || order.ordId !== exchangeOrderId ||
         order.state !== "live" || !decimal(order.accFillSz) || compareDecimal(order.accFillSz, "0") !== 0 ||
@@ -148,7 +152,7 @@ export function createOkxLiveCancellationClient({
     let claim;
     try {
       claim = await ledger.claimCancellation({
-        intentId, fingerprint, parentOrder: { ...order, observedAt: now }, algoOrder: null,
+        intentId, fingerprint, parentOrder: { ...order, observedAt: parentObservedAt }, algoOrder: null,
         emergencyStopRequired: true, confirmationPhrase, sessionSecret
       });
     } catch {
@@ -190,7 +194,8 @@ export function createOkxLiveCancellationClient({
     try { await ledger.recordCancellationOutcome({ intentId, operationId: claim.operationId, outcome: "ACKNOWLEDGED", exchangeCode: item.sCode, sessionSecret }); }
     catch {
       await freeze(intentId, "LIVE_CANCEL_ACK_LEDGER_WRITE_FAILED");
-      return Object.freeze({ cancelled: false, status: "CANCEL_ACK_LEDGER_WRITE_FAILED_SCOPE_FROZEN", intentId, operationId: claim.operationId });
+      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret,
+        expectedClientOrderId: proposal.clientOrderId, status: "CANCEL_ACK_LEDGER_WRITE_FAILED_SCOPE_FROZEN" });
     }
     return finishReconciliation({ intentId, operationId: claim.operationId, sessionSecret, expectedClientOrderId: proposal.clientOrderId });
   }
