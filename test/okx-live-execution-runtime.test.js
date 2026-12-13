@@ -69,6 +69,10 @@ test("Live runtime binds write enablement to a fresh allowlisted approval and ex
   env:{OKX_LIVE_EXECUTION_ENABLED:"true",OKX_LIVE_ORDER_WRITES_ENABLED:"true"},
   liveApprovalDocument:approval,approverSubjects:["reviewer-subject"],clock:()=>1800000000000
  };
+ // A write-enabled runtime cannot replace the approved Vietnam calendar
+ // with a caller timezone or a custom risk-window provider.
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,timezone:"UTC"}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,getRiskWindow:async()=>({dayStart:0,weekStart:0,now:1800000000000})}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
  // Approval and risk-policy gates pass, but the independent signer gate remains mandatory.
  assert.throws(()=>createOkxLiveExecutionRuntime(args),/LIVE_SIGNER_AND_AUTHORITY_REQUIRED/);
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,policy:{...approvedPolicy,maxLeverage:3}}),/LIVE_APPROVED_POLICY_MISMATCH/);
