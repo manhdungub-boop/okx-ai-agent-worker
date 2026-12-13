@@ -7,19 +7,24 @@ import { createOkxLiveOrderReconciler } from "./okx-live-order-reconciler.js";
 import { createOkxLiveExecutionCoordinator } from "./okx-live-execution-coordinator.js";
 import { createOkxLiveExecutionClient } from "./okx-live-execution-client.js";
 import { createOkxLiveRiskWindowProvider } from "./okx-live-risk-window-provider.js";
+import {
+  loadOkxLiveExecutionApprovalPolicy,
+  areOkxLiveOrderWriteFlagsEnabled
+} from "./okx-live-execution-approval-policy.js";
 
 function fail(code) { throw new Error(code); }
 
 /**
  * Assembles the isolated Live runtime. It has no HTTP routes and defaults to
- * read-only operation. Risk windows default to the Vietnam local calendar.
- * Live submission is impossible unless the caller explicitly passes
- * writeEnabled=true, an approved policy, a Live signer and its authority.
+ * read-only operation. Enabling writes requires two independent environment
+ * switches, a fresh allowlisted approval document, the exact approved risk
+ * policy, the dedicated Live scope, and a separately provisioned signer.
  */
 export function createOkxLiveExecutionRuntime({
   mode, accountScopeId, reviewerLedgerStub, accountClient, publicClient,
   policy, getRiskWindow, timezone = "Asia/Ho_Chi_Minh",
-  writeEnabled = false, signer, signerAuthority,
+  writeEnabled = false, env, liveApprovalDocument, approverSubjects = [],
+  signer, signerAuthority,
   fetchImpl = globalThis.fetch, cryptoProvider = globalThis.crypto,
   clock = () => Date.now(), approvalTtlMs = 60000,
   maxSnapshotAgeMs = 5000, maxAccountSnapshotAgeMs = 5000,
@@ -33,6 +38,19 @@ export function createOkxLiveExecutionRuntime({
     fail("LIVE_OPERATOR_RISK_POLICY_CAPITAL_REQUIRED");
   }
   if (!accountClient || !publicClient || typeof clock !== "function" || typeof writeEnabled !== "boolean" || !Number.isSafeInteger(historyMaxPagesPerStream) || historyMaxPagesPerStream < 1 || historyMaxPagesPerStream > 10) fail("INVALID_LIVE_RUNTIME_DEPENDENCIES");
+
+  if (writeEnabled === true) {
+    if (!areOkxLiveOrderWriteFlagsEnabled(env)) fail("LIVE_ORDER_WRITE_FLAGS_DISABLED");
+    if (accountScopeId !== "okx-live-execution-live-v1") fail("LIVE_EXECUTION_SCOPE_MISMATCH");
+    const approval = loadOkxLiveExecutionApprovalPolicy(liveApprovalDocument, {
+      approverSubjects, now: clock()
+    });
+    if (approval.valid !== true || approval.executable !== true || approval.enabled !== true) {
+      fail(approval.code || "LIVE_APPROVAL_POLICY_REQUIRED");
+    }
+    if (JSON.stringify(policy) !== JSON.stringify(approval.policy)) fail("LIVE_APPROVED_POLICY_MISMATCH");
+  }
+
   if (writeEnabled === true && (!signer || signer.mode !== "live" || signer.writeEnabled !== true || !signerAuthority || typeof signerAuthority !== "object")) {
     fail("LIVE_SIGNER_AND_AUTHORITY_REQUIRED");
   }
