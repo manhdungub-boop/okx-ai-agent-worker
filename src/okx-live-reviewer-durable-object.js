@@ -11,6 +11,8 @@ const validHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(va
 export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operationClock = () => Date.now()) {
   if (typeof DurableObjectBase !== "function" || typeof operationClock !== "function") fail("INVALID_LIVE_REVIEWER_LEDGER_CONFIGURATION");
   return class OkxLiveReviewerLedgerRpc extends DurableObjectBase {
+    #executionCancellationAuthority;
+
     constructor(ctx, env) {
       super(ctx, env);
       const scopeId = env?.OKX_LIVE_REVIEWER_SCOPE_ID;
@@ -29,6 +31,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
       });
       this.executionApprovalAuthority = Object.freeze({ capability: "okx-live-execution-reviewer-boundary" });
+      this.#executionCancellationAuthority = Object.freeze({ capability: "okx-live-emergency-cancellation-boundary" });
       this.executionLedgerReady = this.ready.then(() => {
         const executionScopeId = env?.OKX_LIVE_EXECUTION_SCOPE_ID;
         if (executionScopeId === undefined || executionScopeId === null || executionScopeId === "") return null;
@@ -39,7 +42,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
           scopeId: executionScopeId,
           cryptoProvider: globalThis.crypto,
           clock: operationClock,
-          approvalAuthority: this.executionApprovalAuthority
+          approvalAuthority: this.executionApprovalAuthority,
+          cancellationAuthority: this.#executionCancellationAuthority
         });
         return this.executionLedger;
       });
@@ -218,6 +222,28 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       const { sessionSecret, ...safeInput } = input;
       return (await this.#getExecutionLedger()).activateOperatorKillSwitch({
         ...safeInput, actor: reviewer, authority: this.executionApprovalAuthority
+      });
+    }
+    async claimExecutionCancellation(input = {}) {
+      const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
+      const { sessionSecret, ...safeInput } = input;
+      if (safeInput.confirmationPhrase !== "CANCEL " + safeInput.intentId) fail("CANCELLATION_CONFIRMATION_REQUIRED");
+      return (await this.#getExecutionLedger()).claimCancellation({
+        ...safeInput, reviewer, authority: this.#executionCancellationAuthority, emergencyStopRequired: true
+      });
+    }
+    async recordExecutionCancellationOutcome(input = {}) {
+      await this.#verifiedExecutionReviewer(input.sessionSecret);
+      const { sessionSecret, ...safeInput } = input;
+      return (await this.#getExecutionLedger()).recordCancellationOutcome({
+        ...safeInput, authority: this.#executionCancellationAuthority
+      });
+    }
+    async recordExecutionCancellationVerification(input = {}) {
+      await this.#verifiedExecutionReviewer(input.sessionSecret);
+      const { sessionSecret, ...safeInput } = input;
+      return (await this.#getExecutionLedger()).recordCancellationVerification({
+        ...safeInput, authority: this.#executionCancellationAuthority
       });
     }
     async getExecutionRiskMetrics(input) { return (await this.#getExecutionLedger()).getRiskMetrics(input); }

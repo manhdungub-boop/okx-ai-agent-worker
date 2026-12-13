@@ -1,6 +1,7 @@
 const REQUIRED = [
   "createExecutionIntent", "approveExecutionIntent", "rejectExecutionIntent",
   "claimExecutionSubmission", "recordExecutionSubmissionOutcome", "recordExecutionReconciliation",
+  "claimExecutionCancellation", "recordExecutionCancellationOutcome", "recordExecutionCancellationVerification",
   "freezeExecutionScope", "deferExecutionReconciliation", "recoverAbandonedExecutionSubmissions",
   "listExecutionReconciliationCandidates", "getExecutionIntent", "getExecutionEvents",
   "getExecutionReconciliations", "getExecutionFreeze", "activateExecutionOperatorKillSwitch", "getExecutionRiskMetrics",
@@ -30,6 +31,9 @@ export function createOkxLiveExecutionLedgerAdapter(stub) {
     claimSubmission: input => stub.claimExecutionSubmission(input),
     recordSubmissionOutcome: input => stub.recordExecutionSubmissionOutcome(input),
     recordReconciliation: input => stub.recordExecutionReconciliation(input),
+    claimCancellation: input => stub.claimExecutionCancellation(input),
+    recordCancellationOutcome: input => stub.recordExecutionCancellationOutcome(input),
+    recordCancellationVerification: input => stub.recordExecutionCancellationVerification(input),
     freezeScope: input => stub.freezeExecutionScope(input),
     deferReconciliation: input => stub.deferExecutionReconciliation(input),
     recoverAbandonedSubmissions: input => stub.recoverAbandonedExecutionSubmissions(input),

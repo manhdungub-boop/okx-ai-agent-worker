@@ -5,6 +5,7 @@ import { createOkxLiveExecutionLedgerAdapter } from "../src/okx-live-execution-l
 const methods = [
   "createExecutionIntent", "approveExecutionIntent", "rejectExecutionIntent",
   "claimExecutionSubmission", "recordExecutionSubmissionOutcome", "recordExecutionReconciliation",
+  "claimExecutionCancellation", "recordExecutionCancellationOutcome", "recordExecutionCancellationVerification",
   "freezeExecutionScope", "deferExecutionReconciliation", "recoverAbandonedExecutionSubmissions",
   "listExecutionReconciliationCandidates", "getExecutionIntent", "getExecutionEvents",
   "getExecutionReconciliations", "getExecutionFreeze", "activateExecutionOperatorKillSwitch", "getExecutionRiskMetrics",
@@ -28,7 +29,10 @@ test("Live ledger adapter maps all reviewer RPC methods without exposing Demo or
   assert.equal(await ledger.getRiskMetrics({now:1}),"getExecutionRiskMetrics");
   assert.equal(await ledger.getFreeze(),"getExecutionFreeze");
   assert.equal(await ledger.activateOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP",sessionSecret:"opaque"}),"activateExecutionOperatorKillSwitch");
-  assert.equal(calls.length,7);
+  assert.equal(await ledger.claimCancellation({intentId:"i1",sessionSecret:"opaque"}),"claimExecutionCancellation");
+  assert.equal(await ledger.recordCancellationOutcome({intentId:"i1",operationId:"op1",sessionSecret:"opaque"}),"recordExecutionCancellationOutcome");
+  assert.equal(await ledger.recordCancellationVerification({intentId:"i1",operationId:"op1",sessionSecret:"opaque"}),"recordExecutionCancellationVerification");
+  assert.equal(calls.length,10);
   assert.equal("submitOrder" in ledger,false);
   assert.equal("cancelOrder" in ledger,false);
   assert.equal("execute" in ledger,false);
