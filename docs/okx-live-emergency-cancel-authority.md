@@ -6,6 +6,7 @@ This change adds a narrowly scoped Durable Object RPC boundary for emergency can
 ## Authorization contract
 - A cancellation claim through the emergency RPC requires a valid, non-expired Google Live reviewer session.
 - The reviewer must submit the exact confirmation phrase `CANCEL <intentId>`.
+- Snapshot freshness is evaluated using the Durable Object server clock and a fixed five-second maximum; request-supplied timestamps or age limits are ignored. Cancellation outcome and verification timestamps are also server-controlled.
 - The operator Kill Switch must already be active. The Kill Switch remains append-only and cannot be reset through this interface.
 - A separate private cancellation capability is held only inside the Live reviewer Durable Object and Live ledger. It is not exposed through the Durable Object RPC surface.
 - Cancellation outcome and terminal verification RPCs also require a valid reviewer session and the private cancellation capability.
