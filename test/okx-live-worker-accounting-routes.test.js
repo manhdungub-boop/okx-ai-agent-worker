@@ -9,6 +9,8 @@ const worker=readFileSync(resolve(here,"../src/okx-demo-worker-cloudflare.js"),"
 
 test("Worker exposes reviewer accounting status/sync only and leaves Live submit/order routes disabled",()=>{
  assert.match(worker,/\/api\/live\/execution\/accounting\/status/);
+ assert.match(worker,/\/api\/live\/execution\/preview\/status/);
+ assert.match(worker,/createOkxLiveExecutionPreviewStatusHandler/);
  assert.match(worker,/\/api\/live\/execution\/accounting\/sync/);
  assert.match(worker,/\/api\/live\/execution\/kill-switch\/activate/);
  assert.match(worker,/LIVE_ROUTE_NOT_ENABLED/);
