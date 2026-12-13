@@ -16,7 +16,7 @@ const riskState=(overrides={})=>{
  state.positionRisk=state.positionRisk.map(item=>({markPrice:50000,...item}));
  return state;
 };
-function setup({order,algo=[],algoReads,childOrders=[{instId:proposal.instrumentId,ordId:"234567",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],childOrderReads,history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,clock:clockOverride,proposal:proposalOverride=proposal}={}){
+function setup({order,algo=[],algoReads,algoError,childOrders=[{instId:proposal.instrumentId,ordId:"234567",state:"live",side:"sell",tdMode:"isolated",posSide:"net",reduceOnly:"true",sz:"1",accFillSz:"0"}],childOrderReads,history=[],fillsHistory,fillsPages,state=riskState(),orderRows=[order],recordedState=null,recordedFrozen=false,clock:clockOverride,proposal:proposalOverride=proposal}={}){
  const activeProposal=proposalOverride;
  const calls={risk:0,recorded:[],frozen:[],deferred:[],historyLookups:0,fillHistoryLookups:0,orderLookups:0,algoLookups:0};
  const ledger={
@@ -40,7 +40,7 @@ function setup({order,algo=[],algoReads,childOrders=[{instId:proposal.instrument
  const accountClient={
   async getFillsHistory({instId,after,limit}){assert.equal(instId,activeProposal.instrumentId);assert.equal(limit,100);calls.fillHistoryLookups++;if(fillsPages){const page=fillsPages[calls.fillHistoryLookups-1]||[];if(calls.fillHistoryLookups>1)assert.equal(after,fillsPages[calls.fillHistoryLookups-2].at(-1)?.billId);return tagged(page);}return tagged(fillsHistory===undefined?defaultFillHistory:fillsHistory);},
   async getOrderByClientId(instId,clOrdId){assert.equal(instId,activeProposal.instrumentId);assert.equal(clOrdId,activeProposal.clientOrderId);calls.orderLookups++;const rows=Array.isArray(orderRows[0])?orderRows[Math.min(calls.orderLookups-1,orderRows.length-1)]:orderRows;return tagged(rows);},
-  async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);calls.algoLookups++;const rows=algoReads?algoReads[Math.min(calls.algoLookups-1,algoReads.length-1)]:algo;return tagged(rows);},
+  async getAlgoOrderByClientId(id){assert.equal(id,activeProposal.algoClientOrderId);calls.algoLookups++;if(algoError)throw new Error(algoError);const rows=algoReads?algoReads[Math.min(calls.algoLookups-1,algoReads.length-1)]:algo;return tagged(rows);},
   async getOrderById(instId,ordId){assert.equal(instId,activeProposal.instrumentId);calls.childOrderLookups=(calls.childOrderLookups||0)+1;const rows=childOrderReads?childOrderReads[Math.min(calls.childOrderLookups-1,childOrderReads.length-1)]:childOrders;return tagged(rows.filter(item=>item.ordId===ordId));},
   async getPositionsHistory(instId){assert.equal(instId,activeProposal.instrumentId);calls.historyLookups=(calls.historyLookups||0)+1;return tagged(history);}
  };
@@ -780,6 +780,27 @@ test("fails closed when the fill-history pagination budget is exhausted before r
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.reason,"ORDER_FILL_HISTORY_INCOMPLETE");
  assert.equal(calls.fillHistoryLookups,10);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+
+test("accepts exact OKX 51603 as missing attached algo for a zero-fill canceled parent",async()=>{
+ const {reconciler,calls}=setup({order:{...liveOrder,state:"canceled"},algoError:"OKX_LIVE_API_ERROR_51603"});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"RECONCILED");
+ assert.equal(result.state,"CANCELED");
+ assert.equal(calls.recorded.length,1);
+ assert.equal(calls.recorded[0].observation.filledSize,"0");
+ assert.equal(calls.recorded[0].observation.positionReconciled,true);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("fails closed on any attached-algo lookup error other than exact OKX 51603",async()=>{
+ const {reconciler,calls}=setup({order:{...liveOrder,state:"canceled"},algoError:"OKX_LIVE_API_ERROR_51000"});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OKX_LIVE_API_ERROR_51000");
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });

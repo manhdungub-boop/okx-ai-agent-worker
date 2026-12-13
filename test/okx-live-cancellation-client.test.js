@@ -27,7 +27,7 @@ function fixture(overrides = {}) {
       if (overrides.enforceFreshClaim && currentNow - input.parentOrder.observedAt > 5000) throw new Error("STALE_PARENT_ORDER_SNAPSHOT");
       return overrides.claim ?? { claimed: true, status: "CLAIMED", operationId: "cancel-op-1", exchangeOrderId: "123456789" };
     },
-    recordCancellationOutcome: async input => { calls.outcomes.push(input); if (overrides.outcomeError || (overrides.ackOutcomeError && input.outcome === "ACKNOWLEDGED")) throw new Error("ledger unavailable"); return { status: input.outcome, scopeFrozen: input.outcome === "UNKNOWN" }; },
+    recordCancellationOutcome: async input => { calls.outcomes.push(input); if (overrides.outcomeError || (overrides.ackOutcomeError && input.outcome === "ACKNOWLEDGED")) throw new Error("ledger unavailable"); return { status: input.outcome, scopeFrozen: overrides.outcomeScopeFrozen ?? (input.outcome === "UNKNOWN") }; },
     recordCancellationVerification: async input => { calls.verified.push(input); if (overrides.verificationError) throw new Error("verification unavailable"); return { status: "VERIFIED_TERMINAL" }; },
     freezeScope: async input => { calls.freezes.push(input); if (overrides.freezeError) throw new Error("freeze unavailable"); return overrides.freezeResult ?? { frozen: true }; }
   };
@@ -278,4 +278,13 @@ test("freezes and still reconciles when both ACK and UNKNOWN ledger writes fail"
 test("cancel client requires independent flag and does not accept order-write mode as a substitute", () => {
   assert.throws(() => createOkxLiveCancellationClient({ mode: "live", cancelWriteEnabled: false }), /LIVE_CANCEL_WRITES_DISABLED/);
   assert.throws(() => createOkxLiveCancellationClient({ mode: "demo", cancelWriteEnabled: true }), /LIVE_MODE_REQUIRED/);
+});
+
+
+test("unknown cancel outcome never claims scope frozen without confirmed ledger or freeze evidence", async () => {
+  const { client } = fixture({ fetchError: true, reconciliation: { status: "ATTENTION_REQUIRED" }, outcomeScopeFrozen: false, freezeError: true });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(result.scopeFreezeConfirmed, false);
+  assert.equal(result.status, "CANCEL_OUTCOME_UNKNOWN_FREEZE_UNCONFIRMED");
+  assert.equal(result.status.endsWith("_SCOPE_FROZEN"), false);
 });

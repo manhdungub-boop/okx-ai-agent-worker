@@ -91,7 +91,11 @@ export function createOkxLiveCancellationClient({
     } catch { freezeConfirmed = (await freeze(intentId, "LIVE_CANCEL_UNKNOWN_OUTCOME_LEDGER_WRITE_FAILED")) || freezeConfirmed; }
     const result = await finishReconciliation({ intentId, operationId, sessionSecret, expectedClientOrderId });
     if (result.status === "TERMINAL_STATE_VERIFIED") return Object.freeze({ ...result, scopeFreezeConfirmed: freezeConfirmed });
-    return Object.freeze({ ...result, status: status || (freezeConfirmed ? "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" : "CANCEL_OUTCOME_UNKNOWN_FREEZE_UNCONFIRMED"), scopeFreezeConfirmed: freezeConfirmed });
+    const requestedStatus = status || (freezeConfirmed ? "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" : "CANCEL_OUTCOME_UNKNOWN_FREEZE_UNCONFIRMED");
+    const honestStatus = freezeConfirmed
+      ? requestedStatus.replace(/_FREEZE_UNCONFIRMED$/, "_SCOPE_FROZEN")
+      : requestedStatus.replace(/_SCOPE_FROZEN$/, "_FREEZE_UNCONFIRMED");
+    return Object.freeze({ ...result, status: honestStatus, scopeFreezeConfirmed: freezeConfirmed });
   }
 
   async function cancelUnfilledIntent({ intentId, fingerprint, sessionSecret, confirmationPhrase } = {}) {
