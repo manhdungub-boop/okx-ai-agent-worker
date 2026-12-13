@@ -135,3 +135,12 @@ test("rejects an invalid signing clock", async () => {
     method: "POST", path: "/api/v5/trade/close-position", body, position, authority
   }), /INVALID_CLOCK/);
 });
+
+test("rejects safe integers outside the JavaScript Date range with a stable clock error", async () => {
+  for (const invalidClock of [Number.MAX_SAFE_INTEGER, 8_640_000_000_000_001, -1, 0, Infinity]) {
+    const signer = createOkxLivePositionCloseSigner({ ...config, clock: () => invalidClock });
+    await assert.rejects(signer.signPositionClose({
+      method: "POST", path: "/api/v5/trade/close-position", body, position, authority
+    }), /INVALID_CLOCK/);
+  }
+});
