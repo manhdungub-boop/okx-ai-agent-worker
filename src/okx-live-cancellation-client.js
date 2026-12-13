@@ -1,0 +1,190 @@
+const API_BASE = "https://openapi.okx.com";
+const CANCEL_PATH = "/api/v5/trade/cancel-order";
+const MAX_RESPONSE_BYTES = 16384;
+const INSTRUMENTS = new Set(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
+function fail(code) { throw new Error(code); }
+const text = value => typeof value === "string" && value.trim().length > 0;
+const decimal = value => typeof value === "string" && /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value);
+function compareDecimal(a, b) {
+  if (!decimal(a) || !decimal(b)) fail("LIVE_CANCEL_ORDER_DECIMAL_INVALID");
+  const [aw, af = ""] = a.split("."), [bw, bf = ""] = b.split("."), scale = Math.max(af.length, bf.length);
+  const x = BigInt(aw + af.padEnd(scale, "0")), y = BigInt(bw + bf.padEnd(scale, "0"));
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+async function readJson(response) {
+  if (!response || response.status !== 200 || response.ok !== true) fail("OKX_LIVE_CANCEL_HTTP_UNRESOLVED");
+  const type = response.headers?.get?.("content-type") ?? "";
+  if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(type)) fail("OKX_LIVE_CANCEL_CONTENT_TYPE_INVALID");
+  const length = response.headers?.get?.("content-length");
+  if (length !== null && length !== undefined) {
+    const n = Number(length);
+    if (!Number.isSafeInteger(n) || n < 0 || n > MAX_RESPONSE_BYTES) fail("OKX_LIVE_CANCEL_RESPONSE_TOO_LARGE");
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > MAX_RESPONSE_BYTES) fail("OKX_LIVE_CANCEL_RESPONSE_TOO_LARGE");
+  try { return JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { fail("OKX_LIVE_CANCEL_RESPONSE_INVALID"); }
+}
+
+/**
+ * Unexposed Live cancellation client. It can issue one exact parent-order cancel
+ * after reviewer authorization and a fresh read-only, unfilled-order preflight.
+ * It cannot place/amend orders, cancel algos, close positions, transfer, or withdraw.
+ */
+export function createOkxLiveCancellationClient({
+  mode, cancelWriteEnabled, signer, signerAuthority, ledger, accountClient,
+  reconciler, fetchImpl = globalThis.fetch, clock = () => Date.now(), timeoutMs = 8000
+} = {}) {
+  if (mode !== "live") fail("LIVE_MODE_REQUIRED");
+  if (cancelWriteEnabled !== true) fail("LIVE_CANCEL_WRITES_DISABLED");
+  if (!signer || signer.mode !== "live" || signer.cancelWriteEnabled !== true || typeof signer.signCancelOrder !== "function" ||
+      !signerAuthority || typeof signerAuthority !== "object" || !ledger ||
+      !["getIntent", "claimCancellation", "recordCancellationOutcome", "recordCancellationVerification", "freezeScope"].every(k => typeof ledger[k] === "function") ||
+      !accountClient || accountClient.mode !== "live" || accountClient.readOnly !== true ||
+      !["getOrderByClientId", "getAlgoOrderByClientId"].every(k => typeof accountClient[k] === "function") ||
+      !reconciler || reconciler.mode !== "live" || reconciler.readOnly !== true || typeof reconciler.reconcileIntent !== "function" ||
+      typeof fetchImpl !== "function" || typeof clock !== "function" || !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 30000) {
+    fail("INVALID_OKX_LIVE_CANCELLATION_CLIENT");
+  }
+
+  async function freeze(intentId, reason) {
+    try { await ledger.freezeScope({ intentId, reason, now: clock() }); } catch { /* Preserve fail-closed return. */ }
+  }
+  async function finishReconciliation({ intentId, operationId, sessionSecret }) {
+    let reconciliation;
+    try { reconciliation = await reconciler.reconcileIntent(intentId); }
+    catch {
+      await freeze(intentId, "LIVE_CANCEL_TERMINAL_RECONCILIATION_FAILED");
+      return Object.freeze({ cancelled: false, status: "CANCEL_RECONCILIATION_FAILED_SCOPE_FROZEN", intentId, operationId });
+    }
+    const observation = reconciliation?.observation;
+    if (["CANCELED", "FILLED", "REJECTED"].includes(reconciliation?.state) && observation?.verified === true) {
+      try {
+        const verification = await ledger.recordCancellationVerification({ intentId, operationId, observation, sessionSecret });
+        return Object.freeze({ cancelled: reconciliation.state === "CANCELED", status: "TERMINAL_STATE_VERIFIED", intentId, operationId, terminalState: reconciliation.state, verification });
+      } catch {
+        await freeze(intentId, "LIVE_CANCEL_TERMINAL_VERIFICATION_FAILED");
+        return Object.freeze({ cancelled: false, status: "CANCEL_VERIFICATION_FAILED_SCOPE_FROZEN", intentId, operationId });
+      }
+    }
+    return Object.freeze({ cancelled: false, status: "CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ", intentId, operationId, reconciliation });
+  }
+  async function markUnknown({ intentId, operationId, sessionSecret, exchangeCode = null, status }) {
+    try { await ledger.recordCancellationOutcome({ intentId, operationId, outcome: "UNKNOWN", exchangeCode, sessionSecret }); }
+    catch { await freeze(intentId, "LIVE_CANCEL_UNKNOWN_OUTCOME_LEDGER_WRITE_FAILED"); }
+    const result = await finishReconciliation({ intentId, operationId, sessionSecret });
+    return result.status === "TERMINAL_STATE_VERIFIED" ? result : Object.freeze({ ...result, status: status || "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" });
+  }
+
+  async function cancelUnfilledIntent({ intentId, fingerprint, sessionSecret, confirmationPhrase } = {}) {
+    if (!text(intentId) || typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint) ||
+        !text(sessionSecret) || confirmationPhrase !== "CANCEL " + intentId) fail("LIVE_CANCEL_REVIEWER_CONFIRMATION_REQUIRED");
+    const intent = await ledger.getIntent(intentId);
+    if (!intent || intent.state !== "ACKNOWLEDGED" || intent.fingerprint !== fingerprint) fail("ACKNOWLEDGED_LIVE_INTENT_REQUIRED");
+    const proposal = intent.proposal;
+    const exchangeOrderId = intent.exchange_order_id ?? intent.exchangeOrderId;
+    if (!proposal || proposal.mode !== "live" || proposal.product !== "SWAP" || !INSTRUMENTS.has(proposal.instrumentId) ||
+        !text(proposal.clientOrderId) || !text(proposal.algoClientOrderId) || !/^\d{1,24}$/.test(exchangeOrderId || "") ||
+        !decimal(proposal.sz) || !decimal(proposal.px) || !["long", "short"].includes(proposal.direction) ||
+        !["net_mode", "long_short_mode"].includes(proposal.positionMode)) fail("APPROVED_LIVE_CANCEL_PROPOSAL_INVALID");
+
+    let orderResult, algoResult;
+    try {
+      [orderResult, algoResult] = await Promise.all([
+        accountClient.getOrderByClientId(proposal.instrumentId, proposal.clientOrderId),
+        accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId)
+      ]);
+    } catch {
+      await freeze(intentId, "LIVE_CANCEL_PREFLIGHT_READ_FAILED");
+      return Object.freeze({ cancelled: false, status: "CANCEL_PREFLIGHT_UNRESOLVED_SCOPE_FROZEN", intentId });
+    }
+    if (orderResult?.mode !== "live" || orderResult.readOnly !== true || orderResult.source !== "OKX_LIVE_PRIVATE_READ" ||
+        !Array.isArray(orderResult.data) || orderResult.data.length !== 1 ||
+        algoResult?.mode !== "live" || algoResult.readOnly !== true || algoResult.source !== "OKX_LIVE_PRIVATE_READ" ||
+        !Array.isArray(algoResult.data)) {
+      await freeze(intentId, "LIVE_CANCEL_PREFLIGHT_UNTRUSTED");
+      return Object.freeze({ cancelled: false, status: "CANCEL_PREFLIGHT_UNRESOLVED_SCOPE_FROZEN", intentId });
+    }
+    const order = orderResult.data[0];
+    const now = clock();
+    const createdAt = Number(order?.cTime), updatedAt = Number(order?.uTime);
+    const expectedPosSide = proposal.positionMode === "net_mode" ? "net" : proposal.direction;
+    if (!order || typeof order !== "object" || Array.isArray(order) ||
+        !Number.isSafeInteger(now) || now <= 0 || !Number.isSafeInteger(createdAt) || !Number.isSafeInteger(updatedAt) ||
+        createdAt <= 0 || updatedAt < createdAt || updatedAt > now ||
+        order.instId !== proposal.instrumentId || order.clOrdId !== proposal.clientOrderId || order.ordId !== exchangeOrderId ||
+        order.state !== "live" || !decimal(order.accFillSz) || compareDecimal(order.accFillSz, "0") !== 0 ||
+        order.side !== (proposal.direction === "long" ? "buy" : "sell") || order.posSide !== expectedPosSide ||
+        order.tdMode !== "isolated" || order.ordType !== "limit" || order.attachAlgoClOrdId !== proposal.algoClientOrderId ||
+        !decimal(order.sz) || compareDecimal(order.sz, proposal.sz) !== 0 ||
+        !decimal(order.px) || compareDecimal(order.px, proposal.px) !== 0) {
+      await freeze(intentId, "LIVE_CANCEL_PARENT_ORDER_NOT_EXACT_UNFILLED");
+      return Object.freeze({ cancelled: false, status: "PARENT_ORDER_NOT_EXACT_UNFILLED_SCOPE_FROZEN", intentId });
+    }
+    if (algoResult.data.length !== 0) {
+      await freeze(intentId, "LIVE_CANCEL_UNEXPECTED_ATTACHED_ALGO");
+      return Object.freeze({ cancelled: false, status: "ATTACHED_ALGO_REQUIRES_MANUAL_REVIEW_SCOPE_FROZEN", intentId });
+    }
+
+    const body = JSON.stringify({ instId: proposal.instrumentId, ordId: exchangeOrderId, clOrdId: proposal.clientOrderId });
+    let signed;
+    try {
+      signed = await signer.signCancelOrder({ method: "POST", path: CANCEL_PATH, body,
+        proposal: { instrumentId: proposal.instrumentId, exchangeOrderId, clientOrderId: proposal.clientOrderId }, authority: signerAuthority });
+      if (!signed || signed.mode !== "live" || signed.cancelWriteEnabled !== true || signed.method !== "POST" ||
+          signed.path !== CANCEL_PATH || signed.body !== body || signed.headers?.["x-simulated-trading"] !== undefined ||
+          !text(signed.headers?.["OK-ACCESS-KEY"]) || !text(signed.headers?.["OK-ACCESS-SIGN"]) ||
+          !text(signed.headers?.["OK-ACCESS-TIMESTAMP"]) || !text(signed.headers?.["OK-ACCESS-PASSPHRASE"]) ||
+          signed.headers?.["content-type"] !== "application/json") fail("SIGNED_LIVE_CANCEL_INVARIANT_FAILED");
+    } catch { fail("LIVE_CANCEL_LOCAL_SIGNING_FAILED_NO_REQUEST_SENT"); }
+
+    let claim;
+    try {
+      claim = await ledger.claimCancellation({
+        intentId, fingerprint, parentOrder: { ...order, observedAt: now }, algoOrder: null,
+        emergencyStopRequired: true, confirmationPhrase, sessionSecret
+      });
+    } catch {
+      await freeze(intentId, "LIVE_CANCEL_CLAIM_UNRESOLVED_NO_REQUEST_SENT");
+      return Object.freeze({ cancelled: false, status: "CANCELLATION_CLAIM_UNRESOLVED_NO_REQUEST_SENT_SCOPE_FROZEN", intentId });
+    }
+    if (!claim?.claimed || claim.status !== "CLAIMED" || claim.exchangeOrderId !== exchangeOrderId || !text(claim.operationId)) {
+      return Object.freeze({ cancelled: false, status: "CANCELLATION_CLAIM_REJECTED", intentId });
+    }
+
+    const controller = new AbortController();
+    let timer;
+    let result;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => { controller.abort(); reject(new Error("OKX_LIVE_CANCEL_TIMEOUT")); }, timeoutMs);
+      });
+      const operation = (async () => {
+        const response = await fetchImpl(API_BASE + CANCEL_PATH, {
+          method: "POST", headers: signed.headers, body: signed.body, redirect: "error", signal: controller.signal
+        });
+        return readJson(response);
+      })();
+      result = await Promise.race([operation, timeout]);
+    } catch {
+      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret, status: "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" });
+    } finally { clearTimeout(timer); }
+
+    if (!result || typeof result.code !== "string" || !Array.isArray(result.data) || result.data.length !== 1) {
+      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret, status: "CANCEL_RESPONSE_AMBIGUOUS_SCOPE_FROZEN" });
+    }
+    const item = result.data[0];
+    if (result.code !== "0" || item?.sCode !== "0" || item.clOrdId !== proposal.clientOrderId || item.ordId !== exchangeOrderId) {
+      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret,
+        exchangeCode: typeof item?.sCode === "string" ? item.sCode : result.code,
+        status: "CANCEL_EXCHANGE_OUTCOME_UNRESOLVED_SCOPE_FROZEN" });
+    }
+    try { await ledger.recordCancellationOutcome({ intentId, operationId: claim.operationId, outcome: "ACKNOWLEDGED", exchangeCode: item.sCode, sessionSecret }); }
+    catch {
+      await freeze(intentId, "LIVE_CANCEL_ACK_LEDGER_WRITE_FAILED");
+      return Object.freeze({ cancelled: false, status: "CANCEL_ACK_LEDGER_WRITE_FAILED_SCOPE_FROZEN", intentId, operationId: claim.operationId });
+    }
+    return finishReconciliation({ intentId, operationId: claim.operationId, sessionSecret });
+  }
+  return Object.freeze({ mode: "live", cancelWriteEnabled: true, cancelUnfilledIntent });
+}

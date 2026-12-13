@@ -14,7 +14,7 @@ This change adds a narrowly scoped Durable Object RPC boundary for emergency can
 - A Kill Switch continues to block all new intents and submissions. The emergency RPC cannot submit, amend, close, transfer, withdraw, or cancel attached TP/SL algo orders.
 
 ## Important limitations
-This is only the authorization and ledger boundary. A separate fixed-path Live cancel signer and one-shot cancellation client still need implementation and independent review. The only cancellation target planned for that client is an exact, unfilled entry parent order. A partially filled order, unexpected attached algo, stale/ambiguous read, or unknown exchange outcome must fail closed and remain under reconciliation. This is not a position-closing or risk-reducing exit-order workflow.
+This is only the authorization and ledger boundary. A separate fixed-path Live cancel signer and one-shot cancellation client are now implemented in isolated, unexposed source modules; they still require independent review before any runtime wiring or release. The only cancellation target planned for that client is an exact, unfilled entry parent order. A partially filled order, unexpected attached algo, stale/ambiguous read, or unknown exchange outcome must fail closed and remain under reconciliation. This is not a position-closing or risk-reducing exit-order workflow.
 
 ## Release safety
 - Preview branch only; no Worker deployment or Cloudflare setting changes.
