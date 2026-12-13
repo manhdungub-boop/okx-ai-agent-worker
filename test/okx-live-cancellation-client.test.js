@@ -15,7 +15,7 @@ const order = { instId: "BTC-USDT-SWAP", clOrdId: "liveOrder0001", ordId: "12345
 const tagged = data => ({ mode: "live", readOnly: true, source: "OKX_LIVE_PRIVATE_READ", data });
 const terminalObservation = { verified: true, state: "CANCELED", clOrdId: "liveOrder0001", observedAt: now,
   exchangeOrderUpdatedAt: now, accountSnapshotAt: now, filledSize: "0", parentTerminal: true,
-  positionReconciled: true, protectionVerified: false, positionNotionalUsdt: 0 };
+  positionReconciled: true, protectionVerified: true, positionNotionalUsdt: 0 };
 function fixture(overrides = {}) {
   const calls = { events: [], fetch: 0, claims: [], outcomes: [], verified: [], freezes: [], reconciles: 0 };
   const ledger = {
@@ -75,6 +75,15 @@ test("requires an exact reviewer confirmation and session before reading or writ
   await assert.rejects(() => client.cancelUnfilledIntent(request({ sessionSecret: "" })), /REVIEWER_CONFIRMATION_REQUIRED/);
   await assert.rejects(() => client.cancelUnfilledIntent(request({ confirmationPhrase: "CANCEL something-else" })), /REVIEWER_CONFIRMATION_REQUIRED/);
   assert.equal(calls.fetch, 0); assert.equal(calls.claims.length, 0);
+});
+
+test("future or malformed exchange order timestamps are rejected before claim", async () => {
+  for (const badOrder of [{ ...order, uTime: String(now + 1) }, { ...order, cTime: "invalid" }]) {
+    const { client, calls } = fixture({ orders: [badOrder] });
+    const result = await client.cancelUnfilledIntent(request());
+    assert.equal(result.status, "PARENT_ORDER_NOT_EXACT_UNFILLED_SCOPE_FROZEN");
+    assert.equal(calls.claims.length, 0); assert.equal(calls.fetch, 0);
+  }
 });
 
 test("partial fill or non-live parent is never claimed or sent", async () => {
@@ -141,6 +150,27 @@ test("exchange rejection remains UNKNOWN until read-only reconciliation", async 
   const result = await client.cancelUnfilledIntent(request());
   assert.equal(result.status, "CANCEL_EXCHANGE_OUTCOME_UNRESOLVED_SCOPE_FROZEN");
   assert.equal(calls.fetch, 1); assert.equal(calls.outcomes[0].outcome, "UNKNOWN");
+});
+
+test("terminal cancellation is not verified without position and protection evidence", async () => {
+  for (const weak of [
+    { ...terminalObservation, protectionVerified: false },
+    { ...terminalObservation, positionReconciled: false },
+    { ...terminalObservation, clOrdId: "different-parent" },
+    { ...terminalObservation, state: "FILLED" }
+  ]) {
+    const { client, calls } = fixture({ reconciliation: { state: "CANCELED", observation: weak } });
+    const result = await client.cancelUnfilledIntent(request());
+    assert.equal(result.status, "CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ");
+    assert.equal(calls.verified.length, 0);
+  }
+});
+
+test("ambiguous claim response freezes and sends no exchange request", async () => {
+  const { client, calls } = fixture({ claim: { claimed: true, status: "CLAIMED" } });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(result.status, "CANCELLATION_CLAIM_RESPONSE_AMBIGUOUS_NO_REQUEST_SENT_SCOPE_FROZEN");
+  assert.equal(calls.fetch, 0); assert.equal(calls.freezes.length, 1);
 });
 
 test("nonterminal reconciliation remains pending after a valid exchange acknowledgement", async () => {

@@ -50,7 +50,7 @@ export function createOkxLiveCancellationClient({
   async function freeze(intentId, reason) {
     try { await ledger.freezeScope({ intentId, reason, now: clock() }); } catch { /* Preserve fail-closed return. */ }
   }
-  async function finishReconciliation({ intentId, operationId, sessionSecret }) {
+  async function finishReconciliation({ intentId, operationId, sessionSecret, expectedClientOrderId }) {
     let reconciliation;
     try { reconciliation = await reconciler.reconcileIntent(intentId); }
     catch {
@@ -58,7 +58,14 @@ export function createOkxLiveCancellationClient({
       return Object.freeze({ cancelled: false, status: "CANCEL_RECONCILIATION_FAILED_SCOPE_FROZEN", intentId, operationId });
     }
     const observation = reconciliation?.observation;
-    if (["CANCELED", "FILLED", "REJECTED"].includes(reconciliation?.state) && observation?.verified === true) {
+    const terminalState = reconciliation?.state;
+    const terminalEvidenceValid = ["CANCELED", "FILLED", "REJECTED"].includes(terminalState) &&
+      observation?.verified === true && observation?.state === terminalState &&
+      observation?.clOrdId === expectedClientOrderId && observation?.parentTerminal === true &&
+      observation?.positionReconciled === true && observation?.protectionVerified === true &&
+      decimal(observation?.filledSize) &&
+      (terminalState === "CANCELED" || compareDecimal(observation.filledSize, "0") > 0);
+    if (terminalEvidenceValid) {
       try {
         const verification = await ledger.recordCancellationVerification({ intentId, operationId, observation, sessionSecret });
         return Object.freeze({ cancelled: reconciliation.state === "CANCELED", status: "TERMINAL_STATE_VERIFIED", intentId, operationId, terminalState: reconciliation.state, verification });
@@ -69,10 +76,10 @@ export function createOkxLiveCancellationClient({
     }
     return Object.freeze({ cancelled: false, status: "CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ", intentId, operationId, reconciliation });
   }
-  async function markUnknown({ intentId, operationId, sessionSecret, exchangeCode = null, status }) {
+  async function markUnknown({ intentId, operationId, sessionSecret, expectedClientOrderId, exchangeCode = null, status }) {
     try { await ledger.recordCancellationOutcome({ intentId, operationId, outcome: "UNKNOWN", exchangeCode, sessionSecret }); }
     catch { await freeze(intentId, "LIVE_CANCEL_UNKNOWN_OUTCOME_LEDGER_WRITE_FAILED"); }
-    const result = await finishReconciliation({ intentId, operationId, sessionSecret });
+    const result = await finishReconciliation({ intentId, operationId, sessionSecret, expectedClientOrderId });
     return result.status === "TERMINAL_STATE_VERIFIED" ? result : Object.freeze({ ...result, status: status || "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" });
   }
 
@@ -149,7 +156,8 @@ export function createOkxLiveCancellationClient({
       return Object.freeze({ cancelled: false, status: "CANCELLATION_CLAIM_UNRESOLVED_NO_REQUEST_SENT_SCOPE_FROZEN", intentId });
     }
     if (!claim?.claimed || claim.status !== "CLAIMED" || claim.exchangeOrderId !== exchangeOrderId || !text(claim.operationId)) {
-      return Object.freeze({ cancelled: false, status: "CANCELLATION_CLAIM_REJECTED", intentId });
+      await freeze(intentId, "LIVE_CANCEL_CLAIM_RESPONSE_AMBIGUOUS_NO_REQUEST_SENT");
+      return Object.freeze({ cancelled: false, status: "CANCELLATION_CLAIM_RESPONSE_AMBIGUOUS_NO_REQUEST_SENT_SCOPE_FROZEN", intentId });
     }
 
     const controller = new AbortController();
@@ -167,15 +175,15 @@ export function createOkxLiveCancellationClient({
       })();
       result = await Promise.race([operation, timeout]);
     } catch {
-      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret, status: "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" });
+      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret, expectedClientOrderId: proposal.clientOrderId, status: "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" });
     } finally { clearTimeout(timer); }
 
     if (!result || typeof result.code !== "string" || !Array.isArray(result.data) || result.data.length !== 1) {
-      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret, status: "CANCEL_RESPONSE_AMBIGUOUS_SCOPE_FROZEN" });
+      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret, expectedClientOrderId: proposal.clientOrderId, status: "CANCEL_RESPONSE_AMBIGUOUS_SCOPE_FROZEN" });
     }
     const item = result.data[0];
     if (result.code !== "0" || item?.sCode !== "0" || item.clOrdId !== proposal.clientOrderId || item.ordId !== exchangeOrderId) {
-      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret,
+      return markUnknown({ intentId, operationId: claim.operationId, sessionSecret, expectedClientOrderId: proposal.clientOrderId,
         exchangeCode: typeof item?.sCode === "string" ? item.sCode : result.code,
         status: "CANCEL_EXCHANGE_OUTCOME_UNRESOLVED_SCOPE_FROZEN" });
     }
@@ -184,7 +192,7 @@ export function createOkxLiveCancellationClient({
       await freeze(intentId, "LIVE_CANCEL_ACK_LEDGER_WRITE_FAILED");
       return Object.freeze({ cancelled: false, status: "CANCEL_ACK_LEDGER_WRITE_FAILED_SCOPE_FROZEN", intentId, operationId: claim.operationId });
     }
-    return finishReconciliation({ intentId, operationId: claim.operationId, sessionSecret });
+    return finishReconciliation({ intentId, operationId: claim.operationId, sessionSecret, expectedClientOrderId: proposal.clientOrderId });
   }
   return Object.freeze({ mode: "live", cancelWriteEnabled: true, cancelUnfilledIntent });
 }
