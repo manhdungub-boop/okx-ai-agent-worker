@@ -90,6 +90,7 @@ export function createOkxLiveCancellationClient({
       freezeConfirmed = outcome?.scopeFrozen === true || freezeConfirmed;
     } catch { freezeConfirmed = (await freeze(intentId, "LIVE_CANCEL_UNKNOWN_OUTCOME_LEDGER_WRITE_FAILED")) || freezeConfirmed; }
     const result = await finishReconciliation({ intentId, operationId, sessionSecret, expectedClientOrderId });
+    freezeConfirmed = freezeConfirmed || result?.scopeFrozen === true || result?.reconciliation?.scopeFrozen === true;
     if (result.status === "TERMINAL_STATE_VERIFIED") return Object.freeze({ ...result, scopeFreezeConfirmed: freezeConfirmed });
     const requestedStatus = status || (freezeConfirmed ? "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN" : "CANCEL_OUTCOME_UNKNOWN_FREEZE_UNCONFIRMED");
     const honestStatus = freezeConfirmed

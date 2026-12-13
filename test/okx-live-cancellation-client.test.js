@@ -288,3 +288,15 @@ test("unknown cancel outcome never claims scope frozen without confirmed ledger 
   assert.equal(result.status, "CANCEL_OUTCOME_UNKNOWN_FREEZE_UNCONFIRMED");
   assert.equal(result.status.endsWith("_SCOPE_FROZEN"), false);
 });
+
+
+test("includes reconciler-confirmed scope freeze in unknown outcome status", async () => {
+  const { client } = fixture({
+    fetchError: true,
+    reconciliation: { status: "ATTENTION_REQUIRED", scopeFrozen: true },
+    outcomeScopeFrozen: false
+  });
+  const result = await client.cancelUnfilledIntent(request());
+  assert.equal(result.scopeFreezeConfirmed, true);
+  assert.equal(result.status, "CANCEL_OUTCOME_UNKNOWN_SCOPE_FROZEN");
+});
