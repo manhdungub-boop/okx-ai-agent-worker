@@ -47,6 +47,34 @@ test("Live runtime requires both independent write flags before any Live signer 
  assert.throws(()=>createOkxLiveExecutionRuntime({...args,env:{OKX_LIVE_EXECUTION_ENABLED:"true",OKX_LIVE_ORDER_WRITES_ENABLED:"true"}}),/LIVE_EXECUTION_SCOPE_MISMATCH/);
 });
 
+
+test("Live runtime binds write enablement to a fresh allowlisted approval and exact risk policy",()=>{
+ const approvedPolicy={
+  capitalUsdt:100,maxLossPerTradeUsdt:0.25,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,
+  maxDrawdownUsdt:2.5,maxConcurrentPositions:1,maxPositionNotionalUsdt:25,maxAggregateExposureUsdt:25,
+  allowedInstruments:["BTC-USDT-SWAP","ETH-USDT-SWAP"],allowedMarginModes:["isolated"],
+  maxLeverage:2,minRewardRisk:1.5,maxMarketDataAgeMs:30000,minLiquidationBufferPct:0.02,
+  roundTripFeeReserveRate:0.001,fundingReserveRate:0.001,allowedSides:["long","short"],allowedOrderTypes:["limit"]
+ };
+ const approval={
+  status:"APPROVED_FOR_LIVE_EXECUTION",enabled:true,approved:true,notForExecution:false,
+  scope:"okx-live-execution-live-v1",accountingCurrency:"USDT",
+  calendar:{timezone:"Asia/Ho_Chi_Minh"},
+  approval:{approvedBy:"reviewer-subject",approvalId:"approval-identifier-20261213",approvedAt:new Date(1800000000000-60000).toISOString()},
+  policy:approvedPolicy
+ };
+ const args={
+  mode:"live",accountScopeId:"okx-live-execution-live-v1",reviewerLedgerStub:{},
+  accountClient:{},publicClient:{},policy:approvedPolicy,writeEnabled:true,
+  env:{OKX_LIVE_EXECUTION_ENABLED:"true",OKX_LIVE_ORDER_WRITES_ENABLED:"true"},
+  liveApprovalDocument:approval,approverSubjects:["reviewer-subject"],clock:()=>1800000000000
+ };
+ // Approval and risk-policy gates pass, but the independent signer gate remains mandatory.
+ assert.throws(()=>createOkxLiveExecutionRuntime(args),/LIVE_SIGNER_AND_AUTHORITY_REQUIRED/);
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,policy:{...approvedPolicy,maxLeverage:3}}),/LIVE_APPROVED_POLICY_MISMATCH/);
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,liveApprovalDocument:{...approval,approval:{...approval.approval,approvedAt:new Date(1800000000000-25*60*60*1000).toISOString()}}}),/LIVE_APPROVAL_EXPIRED_OR_INVALID/);
+});
+
 test("Live runtime refuses submission while the durable account freeze is active",async()=>{
  const runtime=fixture({freeze:{frozen:true}}); const status=await runtime.getStatus(); assert.equal(status.frozen,true);
  await assert.rejects(runtime.submitApproved({intentId:"i",fingerprint:"a".repeat(64)}),/LIVE_ORDER_WRITES_DISABLED/);
