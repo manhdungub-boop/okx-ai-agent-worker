@@ -149,11 +149,18 @@ export function createOkxDemoOrderReconciler({
       if(positionRisk && positionRisk.side!==proposal.direction) fail("POSITION_SIDE_DOES_NOT_MATCH_ORDER");
       const positionContracts=positionRisk ? String(positionRisk.contracts) : "0";
       const snapshotIncludesOrderUpdate=riskState.accountSnapshotTimestamp>=orderUpdatedAt;
-      // The account position is an aggregate, not an order-sized lot. Once a
-      // fresh snapshot includes the exchange order update, any positive same-side
-      // position is reflected exposure; TP/SL must still match its current size.
+      // A same-side aggregate position is not automatically attributable to
+      // this parent order. Without an independently verified close/child-fill
+      // ledger linked to this intent, require an exact quantity match. Both a
+      // smaller (possibly partially closed) and larger (possibly unrelated)
+      // position fail closed rather than inheriting the parent's full fill PnL.
+      if(hasFills && positionRisk &&
+          compareDecimal(positionContracts,filledSize)!==0) {
+        fail("POSITION_QUANTITY_MISMATCH");
+      }
       let positionReconciled=snapshotIncludesOrderUpdate && (hasFills
-        ? !!positionRisk && positionNotionalUsdt>0 && compareDecimal(positionContracts,"0")>0
+        ? !!positionRisk && positionNotionalUsdt>0 &&
+          compareDecimal(positionContracts,filledSize)===0
         : !positionRisk && positionNotionalUsdt===0);
       // positions-history has no order/client-order identifier. Similar
       // instrument/side/time/size is not sufficient to attribute a close to
