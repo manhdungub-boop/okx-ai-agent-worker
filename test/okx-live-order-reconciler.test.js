@@ -637,17 +637,30 @@ test("freezes on an unrelated fill on the same approved position side",async()=>
  assert.equal(calls.frozen.length,1);
 });
 
-test("ignores an older block trade without order attribution fields",async()=>{
+test("ignores older block trades with omitted or explicitly empty order IDs",async()=>{
  const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade-0",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
- const oldBlock={instType:"SWAP",instId:proposal.instrumentId,billId:"8000",tradeId:"older-block-trade",ts:String(now-3000)};
- const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[parent,oldBlock],
+ const omitted={instType:"SWAP",instId:proposal.instrumentId,billId:"8000",tradeId:"older-block-omitted",ts:String(now-3000)};
+ const empty={instType:"SWAP",instId:proposal.instrumentId,billId:"7000",tradeId:"older-block-empty",ordId:"",clOrdId:"",ts:String(now-4000)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[parent,omitted,empty],
   state:riskState({openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
    positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]})});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"RECONCILED");
  assert.equal(calls.fillHistoryLookups,1);
  assert.equal(calls.frozen.length,0);
+});
+
+test("rejects a pre-creation block trade with empty ordId and matching clOrdId",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade-0",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
+ const oldBlock={instType:"SWAP",instId:proposal.instrumentId,billId:"8000",tradeId:"older-block-match",
+  ordId:"",clOrdId:proposal.clientOrderId,ts:String(now-3000)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[parent,oldBlock]});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+ assert.equal(calls.frozen.length,1);
 });
 
 test("rejects a pre-creation fill that explicitly identifies the parent order",async()=>{

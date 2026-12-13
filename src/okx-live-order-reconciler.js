@@ -74,6 +74,8 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
       }
       if(timestamp<createdAt) {
         if(typeof row.ordId==="string"&&row.ordId===order.ordId) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+        if(row.clOrdId!==undefined&&row.clOrdId!==""&&typeof row.clOrdId!=="string") fail("ORDER_FILL_HISTORY_ROW_INVALID");
+        if(typeof row.clOrdId==="string"&&row.clOrdId===(order.clOrdId||proposal.clientOrderId)) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
         if(row.ordId!==undefined&&row.ordId!==""&&
             (typeof row.ordId!=="string"||!(/^\d{1,24}$/).test(row.ordId))) fail("ORDER_FILL_HISTORY_ROW_INVALID");
         continue;
