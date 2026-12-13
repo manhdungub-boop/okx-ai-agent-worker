@@ -60,7 +60,7 @@ export function loadOkxLiveExecutionApprovalPolicy(raw, {
       !doc.approval || typeof doc.approval !== "object" ||
       !text(doc.approval.approvedBy) ||
       !approverSubjects.includes(doc.approval.approvedBy) ||
-      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
       !text(doc.approval.approvedAt)) {
     return reject("LIVE_APPROVAL_OR_SCOPE_INVALID");
   }
@@ -85,15 +85,10 @@ export function loadOkxLiveExecutionApprovalPolicy(raw, {
       p.minRewardRisk !== EXPECTED.minRewardRisk ||
       p.maxMarketDataAgeMs !== EXPECTED.maxMarketDataAgeMs ||
       p.minLiquidationBufferPct !== EXPECTED.minLiquidationBufferPct ||
-      p.roundTripFeeReserveRate !=== EXPECTED.roundTripFeeReserveRate ||
+      p.roundTripFeeReserveRate !== EXPECTED.roundTripFeeReserveRate ||
       p.fundingReserveRate !== EXPECTED.fundingReserveRate ||
       !sameArray(p.allowedSides, EXPECTED.allowedSides) ||
-      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
-      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
-      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
-      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
-      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvalId || "") ||
-      !—XA-z0{}%/^[A-Za-z0-9_-]{16,128}$/.test(doc.approval.approvedAt)) {
+      !sameArray(p.allowedOrderTypes, EXPECTED.allowedOrderTypes)) {
     return reject("LIVE_APPROVAL_RISK_LIMITS_INVALID");
   }
   const policy = Object.freeze({
