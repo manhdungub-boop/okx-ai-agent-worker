@@ -77,6 +77,8 @@ test("rejects extra fields, noncanonical JSON and malformed bodies", async () =>
     JSON.stringify({ ...JSON.parse(body), autoCxl: true }),
     JSON.stringify({ ...JSON.parse(body), mgnMode: "cross" }),
     JSON.stringify({ ...JSON.parse(body), posSide: "net" }),
+    JSON.stringify({ ...JSON.parse(body), clOrdId: 12345 }),
+    JSON.stringify({ ...JSON.parse(body), clOrdId: null }),
     "{",
     "",
     "null"
