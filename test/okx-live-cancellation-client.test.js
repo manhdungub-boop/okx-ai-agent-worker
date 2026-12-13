@@ -15,7 +15,7 @@ const order = { instId: "BTC-USDT-SWAP", clOrdId: "liveOrder0001", ordId: "12345
 const tagged = data => ({ mode: "live", readOnly: true, source: "OKX_LIVE_PRIVATE_READ", data });
 const terminalObservation = { verified: true, state: "CANCELED", clOrdId: "liveOrder0001", observedAt: now,
   exchangeOrderUpdatedAt: now, accountSnapshotAt: now, filledSize: "0", parentTerminal: true,
-  positionReconciled: true, protectionVerified: true, positionNotionalUsdt: 0 };
+  positionReconciled: true, protectionVerified: false, positionNotionalUsdt: 0 };
 function fixture(overrides = {}) {
   const calls = { events: [], fetch: 0, claims: [], outcomes: [], verified: [], freezes: [], reconciles: 0 };
   let currentNow = now;
@@ -170,9 +170,32 @@ test("exchange rejection remains UNKNOWN until read-only reconciliation", async 
   assert.equal(calls.fetch, 1); assert.equal(calls.outcomes[0].outcome, "UNKNOWN");
 });
 
-test("terminal cancellation is not verified without position and protection evidence", async () => {
+test("zero-fill canceled or rejected parent with zero exposure can be terminally verified", async () => {
+  for (const state of ["CANCELED", "REJECTED"]) {
+    const observation = { ...terminalObservation, state, protectionVerified: false, positionNotionalUsdt: 0 };
+    const { client, calls } = fixture({ reconciliation: { state, observation } });
+    const result = await client.cancelUnfilledIntent(request());
+    assert.equal(result.status, "TERMINAL_STATE_VERIFIED");
+    assert.equal(calls.verified.length, 1);
+    assert.equal(result.cancelled, state === "CANCELED");
+  }
+});
+
+test("positive fill or exposure requires independently verified protection", async () => {
+  for (const observation of [
+    { ...terminalObservation, filledSize: "0.5", positionNotionalUsdt: 1000, protectionVerified: false },
+    { ...terminalObservation, state: "FILLED", filledSize: "1", positionNotionalUsdt: 1000, protectionVerified: false }
+  ]) {
+    const state = observation.state;
+    const { client, calls } = fixture({ reconciliation: { state, observation } });
+    const result = await client.cancelUnfilledIntent(request());
+    assert.equal(result.status, "CANCEL_ACKNOWLEDGED_AWAITING_TERMINAL_READ");
+    assert.equal(calls.verified.length, 0);
+  }
+});
+
+test("terminal identity and position evidence must match the expected parent", async () => {
   for (const weak of [
-    { ...terminalObservation, protectionVerified: false },
     { ...terminalObservation, positionReconciled: false },
     { ...terminalObservation, clOrdId: "different-parent" },
     { ...terminalObservation, state: "FILLED" }

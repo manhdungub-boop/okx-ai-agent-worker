@@ -59,12 +59,17 @@ export function createOkxLiveCancellationClient({
     }
     const observation = reconciliation?.observation;
     const terminalState = reconciliation?.state;
+    const zeroFill = decimal(observation?.filledSize) && compareDecimal(observation.filledSize, "0") === 0;
+    const positiveFill = decimal(observation?.filledSize) && compareDecimal(observation.filledSize, "0") > 0;
+    const zeroExposure = observation?.positionNotionalUsdt === 0;
+    const terminalWithoutExposure = ["CANCELED", "REJECTED"].includes(terminalState) && zeroFill && zeroExposure;
+    const protectionEvidenceValid = observation?.protectionVerified === true || terminalWithoutExposure;
+    const fillEvidenceValid = terminalState === "FILLED" ? positiveFill :
+      ["CANCELED", "REJECTED"].includes(terminalState) && (terminalWithoutExposure || (positiveFill && observation?.protectionVerified === true));
     const terminalEvidenceValid = ["CANCELED", "FILLED", "REJECTED"].includes(terminalState) &&
       observation?.verified === true && observation?.state === terminalState &&
       observation?.clOrdId === expectedClientOrderId && observation?.parentTerminal === true &&
-      observation?.positionReconciled === true && observation?.protectionVerified === true &&
-      decimal(observation?.filledSize) &&
-      (terminalState === "CANCELED" || compareDecimal(observation.filledSize, "0") > 0);
+      observation?.positionReconciled === true && protectionEvidenceValid && fillEvidenceValid;
     if (terminalEvidenceValid) {
       try {
         const verification = await ledger.recordCancellationVerification({ intentId, operationId, observation, sessionSecret });
