@@ -103,14 +103,14 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
         !DECIMAL.test(row.fillPx)||compareDecimal(row.fillPx,"0")<=0||
         !["buy","sell"].includes(row.side)||!["long","short","net"].includes(row.posSide)) fail("ORDER_FILL_HISTORY_ROW_INVALID");
     if(row.posSide===order.posSide&&row.ordId!==order.ordId) {
-      if(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>positionSnapshotTimestamp) fail("POSITION_SNAPSHOT_PRECEDES_FILL_HISTORY");
+      if(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>=positionSnapshotTimestamp) fail("POSITION_SNAPSHOT_PRECEDES_FILL_HISTORY");
       relatedFills.push(Object.freeze({ordId:row.ordId,tradeId:row.tradeId,side:row.side,posSide:row.posSide,timestamp}));
     }
     if(row.ordId===order.ordId) {
       if(row.side!==order.side||row.posSide!==order.posSide||
           (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
       total=addDecimal(total,row.fillSz);
-      if(timestamp>now||(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>positionSnapshotTimestamp)) {
+      if(timestamp>now||(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>=positionSnapshotTimestamp)) {
         const error=new Error("ORDER_FILL_HISTORY_FROM_FUTURE");
         error.historyFilledSize=total;
         throw error;

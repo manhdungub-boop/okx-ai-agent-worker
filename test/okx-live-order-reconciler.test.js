@@ -758,6 +758,20 @@ test("defers only when refreshed cumulative fills exactly match the newer histor
  assert.equal(calls.frozen.length,0);
 });
 
+test("freezes when same-side fill timestamp ties the position snapshot timestamp",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1500)};
+ const tied={instType:"SWAP",instId:proposal.instrumentId,billId:"9001",tradeId:"unrelated-tied-snapshot",
+  ordId:"777777",clOrdId:"unrelatedClient",side:"buy",posSide:"long",fillSz:"0.1",fillPx:"50000",ts:String(now-1000)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],fillsHistory:[tied,parent],
+  state:riskState({accountSnapshotTimestamp:now-1000})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_SNAPSHOT_PRECEDES_FILL_HISTORY");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
 test("freezes when same-side fill history is newer than the position snapshot",async()=>{
  const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1500)};
