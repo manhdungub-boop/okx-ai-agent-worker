@@ -73,11 +73,15 @@ export function createOkxLiveExecutionAccountingHandler({
    const accountUid=accountConfig.data[0]?.uid;
    if(typeof accountUid!=="string"||!/^\d{1,24}$/.test(accountUid))fail("LIVE_ACCOUNT_IDENTITY_UNVERIFIED");
    const storedIdentity=await ledger.getAccountIdentity();
+   const [priorBaseline,priorLatest,priorStreams]=await Promise.all([
+    ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()
+   ]);
+   const ledgerHasAccountingData=Boolean(priorBaseline||priorLatest||(Array.isArray(priorStreams)&&priorStreams.length>0));
    if(storedIdentity){
     if(storedIdentity.accountUid!==accountUid)fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
-   }else{
-    // One-time migration guard: compare the dedicated read-only key to the legacy
-    // key that populated this ledger. Both probes are GET /account/config only.
+   }else if(ledgerHasAccountingData){
+    // A populated, unbound ledger must be compared with the legacy account that
+    // produced its history. Both probes are GET /account/config only.
     const legacyCredentials={apiKey:env.OKX_LIVE_API_KEY,secretKey:env.OKX_LIVE_SECRET_KEY,passphrase:env.OKX_LIVE_PASSPHRASE};
     if(!Object.values(legacyCredentials).every(text))fail("LIVE_ACCOUNT_IDENTITY_UNVERIFIED");
     const legacySigner=signerFactory({mode:"live",readOnly:true,...legacyCredentials,cryptoProvider,clock});
@@ -87,9 +91,12 @@ export function createOkxLiveExecutionAccountingHandler({
       !Array.isArray(legacyConfig.data)||legacyConfig.data.length!==1||legacyConfig.data[0]?.perm!=="read_only"||
       legacyConfig.data[0]?.uid!==accountUid)fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
     await ledger.bindAccountIdentity({accountUid,legacyAccountUid:legacyConfig.data[0].uid});
+   }else{
+    // A genuinely empty ledger has no prior account history to migrate. Bind it
+    // directly to the dedicated key, without requiring obsolete legacy secrets.
+    await ledger.bindAccountIdentity({accountUid});
    }
    const equity=await equitySync({mode:"live",accountClient,ledger,clock});
-   const priorStreams=await ledger.getStrategyImportStreams();
    const requiredStreams=["okx_live_fills:BTC-USDT-SWAP","okx_live_fills:ETH-USDT-SWAP","okx_live_funding:BTC-USDT-SWAP","okx_live_funding:ETH-USDT-SWAP"];
    const initialHistoryComplete=requiredStreams.every(key=>priorStreams.some(item=>item.streamKey===key&&item.complete===true));
    const pnl=initialHistoryComplete
