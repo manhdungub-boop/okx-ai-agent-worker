@@ -126,6 +126,7 @@ test("Live reviewer sessions inserted by a rolled-back pre-guard Worker remain i
     db.prepare("INSERT INTO okx_live_reviewer_sessions (session_hash,subject,created_at,absolute_expires_at,idle_expires_at,revoked_at) VALUES (?,?,?,?,?,NULL)").run("c".repeat(64),"reviewer-subject",now,now+3600000,now+1800000);
     const redeployed=new Ledger(ctx,env); await redeployed.ready;
     assert.equal(await redeployed.resolveReviewerSession({sessionHash:"c".repeat(64),now}),null);
+    assert.equal(await redeployed.touchReviewerSession({sessionHash:"c".repeat(64)}),null);
   } finally { db.close(); }
 });
 
