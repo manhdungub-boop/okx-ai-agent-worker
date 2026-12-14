@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createOkxLiveOrderReconciler } from "../src/okx-live-order-reconciler.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { OkxLiveExecutionLedger, OKX_LIVE_EXECUTION_STATES as S } from "../src/okx-live-execution-ledger.js";
@@ -1036,5 +1037,83 @@ test("risk metrics ignore liquidation records outside the baseline and all appli
   const metrics=ledger.getRiskMetrics({now,dayStart:now-10000,weekStart:now-20000});
   assert.equal(metrics.dailyRealizedLossUsdt,0);
   assert.equal(metrics.weeklyRealizedLossUsdt,0);
+ }finally{db.close();}
+});
+
+test("cancellation verification consumes the actual flat observation produced by the Live OCO reconciler",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result,p}=await submittedForCancellation(ledger,authority);
+  const snapshots=cancellationSnapshots(p);
+  const claim=ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now});
+  ledger.recordCancellationOutcome({intentId:result.intentId,operationId:claim.operationId,outcome:"ACKNOWLEDGED",now:now+1000});
+
+  const reconcilerProposal={
+   mode:"live",product:"SWAP",positionMode:"net_mode",instrumentId:p.instrumentId,
+   direction:"long",side:"long",clientOrderId:p.clientOrderId,algoClientOrderId:p.algoClientOrderId,
+   contractValue:p.contractValue,sz:p.sz,px:p.px,tpTriggerPx:p.tpTriggerPx,slTriggerPx:p.slTriggerPx
+  };
+  const parent={
+   instId:p.instrumentId,clOrdId:p.clientOrderId,ordId:"123456",side:"buy",posSide:"net",
+   tdMode:"isolated",ordType:"limit",attachAlgoClOrdId:p.algoClientOrderId,
+   sz:p.sz,px:p.px,accFillSz:"1",avgPx:p.px,state:"filled",
+   cTime:String(now-4000),uTime:String(now-3000)
+  };
+  const algo={
+   algoId:"algo-123",instType:"SWAP",instId:p.instrumentId,ordType:"oco",
+   algoClOrdId:p.algoClientOrderId,state:"effective",actualSide:"tp",ordIdList:["234567"],
+   cTime:String(now-3500),uTime:String(now-1500),side:"sell",posSide:"net",tdMode:"isolated",
+   sz:p.sz,tpTriggerPx:p.tpTriggerPx,slTriggerPx:p.slTriggerPx,
+   tpTriggerPxType:"mark",slTriggerPxType:"mark",tpOrdPx:"-1",slOrdPx:"-1"
+  };
+  const child={
+   instId:p.instrumentId,ordId:"234567",clOrdId:"childClient1",algoId:"algo-123",
+   algoClOrdId:p.algoClientOrderId,source:"7",ordType:"market",isTpLimit:"false",
+   cTime:String(now-2000),uTime:String(now-1000),state:"filled",side:"sell",tdMode:"isolated",
+   posSide:"net",sz:p.sz,accFillSz:"1"
+  };
+  const fillRows=[
+   {instType:"SWAP",instId:p.instrumentId,billId:"9002",tradeId:"child-trade-1",ordId:"234567",
+    clOrdId:"childClient1",side:"sell",posSide:"net",fillSz:"1",fillPx:p.px,ts:String(now-1200)},
+   {instType:"SWAP",instId:p.instrumentId,billId:"9001",tradeId:"parent-trade-1",ordId:"123456",
+    clOrdId:p.clientOrderId,side:"buy",posSide:"net",fillSz:"1",fillPx:p.px,ts:String(now-2800)}
+  ];
+  const accountClient={
+   async getOrderByClientId(instId,clOrdId){
+    assert.equal(instId,p.instrumentId);assert.equal(clOrdId,p.clientOrderId);
+    return {mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[parent]};
+   },
+   async getAlgoOrderByClientId(id){
+    assert.equal(id,p.algoClientOrderId);
+    return {mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[algo]};
+   },
+   async getOrderById(instId,ordId){
+    assert.equal(instId,p.instrumentId);assert.equal(ordId,"234567");
+    return {mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[child]};
+   },
+   async getFillsHistory({instId,limit}){
+    assert.equal(instId,p.instrumentId);assert.equal(limit,100);
+    return {mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:fillRows};
+   }
+  };
+  const reconciler=createOkxLiveOrderReconciler({
+   mode:"live",accountClient,ledger,clock:()=>now,maxSnapshotAgeMs:5000,
+   getRiskState:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_RECONCILIATION",
+    accountSnapshotTimestamp:now-500,openPositions:[],positionRisk:[]})
+  });
+  const reconciled=await reconciler.reconcileIntent(result.intentId);
+  assert.equal(reconciled.status,"RECONCILED");
+  assert.equal(reconciled.observation.state,"FILLED");
+  assert.equal(reconciled.observation.ocoChildAttribution.residualContracts,"0");
+  assert.equal(reconciled.observation.positionReconciled,true);
+  assert.equal(reconciled.observation.positionNotionalUsdt,0);
+  assert.equal(reconciled.observation.protectionVerified,false);
+
+  const verified=ledger.recordCancellationVerification({
+   intentId:result.intentId,operationId:claim.operationId,
+   observation:reconciled.observation,now:now+1
+  });
+  assert.equal(verified.status,"VERIFIED_TERMINAL");
+  assert.equal(verified.terminalState,"FILLED");
  }finally{db.close();}
 });
