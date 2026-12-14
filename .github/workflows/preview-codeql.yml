@@ -20,6 +20,7 @@ on:
       - "main"
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "**/*.js"
       - "**/*.mjs"
