@@ -85,7 +85,7 @@ test("acknowledged unfilled parent remains reserved without false TP/SL failure"
  assert.equal(calls.frozen.length,0);
 });
 
-test("reconciles a partially reduced same-side position when the remaining quantity stays protected",async()=>{
+test("smaller same-side position fails closed instead of inheriting the parent's full fill attribution",async()=>{
  const {reconciler,calls}=setup({
   order:filledOrder,algo:[{...liveAlgo,sz:"0.5"}],
   state:riskState({
@@ -94,13 +94,25 @@ test("reconciles a partially reduced same-side position when the remaining quant
   })
  });
  const result=await reconciler.reconcileIntent("intent-1");
- assert.equal(result.status,"RECONCILED");
- const observation=calls.recorded[0].observation;
- assert.equal(observation.positionReconciled,true);
- assert.equal(observation.protectionVerified,true);
- assert.equal(observation.reconciledFilledNotionalUsdt,observation.cumulativeFilledNotionalUsdt);
- assert.equal(observation.positionNotionalUsdt,2.6);
- assert.equal(calls.frozen.length,0);
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.deepEqual(calls.frozen,[{intentId:"intent-1",reason:"RECONCILIATION_FAILED",now}]);
+});
+
+test("larger same-side position fails closed as potentially containing unrelated exposure",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,algo:[{...liveAlgo,sz:"1.5"}],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:7.8,marginUsdt:3.9}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1.5"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_QUANTITY_MISMATCH");
+ assert.equal(calls.recorded.length,0);
+ assert.deepEqual(calls.frozen,[{intentId:"intent-1",reason:"RECONCILIATION_FAILED",now}]);
 });
 test("partial fill without active protection is recorded for fail-closed freeze",async()=>{
  const order={...liveOrder,accFillSz:"0.4",avgPx:"50000",state:"partially_filled"};
