@@ -18,13 +18,14 @@ Before reading balances, positions, position risk, fills, or funding history, th
 
 ## Accounting account-identity gate
 
-The accounting ledger is scoped to one account. On the first migration to the dedicated Read-only key:
+The accounting ledger is scoped to one account. On the first use of the dedicated Read-only key:
 
-1. The dedicated key performs `GET /api/v5/account/config`.
-2. The legacy key previously used by the accounting path performs only the same read-only GET request as a migration reference.
-3. Both responses must contain one row, exact `perm === "read_only"`, and the same numeric `uid`.
-4. The verified UID is stored in reviewer Durable Object metadata under the execution scope. The UID is not included in handler responses.
-5. If either key is missing, has a non-read-only permission, returns malformed identity data, or reports a different UID, accounting sync stops before equity or PnL writes.
+1. The dedicated key performs `GET /api/v5/account/config` and must return exact `perm === "read_only"` plus a numeric account `uid`.
+2. If the ledger is genuinely empty (no equity baseline, no equity snapshot, and no PnL import streams), the verified UID is bound directly. Legacy credentials are not required.
+3. If the ledger already contains accounting data but has no stored identity, the legacy key previously used by the accounting path performs only the same read-only GET request as a migration reference.
+4. For a populated legacy ledger, both responses must contain one row, exact `perm === "read_only"`, and the same numeric `uid`.
+5. The verified UID is stored in reviewer Durable Object metadata under the execution scope. The UID is not included in handler responses.
+6. If a populated ledger cannot be compared, either key has a non-read-only permission, identity data is malformed, or the UIDs differ, accounting sync stops before equity or PnL writes.
 
 On subsequent syncs, the dedicated key's UID must match the stored scope identity. A different account UID is rejected before any ledger writes. The identity binding is internal-RPC protected and cannot be changed by a normal reviewer request.
 
