@@ -18,7 +18,7 @@ function contextFixture() {
   };
 }
 
-test("Live reviewer Durable Object exposes only OAuth and session RPC methods", () => {
+test("Live reviewer Durable Object exposes OAuth/session and guarded execution RPC methods", () => {
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
   const ctx = contextFixture();
   const instance = new LiveLedger(ctx, {
@@ -36,6 +36,14 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
     "admitOAuthStart", "createOAuthTransaction", "consumeOAuthTransaction",
     "createReviewerSession", "resolveReviewerSession", "touchReviewerSession",
     "revokeReviewerSession"
+  ]) assert.equal(typeof instance[method], "function");
+  for (const method of [
+    "createExecutionIntent", "approveExecutionIntent", "rejectExecutionIntent",
+    "claimExecutionSubmission", "recordExecutionSubmissionOutcome",
+    "recordExecutionReconciliation", "freezeExecutionScope",
+    "recoverAbandonedExecutionSubmissions", "activateExecutionOperatorKillSwitch",
+    "claimExecutionCancellation", "recordExecutionCancellationOutcome",
+    "recordExecutionCancellationVerification"
   ]) assert.equal(typeof instance[method], "function");
   for (const method of [
     "createIntent", "approveIntent", "claimSubmission", "recordSubmissionOutcome",
