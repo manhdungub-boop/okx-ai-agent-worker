@@ -86,3 +86,9 @@ test("Live accounting identity migration requires the legacy ledger account to b
  const r=await unsafe.handler(new Request("https://preview.invalid/api/live/execution/accounting/sync",{method:"POST",headers:{origin:"https://preview.invalid","content-type":"application/json","x-csrf-token":csrf},body:"{}"}));
  const body=await r.json();assert.equal(r.status,503);assert.equal(body.diagnosticCode,"LIVE_ACCOUNT_IDENTITY_MISMATCH");assert.equal(unsafe.state.equitySyncCalls,0);
 });
+
+test("Live accounting sync rejects a dedicated key that differs from the persisted ledger account identity",async()=>{
+ const mismatch=fixture({initialAccountIdentity:"999999999999999999"});
+ const r=await mismatch.handler(new Request("https://preview.invalid/api/live/execution/accounting/sync",{method:"POST",headers:{origin:"https://preview.invalid","content-type":"application/json","x-csrf-token":csrf},body:"{}"}));
+ const body=await r.json();assert.equal(r.status,503);assert.equal(body.diagnosticCode,"LIVE_ACCOUNT_IDENTITY_MISMATCH");assert.equal(mismatch.state.equitySyncCalls,0);
+});
