@@ -78,7 +78,8 @@ test("Live reviewer Durable Object exposes OAuth/session and guarded execution R
   ]) assert.equal(typeof instance[method], "function");
   for (const method of [
     "createIntent", "approveIntent", "claimSubmission", "recordSubmissionOutcome",
-    "claimCancellation", "freezeScope", "alarm", "fetch"
+    "claimCancellation", "freezeScope", "getExecutionAccountIdentity",
+    "bindExecutionAccountIdentity", "alarm", "fetch"
   ]) assert.equal(method in instance, false);
 });
 
