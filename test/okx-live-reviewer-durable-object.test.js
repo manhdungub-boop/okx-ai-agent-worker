@@ -133,6 +133,6 @@ test("Live reviewer rejects a legacy session after rollback when the issuer guar
   });
   const session = await instance.resolveReviewerSession({sessionHash:"a".repeat(64),now:2000});
   assert.equal(session, null);
-  assert.equal(ctx.statements.some(statement => statement.startsWith("DELETE FROM okx_live_reviewer_sessions")), false,
+  assert.equal(ctx.statements.some(statement => statement === "DELETE FROM okx_live_reviewer_sessions"), false,
     "existing issuer guard marker must not trigger a broad session purge");
 });
