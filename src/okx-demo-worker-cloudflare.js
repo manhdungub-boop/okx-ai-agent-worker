@@ -13,6 +13,8 @@ import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironment
 import { createOkxLiveExecutionAccountingHandler } from "./okx-live-execution-accounting-handler.js";
 import { createOkxLiveExecutionPreviewStatusHandler } from "./okx-live-execution-preview-handler.js";
 import { runOkxLiveAccountingCron } from "./okx-live-accounting-cron.js";
+import { runOkxLiveExecutionMonitorCron } from "./okx-live-execution-monitor-cron.js";
+import { createOkxLiveExecutionMonitorCronAuthHandler } from "./okx-live-execution-monitor-cron-auth.js";
 import { createOkxLiveAccountingCronAuthHandler } from "./okx-live-accounting-cron-auth.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
@@ -161,6 +163,9 @@ async function handleLiveExecutionPreviewStatus(request, env) {
 }
 
 const handleInternalLiveAccountingCron = createOkxLiveAccountingCronAuthHandler({ runCron: runOkxLiveAccountingCron });
+const handleInternalLiveExecutionMonitorCron = createOkxLiveExecutionMonitorCronAuthHandler({
+  runCron: env => runOkxLiveExecutionMonitorCron(env)
+});
 
 const wrappedWorker = {
   async fetch(request, env, ctx) {
@@ -177,6 +182,7 @@ const wrappedWorker = {
       });
     }
     if (url.pathname === "/api/internal/live/accounting/cron") return handleInternalLiveAccountingCron(request, env);
+    if (url.pathname === "/api/internal/live/execution/reconcile/cron") return handleInternalLiveExecutionMonitorCron(request, env);
     if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
     if (url.pathname === "/api/live/execution/preview/status") return handleLiveExecutionPreviewStatus(request, env);
