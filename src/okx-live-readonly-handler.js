@@ -57,7 +57,7 @@ export function createOkxLiveReadOnlyAccountHandler({
     if (!reviewer || !Array.isArray(reviewer.roles) || !reviewer.roles.includes("reviewer")) {
       return json(401, { error: "REVIEWER_AUTHENTICATION_REQUIRED" });
     }
-    const keys = ["OKX_LIVE_API_KEY", "OKX_LIVE_SECRET_KEY", "OKX_LIVE_PASSPHRASE"];
+    const keys = ["OKX_LIVE_READONLY_API_KEY", "OKX_LIVE_READONLY_SECRET_KEY", "OKX_LIVE_READONLY_PASSPHRASE"];
     if (!env || keys.some(key => !text(env[key]))) {
       return json(503, { error: "LIVE_ACCOUNT_READ_UNAVAILABLE", diagnosticCode: "LIVE_CREDENTIALS_MISSING" });
     }
@@ -68,9 +68,9 @@ export function createOkxLiveReadOnlyAccountHandler({
     try {
       const signer = signerFactory({
         mode: "live", readOnly: true,
-        apiKey: env.OKX_LIVE_API_KEY,
-        secretKey: env.OKX_LIVE_SECRET_KEY,
-        passphrase: env.OKX_LIVE_PASSPHRASE,
+        apiKey: env.OKX_LIVE_READONLY_API_KEY,
+        secretKey: env.OKX_LIVE_READONLY_SECRET_KEY,
+        passphrase: env.OKX_LIVE_READONLY_PASSPHRASE,
         cryptoProvider, clock
       });
       const client = clientFactory({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
@@ -149,7 +149,7 @@ export function createOkxLiveCredentialEnvironmentDiagnosticHandler({
     if (!reviewer || !Array.isArray(reviewer.roles) || !reviewer.roles.includes("reviewer")) {
       return json(401, { error: "REVIEWER_AUTHENTICATION_REQUIRED" });
     }
-    const live = { apiKey: env?.OKX_LIVE_API_KEY, secretKey: env?.OKX_LIVE_SECRET_KEY, passphrase: env?.OKX_LIVE_PASSPHRASE };
+    const live = { apiKey: env?.OKX_LIVE_READONLY_API_KEY, secretKey: env?.OKX_LIVE_READONLY_SECRET_KEY, passphrase: env?.OKX_LIVE_READONLY_PASSPHRASE };
     const demo = { apiKey: env?.OKX_DEMO_API_KEY, secretKey: env?.OKX_DEMO_SECRET_KEY, passphrase: env?.OKX_DEMO_PASSPHRASE };
     const complete = credentials => Object.values(credentials).every(value => text(value));
     const diagnostics = {};
