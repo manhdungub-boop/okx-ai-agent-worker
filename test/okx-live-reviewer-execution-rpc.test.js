@@ -158,6 +158,21 @@ test("every unreviewed Live execution-ledger RPC rejects missing, wrong, and unc
   } finally { db.close(); }
 });
 
+test("Live cancellation RPCs require a valid reviewer session", async () => {
+  const {db,instance}=await makeReviewer();
+  try {
+    const unauthenticated = [
+      ["claimExecutionCancellation",{intentId:"missing-session"}],
+      ["recordExecutionCancellationOutcome",{intentId:"missing-session"}],
+      ["recordExecutionCancellationVerification",{intentId:"missing-session"}]
+    ];
+    for (const [name,input] of unauthenticated) {
+      await assert.rejects(instance[name](input),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/,name+" must reject a missing session");
+      await assert.rejects(instance[name]({...input,sessionSecret:"B".repeat(43)}),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/,name+" must reject an invalid session");
+    }
+  } finally { db.close(); }
+});
+
 test("operator emergency STOP RPC requires a valid reviewer session and blocks Live intents",async()=>{
  const {db,instance}=await makeReviewer();
  try {
