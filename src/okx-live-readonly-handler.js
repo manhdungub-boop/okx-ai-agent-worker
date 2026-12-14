@@ -74,11 +74,23 @@ export function createOkxLiveReadOnlyAccountHandler({
         cryptoProvider, clock
       });
       const client = clientFactory({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
-      // Read every fixed GET endpoint and retain only sanitized per-endpoint
-      // diagnostics. Promise.all previously exposed only the first rejection,
-      // hiding whether other independently signed reads succeeded.
+      // Verify the dedicated key's actual OKX permission before reading any other
+      // account data. A key with Trade or Withdraw scope is not accepted as read-only.
+      const config = await readStep("ACCOUNT_CONFIG", client.getAccountConfig());
+      const valid = value => value?.source === "OKX_LIVE_PRIVATE_READ" &&
+        value.mode === "live" && value.readOnly === true && Array.isArray(value.data);
+      if (!valid(config) || config.data.length !== 1) {
+        throw new Error("LIVE_ACCOUNT_READ_RESPONSE_INVALID");
+      }
+      const permissions = summarizeOkxApiKeyPermissions(config.data[0].perm);
+      if (!permissions.verified || !permissions.read || permissions.trade || permissions.withdraw) {
+        return json(503, {
+          error: "LIVE_ACCOUNT_READ_UNAVAILABLE",
+          diagnosticCode: "LIVE_READONLY_KEY_PERMISSION_INVALID",
+          apiKeyPermissions: permissions
+        });
+      }
       const reads = [
-        ["ACCOUNT_CONFIG", () => client.getAccountConfig()],
         ["BALANCE", () => client.getBalance()],
         ["POSITIONS", () => client.getPositions()],
         ["POSITION_RISK", () => client.getAccountPositionRisk()]
@@ -99,7 +111,6 @@ export function createOkxLiveReadOnlyAccountHandler({
         });
       }
       const values = Object.fromEntries(settled.map(item => [item.name, item.value]));
-      const config = values.ACCOUNT_CONFIG;
       const balance = values.BALANCE;
       const positions = values.POSITIONS;
       const risk = values.POSITION_RISK;
@@ -113,7 +124,7 @@ export function createOkxLiveReadOnlyAccountHandler({
       return json(200, {
         status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false,
         observedAt: now, positionMode: config.data[0].posMode,
-        apiKeyPermissions: summarizeOkxApiKeyPermissions(config.data[0].perm),
+        apiKeyPermissions: permissions,
         balanceAssetCount: balance.data[0].details.length,
         positionsCount: positions.data.length,
         riskPositionCount: risk.data[0].posData.length
