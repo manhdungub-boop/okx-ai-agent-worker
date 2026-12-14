@@ -125,7 +125,7 @@ test("Live reviewer session issuance requires the trusted Worker internal capabi
 
 
 test("Live reviewer rejects a legacy session after rollback when the issuer guard marker already exists", async () => {
-  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => 2000);
   const ctx = rollbackContextFixture();
   const instance = new LiveLedger(ctx, {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
@@ -133,6 +133,8 @@ test("Live reviewer rejects a legacy session after rollback when the issuer guar
   });
   const session = await instance.resolveReviewerSession({sessionHash:"a".repeat(64),now:2000});
   assert.equal(session, null);
+  assert.equal(await instance.touchReviewerSession({sessionHash:"a".repeat(64)}), null,
+    "rollback-issued legacy session must also be rejected during refresh");
   assert.equal(ctx.statements.some(statement => statement === "DELETE FROM okx_live_reviewer_sessions"), false,
     "existing issuer guard marker must not trigger a broad session purge");
 });
