@@ -34,11 +34,10 @@ export function createOkxLiveExecutionMonitorCronAuthHandler({ runCron } = {}) {
     let result;
     try { result = await runCron(env); }
     catch (error) {
-      const code = /^[A-Z0-9_]{1,64}$/.test(error?.message ?? "")
-        ? error.message : "LIVE_EXECUTION_MONITOR_CRON_FAILED";
+      // Never echo upstream or thrown messages; they may contain account data.
       return json({
         status: "FAILED", mode: "live", readOnly: true,
-        exchangeOrderWrites: false, error: code
+        exchangeOrderWrites: false, error: "LIVE_EXECUTION_MONITOR_CRON_FAILED"
       }, 503);
     }
     if (!result || !["RECONCILED", "NOT_DUE", "ATTENTION_REQUIRED"].includes(result.status) ||
