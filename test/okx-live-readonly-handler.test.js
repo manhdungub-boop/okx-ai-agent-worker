@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { createOkxLiveReadOnlyAccountHandler, createOkxLiveCredentialEnvironmentDiagnosticHandler } from "../src/okx-live-readonly-handler.js";
 
 const env = {
-  OKX_LIVE_API_KEY: "key",
-  OKX_LIVE_SECRET_KEY: "secret",
-  OKX_LIVE_PASSPHRASE: "pass"
+  OKX_LIVE_READONLY_API_KEY: "readonly-key",
+  OKX_LIVE_READONLY_SECRET_KEY: "readonly-secret",
+  OKX_LIVE_READONLY_PASSPHRASE: "readonly-pass",
+  // Distinct legacy credentials prove the handler never falls back to them.
+  OKX_LIVE_API_KEY: "legacy-live-key",
+  OKX_LIVE_SECRET_KEY: "legacy-live-secret",
+  OKX_LIVE_PASSPHRASE: "legacy-live-pass"
 };
 const reviewer = { subject: "reviewer", roles: ["reviewer"] };
 const tagged = data => ({
@@ -58,17 +62,23 @@ test("Live account health returns a minimal read-only snapshot", async () => {
   assert.equal(JSON.stringify(body).includes("BTC-USDT-SWAP"), false);
   assert.equal(signerOptions.mode, "live");
   assert.equal(signerOptions.readOnly, true);
+  assert.equal(signerOptions.apiKey, "readonly-key");
+  assert.equal(signerOptions.secretKey, "readonly-secret");
+  assert.equal(signerOptions.passphrase, "readonly-pass");
   assert.equal(clientOptions.mode, "live");
   assert.equal(clientOptions.readOnly, true);
 });
 
 test("Live account health fails closed when credentials are missing", async () => {
   const handler = createOkxLiveReadOnlyAccountHandler({
-    env: { OKX_LIVE_API_KEY: "key" },
-    authenticateRequest: async () => reviewer
+    env: { OKX_LIVE_API_KEY: "legacy-key", OKX_LIVE_SECRET_KEY: "legacy-secret", OKX_LIVE_PASSPHRASE: "legacy-pass" },
+    authenticateRequest: async () => reviewer,
+    signerFactory: () => { throw new Error("SIGNER_MUST_NOT_BE_CREATED"); }
   });
   const response = await handler(new Request("https://preview.invalid/api/live/account/health"));
+  const body = await response.json();
   assert.equal(response.status, 503);
+  assert.equal(body.diagnosticCode, "LIVE_CREDENTIALS_MISSING");
 });
 
 test("Live account health rejects non-GET methods", async () => {
@@ -110,7 +120,8 @@ test("Live credential environment diagnostic performs only reviewer-authenticate
   const signerOptions = [];
   const handler = createOkxLiveCredentialEnvironmentDiagnosticHandler({
     env: {
-      OKX_LIVE_API_KEY: "live-key", OKX_LIVE_SECRET_KEY: "live-secret", OKX_LIVE_PASSPHRASE: "live-pass",
+      OKX_LIVE_READONLY_API_KEY: "readonly-live-key", OKX_LIVE_READONLY_SECRET_KEY: "readonly-live-secret", OKX_LIVE_READONLY_PASSPHRASE: "readonly-live-pass",
+      OKX_LIVE_API_KEY: "legacy-live-key", OKX_LIVE_SECRET_KEY: "legacy-live-secret", OKX_LIVE_PASSPHRASE: "legacy-live-pass",
       OKX_DEMO_API_KEY: "demo-key", OKX_DEMO_SECRET_KEY: "demo-secret", OKX_DEMO_PASSPHRASE: "demo-pass"
     },
     authenticateRequest: async () => reviewer,
@@ -145,6 +156,10 @@ test("Live credential environment diagnostic performs only reviewer-authenticate
   assert.deepEqual(seen.map(item => item.simulatedTrading), ["1", "0", "1"]);
   assert.ok(seen.every(item => item.method === "GET" && item.url.endsWith("/api/v5/account/config")));
   assert.ok(signerOptions.every(item => item.mode === "live" && item.readOnly === true));
+  assert.deepEqual(signerOptions.slice(1).map(item => [item.apiKey, item.secretKey, item.passphrase]), [
+    ["readonly-live-key", "readonly-live-secret", "readonly-live-pass"],
+    ["readonly-live-key", "readonly-live-secret", "readonly-live-pass"]
+  ]);
   assert.equal(JSON.stringify(body).includes("live-secret"), false);
   assert.equal(JSON.stringify(body).includes("demo-secret"), false);
 });
