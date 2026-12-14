@@ -1,5 +1,7 @@
 const PREVIEW_PATH = "/api/internal/live/execution/reconcile/cron";
-const ALLOWED_PREVIEW_HOST = /^(?:okx-ai-agent-preview|(?:[a-f0-9]{8}|preview-[a-z0-9-]+)-okx-ai-agent-preview)\.okx-ai-agent-preview\.workers\.dev$/;
+// Cloudflare branch Preview hostnames retain the branch prefix (for example,
+// preview-... or feat-...). Keep the worker suffix and endpoint path exact.
+const ALLOWED_PREVIEW_HOST = /^(?:okx-ai-agent-preview|(?:[a-f0-9]{8}|(?:preview|feat|fix)-[a-z0-9-]+)-okx-ai-agent-preview)\.okx-ai-agent-preview\.workers\.dev$/;
 
 function fail(code) { throw new Error(code); }
 
