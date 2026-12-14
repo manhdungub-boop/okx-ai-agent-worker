@@ -567,7 +567,9 @@ export function createOkxLiveOrderReconciler({
       if(ocoChildren) {
         await recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,algo,proposal,parentOrder:order,
           riskSnapshotTimestamp:riskState.accountSnapshotTimestamp,now:clock()});
-        // The final child reads may take long enough to age the position snapshot.
+      }
+      if(ocoChildren || protectionVerified) {
+        // Final OCO reads can take long enough to age the position snapshot.
         // Revalidate at commit time so the ledger cannot accept stale evidence.
         commitNow=clock();
         if(!Number.isSafeInteger(commitNow)||commitNow<now||
