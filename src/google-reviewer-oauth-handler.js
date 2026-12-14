@@ -1,3 +1,4 @@
+import { isValidOkxLiveInternalRpcCapability } from "./okx-live-internal-rpc-capability.js";
 const __name = (fn) => fn;
 import { createPkceTransaction, exchangeGoogleAuthorizationCode, probeGoogleTokenEndpoint } from "./google-reviewer-oauth-pkce.js";
 var DEFAULT_TX_COOKIE = "__Host-okx_oauth_tx";
@@ -137,6 +138,7 @@ async function admissionBucket(request, cryptoProvider, clientSecret) {
 __name(admissionBucket, "admissionBucket");
 function createGoogleReviewerOAuthHandler({
   env,
+  reviewerSessionIssuerCapability,
   executionLedger,
   authenticateGoogle,
   fetchImpl = globalThis.fetch,
@@ -154,6 +156,7 @@ function createGoogleReviewerOAuthHandler({
   const SUB_DIAGNOSTIC_COOKIE = cookieNames.subDiagnostic || DEFAULT_SUB_DIAGNOSTIC_COOKIE;
   const SESSION_COOKIE = cookieNames.session || DEFAULT_SESSION_COOKIE;
   const CSRF_COOKIE = cookieNames.csrf || DEFAULT_CSRF_COOKIE;
+  if (routePrefix === "/auth/google/live" && !isValidOkxLiveInternalRpcCapability(reviewerSessionIssuerCapability)) throw new Error("LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED");
   if (typeof routePrefix !== "string" || !/^\/auth\/google(?:\/[a-z0-9-]+)?$/.test(routePrefix) ||
       typeof originEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(originEnvName) ||
       typeof clientIdEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(clientIdEnvName) ||
@@ -414,7 +417,7 @@ function createGoogleReviewerOAuthHandler({
         now,
         absoluteExpiresAt,
         idleExpiresAt
-      });
+      }, routePrefix === "/auth/google/live" ? reviewerSessionIssuerCapability : undefined);
       return redirect(origin + "/", [
         SESSION_COOKIE + "=" + sessionSecret + "; Path=/; Max-Age=43200; Secure; HttpOnly; SameSite=Lax",
         CSRF_COOKIE + "=" + csrfToken + "; Path=/; Max-Age=43200; Secure; SameSite=Strict",
