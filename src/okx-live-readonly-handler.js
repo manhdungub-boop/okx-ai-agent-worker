@@ -114,8 +114,6 @@ export function createOkxLiveReadOnlyAccountHandler({
       const balance = values.BALANCE;
       const positions = values.POSITIONS;
       const risk = values.POSITION_RISK;
-      const valid = value => value?.source === "OKX_LIVE_PRIVATE_READ" &&
-        value.mode === "live" && value.readOnly === true && Array.isArray(value.data);
       if (!valid(config) || !valid(balance) || !valid(positions) || !valid(risk) ||
           config.data.length !== 1 || !Array.isArray(balance.data[0]?.details) ||
           !Array.isArray(risk.data[0]?.posData)) {
