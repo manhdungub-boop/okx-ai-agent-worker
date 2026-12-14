@@ -10,8 +10,9 @@ function fail(code) { throw new Error(code); }
 
 /**
  * Isolated Preview-only Live reconciliation runner.
- * It constructs only a GET-only OKX client and a runtime with writeEnabled=false.
- * This function does not register routes, Cron triggers, or deploy configuration.
+ * It uses a dedicated read-only OKX API key, a GET-only client and a runtime
+ * with writeEnabled=false. This function does not register routes, Cron
+ * triggers, or deploy configuration.
  */
 export async function runOkxLiveExecutionMonitorCron(
   env,
@@ -45,13 +46,15 @@ export async function runOkxLiveExecutionMonitorCron(
       typeof clientFactory !== "function" || typeof publicClientFactory !== "function" ||
       typeof runtimeFactory !== "function") fail("LIVE_EXECUTION_MONITOR_DEPENDENCIES_INVALID");
 
+  // Never fall back to the general Live API key, which may carry trade scope.
+  // The dedicated read-only key is provisioned separately in Preview.
   const credentials = {
-    apiKey: env?.OKX_LIVE_API_KEY,
-    secretKey: env?.OKX_LIVE_SECRET_KEY,
-    passphrase: env?.OKX_LIVE_PASSPHRASE
+    apiKey: env?.OKX_LIVE_READONLY_API_KEY,
+    secretKey: env?.OKX_LIVE_READONLY_SECRET_KEY,
+    passphrase: env?.OKX_LIVE_READONLY_PASSPHRASE
   };
   if (Object.values(credentials).some(value => typeof value !== "string" || !value.trim())) {
-    fail("LIVE_CREDENTIALS_MISSING");
+    fail("LIVE_READ_ONLY_CREDENTIALS_MISSING");
   }
 
   const signer = signerFactory({
