@@ -54,26 +54,43 @@ async function verifyCumulativeFills({accountClient,order,proposal,now}) {
     if(result.data.length===0) { complete=true; break; }
     let oldestBillId=null,oldestTimestamp=null;
     for(const row of result.data) {
+      // Validate the exchange cursor before attribution. OKX block trades can
+      // predate this parent and omit ordId/clOrdId, but populated identities
+      // and trade IDs must still be checked across the creation boundary.
       if(!row||row.instType!=="SWAP"||row.instId!==proposal.instrumentId||
           typeof row.billId!=="string"||!(/^\d{1,24}$/).test(row.billId)||
-          typeof row.tradeId!=="string"||!row.tradeId||
+          typeof row.ts!=="string"||!(/^\d{13}$/).test(row.ts)) fail("ORDER_FILL_HISTORY_ROW_INVALID");
+      const bill=BigInt(row.billId),timestamp=Number(row.ts);
+      if(seenBills.has(row.billId)||
+          (priorBillId!==null&&bill>=priorBillId)||(priorTimestamp!==null&&timestamp>priorTimestamp)) fail("ORDER_FILL_HISTORY_ORDER_INVALID");
+      seenBills.add(row.billId);
+      priorBillId=bill;priorTimestamp=timestamp;
+      oldestBillId=row.billId;oldestTimestamp=timestamp;
+      const hasTradeId=typeof row.tradeId==="string"&&row.tradeId.length>0;
+      if(row.tradeId!==undefined&&row.tradeId!==""&&!hasTradeId) fail("ORDER_FILL_HISTORY_ROW_INVALID");
+      if(hasTradeId) {
+        if(seenTrades.has(row.tradeId)) fail("ORDER_FILL_HISTORY_ORDER_INVALID");
+        seenTrades.add(row.tradeId);
+      }
+      if(timestamp<createdAt) {
+        if(typeof row.ordId==="string"&&row.ordId===order.ordId) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+        if(row.clOrdId!==undefined&&row.clOrdId!==""&&typeof row.clOrdId!=="string") fail("ORDER_FILL_HISTORY_ROW_INVALID");
+        if(typeof row.clOrdId==="string"&&row.clOrdId===(order.clOrdId||proposal.clientOrderId)) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+        if(row.ordId!==undefined&&row.ordId!==""&&
+            (typeof row.ordId!=="string"||!(/^\d{1,24}$/).test(row.ordId))) fail("ORDER_FILL_HISTORY_ROW_INVALID");
+        continue;
+      }
+      if(!hasTradeId||
           typeof row.ordId!=="string"||!(/^\d{1,24}$/).test(row.ordId)||
-          typeof row.ts!=="string"||!(/^\d{13}$/).test(row.ts)||
           !DECIMAL.test(row.fillSz)||compareDecimal(row.fillSz,"0")<=0||
           !DECIMAL.test(row.fillPx)||compareDecimal(row.fillPx,"0")<=0||
           !["buy","sell"].includes(row.side)||!["long","short","net"].includes(row.posSide)) fail("ORDER_FILL_HISTORY_ROW_INVALID");
-      const bill=BigInt(row.billId),timestamp=Number(row.ts);
-      if(seenBills.has(row.billId)||seenTrades.has(row.tradeId)||
-          (priorBillId!==null&&bill>=priorBillId)||(priorTimestamp!==null&&timestamp>priorTimestamp)) fail("ORDER_FILL_HISTORY_ORDER_INVALID");
-      seenBills.add(row.billId);seenTrades.add(row.tradeId);
-      priorBillId=bill;priorTimestamp=timestamp;
-      oldestBillId=row.billId;oldestTimestamp=timestamp;
-      if(row.posSide===order.posSide && timestamp>=createdAt && row.ordId!==order.ordId) {
+      if(row.posSide===order.posSide && row.ordId!==order.ordId) {
         relatedFills.push(Object.freeze({ordId:row.ordId,tradeId:row.tradeId,side:row.side,posSide:row.posSide,timestamp}));
       }
       if(row.ordId===order.ordId) {
         if(row.side!==order.side||row.posSide!==order.posSide||
-            (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))||timestamp<createdAt) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
+            (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
         if(timestamp>now) fail("ORDER_FILL_HISTORY_FROM_FUTURE");
         total=addDecimal(total,row.fillSz);
       }
