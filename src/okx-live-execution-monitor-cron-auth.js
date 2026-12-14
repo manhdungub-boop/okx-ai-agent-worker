@@ -51,13 +51,13 @@ export function createOkxLiveExecutionMonitorCronAuthHandler({ runCron } = {}) {
       }, 503);
     }
     const attentionRequired = result.status === "ATTENTION_REQUIRED";
-    return json(attentionRequired ? 503 : 200, {
+    return json({
       status: result.status,
       mode: "live",
       readOnly: true,
       exchangeOrderWrites: false,
       checked: result.checked,
       attentionRequired
-    });
+    }, attentionRequired ? 503 : 200);
   };
 }
