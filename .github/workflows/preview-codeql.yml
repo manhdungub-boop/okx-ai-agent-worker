@@ -1,6 +1,7 @@
 name: Preview CodeQL Security Scan
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - "preview/**"
@@ -14,7 +15,6 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/preview-codeql.yml"
-
   pull_request:
     branches:
       - "main"
