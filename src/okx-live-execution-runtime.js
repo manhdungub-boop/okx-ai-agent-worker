@@ -57,9 +57,14 @@ export function createOkxLiveExecutionRuntime({
       fail(approval.code || "LIVE_APPROVAL_POLICY_REQUIRED");
     }
     if (stablePolicyValue(policy) !== stablePolicyValue(approval.policy)) fail("LIVE_APPROVED_POLICY_MISMATCH");
-    // Use the loader's immutable snapshot for every downstream risk check.
-    policy = approval.policy;
-    approvedPolicy = approval.policy;
+    // Apply validated tighter runtime caps to every downstream risk check.
+    const effectivePolicy = Object.freeze({
+      ...approval.policy,
+      maxLeverage,
+      maxMarketDataAgeMs
+    });
+    policy = effectivePolicy;
+    approvedPolicy = effectivePolicy;
     // A caller-supplied calendar/window could reset daily or weekly loss caps.
     if (timezone !== "Asia/Ho_Chi_Minh" || typeof getRiskWindow === "function") {
       fail("LIVE_APPROVED_RISK_WINDOW_REQUIRED");
@@ -144,7 +149,7 @@ export function createOkxLiveExecutionRuntime({
     });
   }
   return Object.freeze({
-    mode: "live", writeEnabled, getRiskWindow: trustedRiskWindow,
+    mode: "live", writeEnabled, approvedPolicy, getRiskWindow: trustedRiskWindow,
     ledger, getRiskMetrics, getRiskState, reconciler,
     syncEquitySnapshot, syncPnlHistory, syncPnlHistoryIncremental,
     getStatus,

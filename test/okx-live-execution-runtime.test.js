@@ -104,6 +104,11 @@ test("Write-enabled Live runtime rejects untrusted calendar and looser runtime l
  assert.throws(()=>fixture({...base,timezone:"UTC"}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
  assert.throws(()=>fixture({...base,getRiskWindow:async()=>({dayStart:0,weekStart:0,now:1800000000000})}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
  for (const overrides of [{maxLeverage:3},{maxMarketDataAgeMs:30001},{maxAccountSnapshotAgeMs:5001},{maxSnapshotAgeMs:5001},{approvalTtlMs:60001}]) assert.throws(()=>fixture({...base,...overrides}),/LIVE_RUNTIME_RISK_LIMIT_OVERRIDE/);
+ const tightened=fixture({...base,maxLeverage:1,maxMarketDataAgeMs:5000});
+ assert.equal(tightened.approvedPolicy.maxLeverage,1);
+ assert.equal(tightened.approvedPolicy.maxMarketDataAgeMs,5000);
+ assert.equal(tightened.approvedPolicy.dailyLossLimitUsdt,1);
+ assert.equal(Object.isFrozen(tightened.approvedPolicy),true);
 });
 
 test("Live runtime refuses submission while the durable account freeze is active",async()=>{
