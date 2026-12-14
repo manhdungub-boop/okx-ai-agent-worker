@@ -1,0 +1,25 @@
+name: live-monitor-sandbox-config
+
+on:
+  push:
+    branches:
+      - feat/live-readonly-reconciliation-cron-v1-20261214
+  pull_request:
+    branches:
+      - feat/live-readonly-reconciliation-cron-v1-20261214
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-config-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check src/okx-live-execution-monitor-sandbox.js
+      - run: npx wrangler deploy --dry-run --config wrangler.live-execution-monitor-sandbox.jsonc
