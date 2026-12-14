@@ -37,7 +37,7 @@ export function createOkxLiveExecutionAccountingHandler({
   if(request.method==="GET"&&url.pathname==="/api/live/execution/accounting/status"){
    try{
     const [freeze,baseline,latest,streams]=await Promise.all([ledger.getFreeze(),ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()]);
-    const credentialsPresent=[env?.OKX_LIVE_API_KEY,env?.OKX_LIVE_SECRET_KEY,env?.OKX_LIVE_PASSPHRASE].every(text);
+    const credentialsPresent=[env?.OKX_LIVE_READONLY_API_KEY,env?.OKX_LIVE_READONLY_SECRET_KEY,env?.OKX_LIVE_READONLY_PASSPHRASE].every(text);
     const riskPolicy=loadOkxLivePreviewRiskPolicy(env?.OKX_LIVE_RISK_POLICY_JSON);
     const summary=summarizeStreams(streams);
     return json(200,{status:"ACCOUNTING_STATUS",mode:"live",readOnly:true,writeEnabled:false,exchangeOrderWrites:false,orderRoutesEnabled:false,credentialsPresent,riskPolicyConfigured:riskPolicy.valid,riskPolicyStatus:riskPolicy.valid?riskPolicy.status:"NOT_CONFIGURED_OR_INVALID",riskPolicyExecutable:false,riskPolicySummary:riskPolicy.valid?riskPolicy.summary:null,riskPolicyDiagnostic:riskPolicy.valid?null:riskPolicy.code,riskWindowTimezoneConfigured:text(env?.OKX_LIVE_RISK_WINDOW_TIMEZONE),frozen:freeze?.frozen!==false,equityBaseline:baseline?{equityUsdt:baseline.equityUsdt,occurredAt:baseline.occurredAt}:null,latestEquitySnapshotAt:latest??null,pnlImportStreams:summary,completedPnlStreams:summary.filter(x=>x.complete).length,csrfToken:reviewer.csrfToken});
@@ -62,14 +62,41 @@ export function createOkxLiveExecutionAccountingHandler({
   const declared=Number(request.headers.get("content-length")||"0");if(Number.isFinite(declared)&&declared>1024)return json(413,{error:"REQUEST_BODY_TOO_LARGE"});
   let body={};try{const raw=await request.text();if(raw.length>1024)return json(413,{error:"REQUEST_BODY_TOO_LARGE"});body=raw?JSON.parse(raw):{};}catch{return json(400,{error:"REQUEST_BODY_INVALID"});}
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length!==0)return json(400,{error:"REQUEST_OPTIONS_NOT_SUPPORTED"});
-  const keys=["OKX_LIVE_API_KEY","OKX_LIVE_SECRET_KEY","OKX_LIVE_PASSPHRASE"];
+  const keys=["OKX_LIVE_READONLY_API_KEY","OKX_LIVE_READONLY_SECRET_KEY","OKX_LIVE_READONLY_PASSPHRASE"];
   if(!env||keys.some(key=>!text(env[key])))return json(503,{error:"LIVE_ACCOUNTING_UNAVAILABLE",diagnosticCode:"LIVE_CREDENTIALS_MISSING"});
   const now=clock();if(!Number.isSafeInteger(now)||now<=0)return json(503,{error:"LIVE_ACCOUNTING_UNAVAILABLE",diagnosticCode:"CLOCK_INVALID"});
   try{
-   const signer=signerFactory({mode:"live",readOnly:true,apiKey:env.OKX_LIVE_API_KEY,secretKey:env.OKX_LIVE_SECRET_KEY,passphrase:env.OKX_LIVE_PASSPHRASE,cryptoProvider,clock});
+   const signer=signerFactory({mode:"live",readOnly:true,apiKey:env.OKX_LIVE_READONLY_API_KEY,secretKey:env.OKX_LIVE_READONLY_SECRET_KEY,passphrase:env.OKX_LIVE_READONLY_PASSPHRASE,cryptoProvider,clock});
    const accountClient=clientFactory({mode:"live",readOnly:true,signer,fetchImpl,timeoutMs:5000});
+   const accountConfig=await accountClient.getAccountConfig();
+   if(accountConfig?.source!=="OKX_LIVE_PRIVATE_READ"||accountConfig.mode!=="live"||accountConfig.readOnly!==true||!Array.isArray(accountConfig.data)||accountConfig.data.length!==1||accountConfig.data[0]?.perm!=="read_only")fail("LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");
+   const accountUid=accountConfig.data[0]?.uid;
+   if(typeof accountUid!=="string"||!/^\d{1,24}$/.test(accountUid))fail("LIVE_ACCOUNT_IDENTITY_UNVERIFIED");
+   const storedIdentity=await ledger.getAccountIdentity();
+   const [priorBaseline,priorLatest,priorStreams]=await Promise.all([
+    ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()
+   ]);
+   const ledgerHasAccountingData=Boolean(priorBaseline||priorLatest||(Array.isArray(priorStreams)&&priorStreams.length>0));
+   if(storedIdentity){
+    if(storedIdentity.accountUid!==accountUid)fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
+   }else if(ledgerHasAccountingData){
+    // A populated, unbound ledger must be compared with the legacy account that
+    // produced its history. Both probes are GET /account/config only.
+    const legacyCredentials={apiKey:env.OKX_LIVE_API_KEY,secretKey:env.OKX_LIVE_SECRET_KEY,passphrase:env.OKX_LIVE_PASSPHRASE};
+    if(!Object.values(legacyCredentials).every(text))fail("LIVE_ACCOUNT_IDENTITY_UNVERIFIED");
+    const legacySigner=signerFactory({mode:"live",readOnly:true,...legacyCredentials,cryptoProvider,clock});
+    const legacyClient=clientFactory({mode:"live",readOnly:true,signer:legacySigner,fetchImpl,timeoutMs:5000});
+    const legacyConfig=await legacyClient.getAccountConfig();
+    if(legacyConfig?.source!=="OKX_LIVE_PRIVATE_READ"||legacyConfig.mode!=="live"||legacyConfig.readOnly!==true||
+      !Array.isArray(legacyConfig.data)||legacyConfig.data.length!==1||legacyConfig.data[0]?.perm!=="read_only"||
+      legacyConfig.data[0]?.uid!==accountUid)fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
+    await ledger.bindAccountIdentity({accountUid,legacyAccountUid:legacyConfig.data[0].uid});
+   }else{
+    // A genuinely empty ledger has no prior account history to migrate. Bind it
+    // directly to the dedicated key, without requiring obsolete legacy secrets.
+    await ledger.bindAccountIdentity({accountUid});
+   }
    const equity=await equitySync({mode:"live",accountClient,ledger,clock});
-   const priorStreams=await ledger.getStrategyImportStreams();
    const requiredStreams=["okx_live_fills:BTC-USDT-SWAP","okx_live_fills:ETH-USDT-SWAP","okx_live_funding:BTC-USDT-SWAP","okx_live_funding:ETH-USDT-SWAP"];
    const initialHistoryComplete=requiredStreams.every(key=>priorStreams.some(item=>item.streamKey===key&&item.complete===true));
    const pnl=initialHistoryComplete

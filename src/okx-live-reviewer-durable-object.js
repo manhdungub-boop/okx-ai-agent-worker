@@ -56,6 +56,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         if (typeof executionScopeId !== "string" || !/^okx-live-execution-[a-z0-9-]{1,96}$/.test(executionScopeId)) {
           fail("INVALID_LIVE_EXECUTION_SCOPE");
         }
+        this.executionScopeId = executionScopeId;
         this.executionLedger = new OkxLiveExecutionLedger(ctx, {
           scopeId: executionScopeId,
           cryptoProvider: globalThis.crypto,
@@ -279,6 +280,35 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       });
     }
     async getExecutionRiskMetrics(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getRiskMetrics(input); }
+    async getExecutionAccountIdentity(capability) {
+      this.#assertInternalRpcCapability(capability);
+      await this.#getExecutionLedger();
+      const key = "live_account_uid:" + this.executionScopeId;
+      const row = this.ctx.storage.sql.exec("SELECT value FROM okx_live_reviewer_meta WHERE key = ?", key).toArray()[0];
+      if (!row) return null;
+      let parsed;
+      try { parsed = JSON.parse(row.value); } catch { fail("LIVE_ACCOUNT_IDENTITY_RECORD_INVALID"); }
+      if (!parsed || typeof parsed.accountUid !== "string" || !/^\d{1,24}$/.test(parsed.accountUid)) fail("LIVE_ACCOUNT_IDENTITY_RECORD_INVALID");
+      return { accountUid: parsed.accountUid };
+    }
+    async bindExecutionAccountIdentity({ accountUid, legacyAccountUid } = {}, capability) {
+      this.#assertInternalRpcCapability(capability);
+      await this.#getExecutionLedger();
+      if (typeof accountUid !== "string" || !/^\d{1,24}$/.test(accountUid)) fail("LIVE_ACCOUNT_IDENTITY_UNVERIFIED");
+      if (legacyAccountUid !== undefined && (typeof legacyAccountUid !== "string" || !/^\d{1,24}$/.test(legacyAccountUid) || accountUid !== legacyAccountUid)) fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
+      const key = "live_account_uid:" + this.executionScopeId;
+      return this.ctx.storage.transactionSync(() => {
+        const row = this.ctx.storage.sql.exec("SELECT value FROM okx_live_reviewer_meta WHERE key = ?", key).toArray()[0];
+        if (row) {
+          let parsed;
+          try { parsed = JSON.parse(row.value); } catch { fail("LIVE_ACCOUNT_IDENTITY_RECORD_INVALID"); }
+          if (parsed?.accountUid !== accountUid) fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
+          return { bound: false, accountUid };
+        }
+        this.ctx.storage.sql.exec("INSERT INTO okx_live_reviewer_meta (key,value) VALUES (?,?)", key, JSON.stringify({ accountUid }));
+        return { bound: true, accountUid };
+      });
+    }
     async getExecutionInitialEquityBaseline(capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getInitialEquityBaseline(); }
     async getExecutionNextReconciliationAt(capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getNextReconciliationAt(); }
     async recordExecutionInitialEquityBaseline(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).recordInitialEquityBaseline(input); }
