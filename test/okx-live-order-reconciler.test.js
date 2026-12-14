@@ -949,3 +949,21 @@ test("freezes when unrelated same-side close and reopen fills preserve the expec
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
+
+test("rechecks still-live OCO protection after fill history before recording reconciliation",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,
+  algoReads:[[liveAlgo],[{...liveAlgo,state:"canceled",uTime:String(now)}]],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_PROTECTION_CHANGED_DURING_RECONCILIATION");
+ assert.equal(calls.algoLookups,2);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
