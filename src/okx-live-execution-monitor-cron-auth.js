@@ -41,7 +41,7 @@ export function createOkxLiveExecutionMonitorCronAuthHandler({ runCron } = {}) {
         exchangeOrderWrites: false, error: code
       }, 503);
     }
-    if (!result || !["RECONCILED", "NOT_DUE"].includes(result.status) ||
+    if (!result || !["RECONCILED", "NOT_DUE", "ATTENTION_REQUIRED"].includes(result.status) ||
         result.mode !== "live" || result.readOnly !== true ||
         result.exchangeOrderWrites !== false ||
         !Number.isSafeInteger(result.checked) || result.checked < 0 || result.checked > 5) {
@@ -50,13 +50,14 @@ export function createOkxLiveExecutionMonitorCronAuthHandler({ runCron } = {}) {
         exchangeOrderWrites: false, error: "LIVE_EXECUTION_MONITOR_RESULT_INVALID"
       }, 503);
     }
-    return json(200, {
+    const attentionRequired = result.status === "ATTENTION_REQUIRED";
+    return json(attentionRequired ? 503 : 200, {
       status: result.status,
       mode: "live",
       readOnly: true,
       exchangeOrderWrites: false,
       checked: result.checked,
-      attentionRequired: result.status === "ATTENTION_REQUIRED"
+      attentionRequired
     });
   };
 }
