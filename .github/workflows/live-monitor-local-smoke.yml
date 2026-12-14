@@ -6,6 +6,7 @@ on:
       - feat/live-readonly-reconciliation-cron-v1-20261214
       - test/live-monitor-cron-auth-20261214
       - test/live-monitor-local-sandbox-smoke-20261214
+      - feat/live-monitor-do-rpc-capability-v1-20261214
     paths:
       - "src/**"
       - "test/**"
@@ -16,6 +17,7 @@ on:
     branches:
       - feat/live-readonly-reconciliation-monitor-v1-20261214
       - feat/live-monitor-ledger-capability-v1-20261214
+      - test/live-monitor-local-sandbox-smoke-20261214
     paths:
       - "src/**"
       - "test/**"
@@ -50,6 +52,7 @@ jobs:
           OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED=true
           OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN=local-smoke-token-0123456789abcdef0123456789abcdef
           OKX_LIVE_EXECUTION_SCOPE_ID=okx-live-execution-preview-v1
+          OKX_LIVE_INTERNAL_RPC_SECRET=local-smoke-internal-rpc-token-0123456789abcdef0123456789abcdef
           OKX_LIVE_READONLY_API_KEY=local-smoke-only
           OKX_LIVE_READONLY_SECRET_KEY=local-smoke-only-secret
           OKX_LIVE_READONLY_PASSPHRASE=local-smoke-only-passphrase

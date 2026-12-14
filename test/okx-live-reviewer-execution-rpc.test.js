@@ -18,6 +18,7 @@ function contextFixture() {
 }
 const now = 1800000000000;
 const sessionSecret = "A".repeat(43);
+const internalRpcCapability = "INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
 async function sessionHash(secret) {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode("okx-google-reviewer-session:v1:" + secret));
   return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
@@ -30,7 +31,7 @@ function riskDecision() { return {approved:true,policy:{capitalUsdt:50,maxAggreg
 async function makeReviewer() {
   const {db,ctx}=contextFixture();
   const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
-  const instance=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject"});
+  const instance=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability});
   await instance.ready;
   await instance.createReviewerSession({sessionHash:await sessionHash(sessionSecret),subject:"reviewer-subject",createdAt:now,now,absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000});
   return {db,instance};
@@ -45,7 +46,7 @@ test("Live execution ledger requires a valid Live reviewer session to create and
     const approved=await instance.approveExecutionIntent({sessionSecret,intentId:"live-intent-1",fingerprint:created.fingerprint,confirmationPhrase:"APPROVE live-intent-1",now});
     assert.equal(approved.approved,true);
     assert.equal(approved.reviewer,"reviewer-subject");
-    assert.equal((await instance.getExecutionIntent("live-intent-1")).state,"APPROVED");
+    assert.equal((await instance.getExecutionIntent("live-intent-1",internalRpcCapability)).state,"APPROVED");
   } finally { db.close(); }
 });
 
@@ -62,12 +63,12 @@ test("Live execution ledger atomically freezes the scope when submission outcome
   try {
     const created=await instance.createExecutionIntent({sessionSecret,intentId:"live-intent-unknown",proposal:liveProposal(),riskDecision:riskDecision(),now,expiresAt:now+60000});
     await instance.approveExecutionIntent({sessionSecret,intentId:"live-intent-unknown",fingerprint:created.fingerprint,confirmationPhrase:"APPROVE live-intent-unknown",now});
-    const claim=await instance.claimExecutionSubmission({intentId:"live-intent-unknown",fingerprint:created.fingerprint,reconciledState:{observedAt:now+1,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0},policy:riskDecision().policy,now:now+1});
+    const claim=await instance.claimExecutionSubmission({intentId:"live-intent-unknown",fingerprint:created.fingerprint,reconciledState:{observedAt:now+1,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0},policy:riskDecision().policy,now:now+1},internalRpcCapability);
     assert.equal(claim.claimed,true);
-    const outcome=await instance.recordExecutionSubmissionOutcome({intentId:"live-intent-unknown",outcome:"UNKNOWN",now:now+2});
+    const outcome=await instance.recordExecutionSubmissionOutcome({intentId:"live-intent-unknown",outcome:"UNKNOWN",now:now+2},internalRpcCapability);
     assert.equal(outcome.state,"UNKNOWN");
-    assert.equal((await instance.getExecutionFreeze()).frozen,true);
-    assert.equal((await instance.getExecutionIntent("live-intent-unknown")).state,"UNKNOWN");
+    assert.equal((await instance.getExecutionFreeze(internalRpcCapability)).frozen,true);
+    assert.equal((await instance.getExecutionIntent("live-intent-unknown",internalRpcCapability)).state,"UNKNOWN");
   } finally { db.close(); }
 });
 
@@ -76,9 +77,9 @@ test("Live execution RPC remains disabled when the Preview execution scope is no
   const {db,ctx}=contextFixture();
   try {
     const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
-    const instance=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject"});
+    const instance=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability});
     await instance.ready;
-    await assert.rejects(instance.getExecutionFreeze(),/LIVE_EXECUTION_LEDGER_NOT_CONFIGURED/);
+    await assert.rejects(instance.getExecutionFreeze(internalRpcCapability),/LIVE_EXECUTION_LEDGER_NOT_CONFIGURED/);
     assert.equal(typeof instance.resolveReviewerSession,"function");
   } finally { db.close(); }
 });
@@ -87,11 +88,38 @@ test("Live execution RPC remains disabled when the Preview execution scope is no
 test("Live equity RPCs record USDT baseline/snapshots and keep risk blocked until PnL imports are complete", async () => {
   const {db,instance}=await makeReviewer();
   try {
-    await instance.recordExecutionInitialEquityBaseline({baselineId:"live-baseline-1",occurredAt:now,equityUsdt:50,source:"OKX_LIVE_PRIVATE_READ",sourceRef:String(now)});
-    await instance.appendExecutionEquitySnapshot({eventId:"live-equity-1",occurredAt:now,equityUsdt:50,source:"okx_live_account_position_risk",sourceRef:String(now)+":"+String(now),details:{currency:"USDT",accountSnapshotTimestamp:now,observedAt:now,accountingField:"balData.USDT.eq",totalEqIgnored:true}});
-    assert.equal((await instance.getExecutionInitialEquityBaseline()).equityUsdt,50);
-    assert.equal(await instance.getExecutionLatestEquitySnapshotAt(),now);
-    await assert.rejects(instance.getExecutionRiskMetrics({now,dayStart:now-86400000,weekStart:now-604800000,initialEquityUsdt:50}),/STRATEGY_PNL_IMPORT_INCOMPLETE/);
+    await instance.recordExecutionInitialEquityBaseline({baselineId:"live-baseline-1",occurredAt:now,equityUsdt:50,source:"OKX_LIVE_PRIVATE_READ",sourceRef:String(now)},internalRpcCapability);
+    await instance.appendExecutionEquitySnapshot({eventId:"live-equity-1",occurredAt:now,equityUsdt:50,source:"okx_live_account_position_risk",sourceRef:String(now)+":"+String(now),details:{currency:"USDT",accountSnapshotTimestamp:now,observedAt:now,accountingField:"balData.USDT.eq",totalEqIgnored:true}},internalRpcCapability);
+    assert.equal((await instance.getExecutionInitialEquityBaseline(internalRpcCapability)).equityUsdt,50);
+    assert.equal(await instance.getExecutionLatestEquitySnapshotAt(internalRpcCapability),now);
+    await assert.rejects(instance.getExecutionRiskMetrics({now,dayStart:now-86400000,weekStart:now-604800000,initialEquityUsdt:50},internalRpcCapability),/STRATEGY_PNL_IMPORT_INCOMPLETE/);
+  } finally { db.close(); }
+});
+
+test("every unreviewed Live execution-ledger RPC rejects missing, wrong, and unconfigured internal capabilities", async () => {
+  const {db,instance}=await makeReviewer();
+  const guarded = [
+    ["claimExecutionSubmission",[{}]],["recordExecutionSubmissionOutcome",[{}]],["recordExecutionReconciliation",[{}]],
+    ["freezeExecutionScope",[{}]],["deferExecutionReconciliation",[{}]],["recoverAbandonedExecutionSubmissions",[{}]],
+    ["listExecutionReconciliationCandidates",[{}]],["getExecutionIntent",["intent-x"]],["getExecutionEvents",["intent-x"]],
+    ["getExecutionReconciliations",["intent-x"]],["getExecutionFreeze",[]],["getExecutionRiskMetrics",[{}]],
+    ["getExecutionInitialEquityBaseline",[]],["getExecutionNextReconciliationAt",[]],["recordExecutionInitialEquityBaseline",[{}]],
+    ["appendExecutionEquitySnapshot",[{}]],["getExecutionImportCheckpoint",["stream-x"]],["commitExecutionPnlImportPage",[{}]],
+    ["backfillExecutionImportBaselineHighWater",["stream-x",now]],["getExecutionImportBaselineBackfillAudit",["stream-x"]],
+    ["getExecutionLatestEquitySnapshotAt",[]],["getExecutionStrategyImportStreams",[]],["getExecutionIncrementalRefreshState",["stream-x"]],
+    ["beginExecutionIncrementalRefresh",["stream-x",now]],["commitExecutionIncrementalPnlRefreshPage",[{}]]
+  ];
+  try {
+    for (const [name,args] of guarded) {
+      await assert.rejects(instance[name](...args),/LIVE_INTERNAL_RPC_UNAUTHORIZED/,name+" must reject missing capability");
+      await assert.rejects(instance[name](...args,"wrong-capability"),/LIVE_INTERNAL_RPC_UNAUTHORIZED/,name+" must reject wrong capability");
+    }
+    assert.deepEqual(await instance.getExecutionFreeze(internalRpcCapability),{frozen:false,reason:null});
+    const {ctx}=contextFixture();
+    const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
+    const unconfigured=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1"});
+    await unconfigured.ready;
+    await assert.rejects(unconfigured.getExecutionFreeze(internalRpcCapability),/LIVE_INTERNAL_RPC_UNAUTHORIZED/);
   } finally { db.close(); }
 });
 
@@ -101,7 +129,7 @@ test("operator emergency STOP RPC requires a valid reviewer session and blocks L
   await assert.rejects(instance.activateExecutionOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP"}),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/);
   const stop=await instance.activateExecutionOperatorKillSwitch({sessionSecret,reason:"OPERATOR_EMERGENCY_STOP",now});
   assert.deepEqual(stop,{active:true,reason:"OPERATOR_EMERGENCY_STOP",actor:"reviewer-subject",activatedAt:now});
-  assert.deepEqual(await instance.getExecutionFreeze(),{frozen:true,reason:"OPERATOR_EMERGENCY_STOP"});
+  assert.deepEqual(await instance.getExecutionFreeze(internalRpcCapability),{frozen:true,reason:"OPERATOR_EMERGENCY_STOP"});
   await assert.rejects(instance.createExecutionIntent({sessionSecret,intentId:"blocked-by-operator-stop",proposal:liveProposal(),riskDecision:riskDecision(),now,expiresAt:now+60000}),/ACCOUNT_SCOPE_FROZEN/);
  } finally {db.close();}
 });

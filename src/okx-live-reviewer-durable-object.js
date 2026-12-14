@@ -1,4 +1,5 @@
 import { OkxLiveExecutionLedger } from "./okx-live-execution-ledger.js";
+import { matchesOkxLiveInternalRpcCapability } from "./okx-live-internal-rpc-capability.js";
 
 function fail(code) { throw new Error(code); }
 const validScope = value => typeof value === "string" && /^okx-live-reviewer-[a-z0-9-]{1,96}$/.test(value) && !value.includes("demo");
@@ -12,6 +13,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
   if (typeof DurableObjectBase !== "function" || typeof operationClock !== "function") fail("INVALID_LIVE_REVIEWER_LEDGER_CONFIGURATION");
   return class OkxLiveReviewerLedgerRpc extends DurableObjectBase {
     #executionCancellationAuthority;
+    #internalRpcSecret;
 
     constructor(ctx, env) {
       super(ctx, env);
@@ -21,6 +23,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       if (typeof ctx?.blockConcurrencyWhile !== "function" || !sql || typeof sql.exec !== "function" ||
           typeof ctx.storage.transactionSync !== "function") fail("LIVE_REVIEWER_STORAGE_REQUIRED");
       this.ctx = ctx;
+      this.#internalRpcSecret = env?.OKX_LIVE_INTERNAL_RPC_SECRET;
       this.allowedSubjects = new Set(typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
         ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
         : []);
@@ -185,6 +188,12 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       return ledger;
     }
 
+    #assertInternalRpcCapability(capability) {
+      if (!matchesOkxLiveInternalRpcCapability(capability, this.#internalRpcSecret)) {
+        fail("LIVE_INTERNAL_RPC_UNAUTHORIZED");
+      }
+    }
+
     async createExecutionIntent(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
       const { sessionSecret, ...safeInput } = input;
@@ -206,17 +215,17 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       return ledger.rejectIntent({ ...safeInput, reviewer, authority: this.executionApprovalAuthority });
     }
 
-    async claimExecutionSubmission(input) { return (await this.#getExecutionLedger()).claimSubmission(input); }
-    async recordExecutionSubmissionOutcome(input) { return (await this.#getExecutionLedger()).recordSubmissionOutcome(input); }
-    async recordExecutionReconciliation(input) { return (await this.#getExecutionLedger()).recordReconciliation(input); }
-    async freezeExecutionScope(input) { return (await this.#getExecutionLedger()).freezeScope(input); }
-    async deferExecutionReconciliation(input) { return (await this.#getExecutionLedger()).deferReconciliation(input); }
-    async recoverAbandonedExecutionSubmissions(input) { return (await this.#getExecutionLedger()).recoverAbandonedSubmissions(input); }
-    async listExecutionReconciliationCandidates(input) { return (await this.#getExecutionLedger()).listReconciliationCandidates(input); }
-    async getExecutionIntent(intentId) { return (await this.#getExecutionLedger()).getIntent(intentId); }
-    async getExecutionEvents(intentId) { return (await this.#getExecutionLedger()).getEvents(intentId); }
-    async getExecutionReconciliations(intentId) { return (await this.#getExecutionLedger()).getReconciliations(intentId); }
-    async getExecutionFreeze() { return (await this.#getExecutionLedger()).getFreeze(); }
+    async claimExecutionSubmission(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).claimSubmission(input); }
+    async recordExecutionSubmissionOutcome(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).recordSubmissionOutcome(input); }
+    async recordExecutionReconciliation(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).recordReconciliation(input); }
+    async freezeExecutionScope(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).freezeScope(input); }
+    async deferExecutionReconciliation(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).deferReconciliation(input); }
+    async recoverAbandonedExecutionSubmissions(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).recoverAbandonedSubmissions(input); }
+    async listExecutionReconciliationCandidates(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).listReconciliationCandidates(input); }
+    async getExecutionIntent(intentId, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getIntent(intentId); }
+    async getExecutionEvents(intentId, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getEvents(intentId); }
+    async getExecutionReconciliations(intentId, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getReconciliations(intentId); }
+    async getExecutionFreeze(capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getFreeze(); }
     async activateExecutionOperatorKillSwitch(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
       const { sessionSecret, ...safeInput } = input;
@@ -253,19 +262,19 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         ...safeInput, authority: this.#executionCancellationAuthority, now: serverNow
       });
     }
-    async getExecutionRiskMetrics(input) { return (await this.#getExecutionLedger()).getRiskMetrics(input); }
-    async getExecutionInitialEquityBaseline() { return (await this.#getExecutionLedger()).getInitialEquityBaseline(); }
-    async getExecutionNextReconciliationAt() { return (await this.#getExecutionLedger()).getNextReconciliationAt(); }
-    async recordExecutionInitialEquityBaseline(input) { return (await this.#getExecutionLedger()).recordInitialEquityBaseline(input); }
-    async appendExecutionEquitySnapshot(input) { return (await this.#getExecutionLedger()).appendEquitySnapshot(input); }
-    async getExecutionImportCheckpoint(streamKey) { return (await this.#getExecutionLedger()).getImportCheckpoint(streamKey); }
-    async commitExecutionPnlImportPage(input) { return (await this.#getExecutionLedger()).commitRealizedPnlImportPage(input); }
-    async backfillExecutionImportBaselineHighWater(streamKey, committedAt) { return (await this.#getExecutionLedger()).backfillImportBaselineHighWater(streamKey, committedAt); }
-    async getExecutionImportBaselineBackfillAudit(streamKey) { return (await this.#getExecutionLedger()).getImportBaselineBackfillAudit(streamKey); }
-    async getExecutionLatestEquitySnapshotAt() { return (await this.#getExecutionLedger()).getLatestEquitySnapshotAt(); }
-    async getExecutionStrategyImportStreams() { return (await this.#getExecutionLedger()).getStrategyImportStreams(); }
-    async getExecutionIncrementalRefreshState(streamKey) { return (await this.#getExecutionLedger()).getIncrementalRefreshState(streamKey); }
-    async beginExecutionIncrementalRefresh(streamKey, committedAt) { return (await this.#getExecutionLedger()).beginIncrementalRefresh(streamKey, committedAt); }
-    async commitExecutionIncrementalPnlRefreshPage(input) { return (await this.#getExecutionLedger()).commitIncrementalPnlRefreshPage(input); }
+    async getExecutionRiskMetrics(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getRiskMetrics(input); }
+    async getExecutionInitialEquityBaseline(capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getInitialEquityBaseline(); }
+    async getExecutionNextReconciliationAt(capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getNextReconciliationAt(); }
+    async recordExecutionInitialEquityBaseline(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).recordInitialEquityBaseline(input); }
+    async appendExecutionEquitySnapshot(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).appendEquitySnapshot(input); }
+    async getExecutionImportCheckpoint(streamKey, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getImportCheckpoint(streamKey); }
+    async commitExecutionPnlImportPage(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).commitRealizedPnlImportPage(input); }
+    async backfillExecutionImportBaselineHighWater(streamKey, committedAt, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).backfillImportBaselineHighWater(streamKey, committedAt); }
+    async getExecutionImportBaselineBackfillAudit(streamKey, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getImportBaselineBackfillAudit(streamKey); }
+    async getExecutionLatestEquitySnapshotAt(capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getLatestEquitySnapshotAt(); }
+    async getExecutionStrategyImportStreams(capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getStrategyImportStreams(); }
+    async getExecutionIncrementalRefreshState(streamKey, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).getIncrementalRefreshState(streamKey); }
+    async beginExecutionIncrementalRefresh(streamKey, committedAt, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).beginIncrementalRefresh(streamKey, committedAt); }
+    async commitExecutionIncrementalPnlRefreshPage(input, capability) { this.#assertInternalRpcCapability(capability); return (await this.#getExecutionLedger()).commitIncrementalPnlRefreshPage(input); }
   };
 }

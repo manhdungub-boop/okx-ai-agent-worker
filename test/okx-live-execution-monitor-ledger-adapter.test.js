@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createOkxLiveExecutionMonitorLedgerAdapter } from "../src/okx-live-execution-monitor-ledger-adapter.js";
 
+const INTERNAL_RPC_CAPABILITY = "INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
+
 const rpcNames = [
   "listExecutionReconciliationCandidates",
   "getExecutionIntent",
@@ -14,7 +16,7 @@ const rpcNames = [
 test("monitor ledger adapter exposes only its six bounded reconciliation RPCs", async () => {
   const calls = [];
   const stub = Object.fromEntries(rpcNames.map(name => [name, async (...args) => { calls.push([name, ...args]); return name; }]));
-  const ledger = createOkxLiveExecutionMonitorLedgerAdapter(stub);
+  const ledger = createOkxLiveExecutionMonitorLedgerAdapter(stub, { internalRpcCapability: INTERNAL_RPC_CAPABILITY });
   assert.deepEqual(Object.keys(ledger).sort(), [
     "deferReconciliation", "freezeScope", "getFreeze", "getIntent", "listReconciliationCandidates", "recordReconciliation"
   ].sort());
@@ -36,4 +38,5 @@ test("monitor ledger adapter fails closed when any required RPC is missing", () 
   delete stub.recordExecutionReconciliation;
   assert.throws(() => createOkxLiveExecutionMonitorLedgerAdapter(stub), /LIVE_EXECUTION_MONITOR_LEDGER_RPC_REQUIRED/);
   assert.throws(() => createOkxLiveExecutionMonitorLedgerAdapter(null), /LIVE_EXECUTION_MONITOR_LEDGER_RPC_REQUIRED/);
+  assert.throws(() => createOkxLiveExecutionMonitorLedgerAdapter(Object.fromEntries(rpcNames.map(name => [name, async () => null]))), /LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED/);
 });

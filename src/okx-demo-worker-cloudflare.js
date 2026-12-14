@@ -152,7 +152,8 @@ async function handleLiveExecutionPreviewStatus(request, env) {
       cookieName: "__Host-okx_live_reviewer_session"
     });
     const handler = createOkxLiveExecutionPreviewStatusHandler({
-      authenticateRequest, ledgerStubFactory: () => ledger
+      authenticateRequest, ledgerStubFactory: () => ledger,
+      internalRpcCapability: env?.OKX_LIVE_INTERNAL_RPC_SECRET
     });
     return await handler(request);
   } catch {

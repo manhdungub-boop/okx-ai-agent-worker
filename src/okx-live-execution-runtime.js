@@ -18,7 +18,7 @@ function fail(code) { throw new Error(code); }
  * writeEnabled=true, an approved policy, a Live signer and its authority.
  */
 export function createOkxLiveExecutionRuntime({
-  mode, accountScopeId, reviewerLedgerStub, accountClient, publicClient,
+  mode, accountScopeId, reviewerLedgerStub, internalRpcCapability, accountClient, publicClient,
   policy, getRiskWindow, timezone = "Asia/Ho_Chi_Minh",
   writeEnabled = false, signer, signerAuthority,
   fetchImpl = globalThis.fetch, cryptoProvider = globalThis.crypto,
@@ -41,7 +41,7 @@ export function createOkxLiveExecutionRuntime({
   const trustedRiskWindow = typeof getRiskWindow === "function"
     ? getRiskWindow
     : createOkxLiveRiskWindowProvider({ timezone, clock, maxSnapshotAgeMs });
-  const ledger = createOkxLiveExecutionLedgerAdapter(reviewerLedgerStub);
+  const ledger = createOkxLiveExecutionLedgerAdapter(reviewerLedgerStub, { internalRpcCapability });
   const getRiskMetrics = createStrategyRiskMetricsProvider({
     ledger,
     getRiskWindow: trustedRiskWindow,
@@ -62,7 +62,7 @@ export function createOkxLiveExecutionRuntime({
   const reconciler = createOkxLiveOrderReconciler({
     mode: "live", accountClient, ledger, getRiskState, clock
   });
-  const monitorLedger = createOkxLiveExecutionMonitorLedgerAdapter(reviewerLedgerStub);
+  const monitorLedger = createOkxLiveExecutionMonitorLedgerAdapter(reviewerLedgerStub, { internalRpcCapability });
   const monitorReconciler = createOkxLiveOrderReconciler({
     mode: "live", accountClient, ledger: monitorLedger, getRiskState, clock
   });
