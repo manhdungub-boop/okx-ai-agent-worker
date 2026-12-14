@@ -162,7 +162,7 @@ export function createOkxLiveCredentialEnvironmentDiagnosticHandler({
     const demo = { apiKey: env?.OKX_DEMO_API_KEY, secretKey: env?.OKX_DEMO_SECRET_KEY, passphrase: env?.OKX_DEMO_PASSPHRASE };
     const complete = credentials => Object.values(credentials).every(value => text(value));
     const diagnostics = {};
-    async function readWithFlag(name, credentials, simulatedTrading) {
+    async function readWithFlag(name, credentials, simulatedTrading, requireReadOnly = false) {
       if (!complete(credentials)) { diagnostics[name] = "CREDENTIALS_MISSING"; return; }
       try {
         const signer = signerFactory({
@@ -179,14 +179,17 @@ export function createOkxLiveCredentialEnvironmentDiagnosticHandler({
             snapshot.readOnly !== true || !Array.isArray(snapshot.data)) {
           throw new Error("LIVE_ACCOUNT_READ_RESPONSE_INVALID");
         }
+        if (requireReadOnly && (snapshot.data.length !== 1 || snapshot.data[0]?.perm !== "read_only")) {
+          throw new Error("LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");
+        }
         diagnostics[name] = "OK";
       } catch (error) { diagnostics[name] = safeCode(error); }
     }
     // The control proves the Demo key and Demo header pair work; the two Live-key probes
     // reveal whether the configured Live credentials actually belong to Demo instead.
     await readWithFlag("DEMO_KEY_WITH_DEMO_HEADER", demo, "1");
-    await readWithFlag("LIVE_KEY_WITH_LIVE_HEADER", live, "0");
-    await readWithFlag("LIVE_KEY_WITH_DEMO_HEADER", live, "1");
+    await readWithFlag("LIVE_KEY_WITH_LIVE_HEADER", live, "0", true);
+    await readWithFlag("LIVE_KEY_WITH_DEMO_HEADER", live, "1", true);
     const credentialsMatchDemo = complete(live) && complete(demo) &&
       live.apiKey === demo.apiKey && live.secretKey === demo.secretKey && live.passphrase === demo.passphrase;
     return json(200, {
