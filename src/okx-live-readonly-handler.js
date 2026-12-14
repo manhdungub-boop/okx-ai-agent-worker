@@ -83,7 +83,7 @@ export function createOkxLiveReadOnlyAccountHandler({
         throw new Error("LIVE_ACCOUNT_READ_RESPONSE_INVALID");
       }
       const permissions = summarizeOkxApiKeyPermissions(config.data[0].perm);
-      if (!permissions.verified || !permissions.read || permissions.trade || permissions.withdraw) {
+      if (config.data[0].perm !== "read_only" || !permissions.verified || !permissions.read || permissions.trade || permissions.withdraw) {
         return json(503, {
           error: "LIVE_ACCOUNT_READ_UNAVAILABLE",
           diagnosticCode: "LIVE_READONLY_KEY_PERMISSION_INVALID",
@@ -128,9 +128,12 @@ export function createOkxLiveReadOnlyAccountHandler({
         riskPositionCount: risk.data[0].posData.length
       });
     } catch (error) {
+      const diagnosticCode = safeCode(error);
       return json(503, {
         error: "LIVE_ACCOUNT_READ_UNAVAILABLE",
-        diagnosticCode: safeCode(error)
+        diagnosticCode,
+        ...(diagnosticCode.startsWith("LIVE_READ_ACCOUNT_CONFIG_")
+          ? { endpointDiagnostics: { ACCOUNT_CONFIG: diagnosticCode } } : {})
       });
     }
   };
