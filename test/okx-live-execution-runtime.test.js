@@ -13,6 +13,10 @@ function fixture({writeEnabled=false,freeze={frozen:false},getRiskWindow,timezon
 
 test("Live runtime assembles isolated read-only components and defaults to no order writes", async()=>{
  const runtime=fixture(); assert.equal(runtime.mode,"live"); assert.equal(runtime.writeEnabled,false);
+ assert.equal(runtime.monitor.mode,"live"); assert.equal(runtime.monitor.writeEnabled,false);
+ assert.deepEqual(Object.keys(runtime.monitor.ledger).sort(),["deferReconciliation","freezeScope","getFreeze","getIntent","listReconciliationCandidates","recordReconciliation"].sort());
+ for (const forbidden of ["createIntent","approveIntent","rejectIntent","claimSubmission","recordSubmissionOutcome","claimCancellation","activateOperatorKillSwitch","recordInitialEquityBaseline","appendEquitySnapshot","commitRealizedPnlImportPage"]) assert.equal(forbidden in runtime.monitor.ledger,false,`monitor must not expose ${forbidden}`);
+ assert.equal(runtime.monitor.reconciler.readOnly,true);
  const status=await runtime.getStatus(); assert.equal(status.writeEnabled,false); assert.equal(status.orderRoutesEnabled,false); assert.equal(status.frozen,false);
  await assert.rejects(runtime.submitApproved({intentId:"i",fingerprint:"a".repeat(64)}),/LIVE_ORDER_WRITES_DISABLED/);
 });

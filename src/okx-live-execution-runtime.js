@@ -1,4 +1,5 @@
 import { createOkxLiveExecutionLedgerAdapter } from "./okx-live-execution-ledger-adapter.js";
+import { createOkxLiveExecutionMonitorLedgerAdapter } from "./okx-live-execution-monitor-ledger-adapter.js";
 import { syncOkxLiveEquitySnapshot } from "./okx-live-equity-snapshot.js";
 import { syncOkxLivePnlHistory, syncOkxLivePnlHistoryIncremental } from "./okx-live-history-importer.js";
 import { createOkxLiveRiskStateProvider } from "./okx-live-risk-state-provider.js";
@@ -61,6 +62,13 @@ export function createOkxLiveExecutionRuntime({
   const reconciler = createOkxLiveOrderReconciler({
     mode: "live", accountClient, ledger, getRiskState, clock
   });
+  const monitorLedger = createOkxLiveExecutionMonitorLedgerAdapter(reviewerLedgerStub);
+  const monitorReconciler = createOkxLiveOrderReconciler({
+    mode: "live", accountClient, ledger: monitorLedger, getRiskState, clock
+  });
+  const monitor = Object.freeze({
+    mode: "live", writeEnabled: false, ledger: monitorLedger, reconciler: monitorReconciler
+  });
   const executionClient = writeEnabled === true ? createOkxLiveExecutionClient({
     mode: "live", writeEnabled: true, signer, signerAuthority, ledger,
     getReconciledState: getRiskState,
@@ -102,7 +110,7 @@ export function createOkxLiveExecutionRuntime({
   }
   return Object.freeze({
     mode: "live", writeEnabled, getRiskWindow: trustedRiskWindow,
-    ledger, getRiskMetrics, getRiskState, reconciler,
+    ledger, getRiskMetrics, getRiskState, reconciler, monitor,
     syncEquitySnapshot, syncPnlHistory, syncPnlHistoryIncremental,
     getStatus,
     propose: coordinator.propose,
