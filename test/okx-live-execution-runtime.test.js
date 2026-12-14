@@ -5,11 +5,11 @@ import { loadOkxLiveExecutionApprovalPolicy } from "../src/okx-live-execution-ap
 import { EXAMPLE_LIVE_FUTURES_POLICY } from "../src/okx-live-futures-risk-engine.js";
 
 const names=["createExecutionIntent","approveExecutionIntent","rejectExecutionIntent","claimExecutionSubmission","recordExecutionSubmissionOutcome","recordExecutionReconciliation","freezeExecutionScope","deferExecutionReconciliation","recoverAbandonedExecutionSubmissions","listExecutionReconciliationCandidates","getExecutionIntent","getExecutionEvents","getExecutionReconciliations","getExecutionFreeze","activateExecutionOperatorKillSwitch","getExecutionRiskMetrics","getExecutionInitialEquityBaseline","recordExecutionInitialEquityBaseline","appendExecutionEquitySnapshot","getExecutionLatestEquitySnapshotAt","getExecutionNextReconciliationAt","getExecutionImportCheckpoint","commitExecutionPnlImportPage","backfillExecutionImportBaselineHighWater","getExecutionImportBaselineBackfillAudit","getExecutionStrategyImportStreams","getExecutionIncrementalRefreshState","beginExecutionIncrementalRefresh","commitExecutionIncrementalPnlRefreshPage"];
-function fixture({writeEnabled=false,freeze={frozen:false},getRiskWindow,timezone="Asia/Ho_Chi_Minh",accountScopeId="okx-live-execution-preview-v1",policy=EXAMPLE_LIVE_FUTURES_POLICY,env,liveApprovalDocument,approverSubjects=[],signer,signerAuthority,clock=()=>1800000000000}={}) {
+function fixture({writeEnabled=false,freeze={frozen:false},getRiskWindow,timezone="Asia/Ho_Chi_Minh",accountScopeId="okx-live-execution-preview-v1",policy=EXAMPLE_LIVE_FUTURES_POLICY,env,liveApprovalDocument,approverSubjects=[],signer,signerAuthority,clock=()=>1800000000000,maxLeverage,maxMarketDataAgeMs,maxAccountSnapshotAgeMs,maxSnapshotAgeMs,approvalTtlMs}={}) {
  const stub={}; for(const name of names) stub[name]=async()=> name==="getExecutionFreeze"?freeze: name==="getExecutionStrategyImportStreams"?[]:null;
  const accountClient={getAccountPositionRisk:async()=>({}),getPositions:async()=>({}),getAccountConfig:async()=>({}),getLeverageInfo:async()=>({}),getPendingOrders:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[]}),getOrderByClientId:async()=>({}),getOrderById:async()=>({}),getAlgoOrderByClientId:async()=>({}),getFillsHistory:async()=>[],getFundingBillsHistory:async()=>[]};
  const publicClient={getInstrument:async()=>({}),getMarketSnapshot:async()=>({}),getPositionTiers:async()=>({})};
- return createOkxLiveExecutionRuntime({mode:"live",accountScopeId,reviewerLedgerStub:stub,accountClient,publicClient,policy,getRiskWindow,timezone,writeEnabled,env,liveApprovalDocument,approverSubjects,signer,signerAuthority,clock});
+ return createOkxLiveExecutionRuntime({mode:"live",accountScopeId,reviewerLedgerStub:stub,accountClient,publicClient,policy,getRiskWindow,timezone,writeEnabled,env,liveApprovalDocument,approverSubjects,signer,signerAuthority,clock,maxLeverage,maxMarketDataAgeMs,maxAccountSnapshotAgeMs,maxSnapshotAgeMs,approvalTtlMs});
 }
 
 test("Live runtime assembles isolated read-only components and defaults to no order writes", async()=>{
@@ -97,26 +97,13 @@ test("Live approval loader returns a deeply immutable copy of the approved risk 
  assert.throws(()=>{result.policy.allowedInstruments.push("SOL-USDT-SWAP");},TypeError);
 });
 
-test("Write-enabled Live runtime ignores caller timezone and custom risk-window overrides",async()=>{
- const policy={
-  capitalUsdt:100,maxLossPerTradeUsdt:0.25,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,
-  maxDrawdownUsdt:2.5,maxConcurrentPositions:1,maxPositionNotionalUsdt:25,maxAggregateExposureUsdt:25,
-  allowedInstruments:["BTC-USDT-SWAP","ETH-USDT-SWAP"],allowedMarginModes:["isolated"],
-  maxLeverage:2,minRewardRisk:1.5,maxMarketDataAgeMs:30000,minLiquidationBufferPct:0.02,
-  roundTripFeeReserveRate:0.001,fundingReserveRate:0.001,allowedSides:["long","short"],allowedOrderTypes:["limit"]
- };
- const approval={status:"APPROVED_FOR_LIVE_EXECUTION",enabled:true,approved:true,notForExecution:false,
-  scope:"okx-live-execution-live-v1",accountingCurrency:"USDT",calendar:{timezone:"Asia/Ho_Chi_Minh"},
-  approval:{approvedBy:"reviewer-subject",approvalId:"approval-identifier-20261213",approvedAt:new Date(1800000000000-60000).toISOString()},policy};
- const runtime=fixture({writeEnabled:true,accountScopeId:"okx-live-execution-live-v1",policy,
-  env:{OKX_LIVE_EXECUTION_ENABLED:"true",OKX_LIVE_ORDER_WRITES_ENABLED:"true"},
-  liveApprovalDocument:approval,approverSubjects:["reviewer-subject"],
-  signer:{mode:"live",writeEnabled:true,signOrder:async()=>{throw new Error("TEST_MUST_NOT_SIGN");}},
-  signerAuthority:Object.freeze({}),timezone:"UTC",
-  getRiskWindow:async()=>{throw new Error("UNTRUSTED_RISK_WINDOW_MUST_NOT_RUN");}});
- const window=await runtime.getRiskWindow();
- assert.equal(window.timezone,"Asia/Ho_Chi_Minh");
- assert.equal(window.now,1800000000000);
+test("Write-enabled Live runtime rejects untrusted calendar and looser runtime limits",()=>{
+ const policy={capitalUsdt:100,maxLossPerTradeUsdt:0.25,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxDrawdownUsdt:2.5,maxConcurrentPositions:1,maxPositionNotionalUsdt:25,maxAggregateExposureUsdt:25,allowedInstruments:["BTC-USDT-SWAP","ETH-USDT-SWAP"],allowedMarginModes:["isolated"],maxLeverage:2,minRewardRisk:1.5,maxMarketDataAgeMs:30000,minLiquidationBufferPct:0.02,roundTripFeeReserveRate:0.001,fundingReserveRate:0.001,allowedSides:["long","short"],allowedOrderTypes:["limit"]};
+ const approval={status:"APPROVED_FOR_LIVE_EXECUTION",enabled:true,approved:true,notForExecution:false,scope:"okx-live-execution-live-v1",accountingCurrency:"USDT",calendar:{timezone:"Asia/Ho_Chi_Minh"},approval:{approvedBy:"reviewer-subject",approvalId:"approval-identifier-20261213",approvedAt:new Date(1800000000000-60000).toISOString()},policy};
+ const base={writeEnabled:true,accountScopeId:"okx-live-execution-live-v1",policy,env:{OKX_LIVE_EXECUTION_ENABLED:"true",OKX_LIVE_ORDER_WRITES_ENABLED:"true"},liveApprovalDocument:approval,approverSubjects:["reviewer-subject"],signer:{mode:"live",writeEnabled:true,signOrder:async()=>{throw new Error("TEST_MUST_NOT_SIGN");}},signerAuthority:Object.freeze({})};
+ assert.throws(()=>fixture({...base,timezone:"UTC"}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
+ assert.throws(()=>fixture({...base,getRiskWindow:async()=>({dayStart:0,weekStart:0,now:1800000000000})}),/LIVE_APPROVED_RISK_WINDOW_REQUIRED/);
+ for (const overrides of [{maxLeverage:3},{maxMarketDataAgeMs:30001},{maxAccountSnapshotAgeMs:5001},{maxSnapshotAgeMs:5001},{approvalTtlMs:60001}]) assert.throws(()=>fixture({...base,...overrides}),/LIVE_RUNTIME_RISK_LIMIT_OVERRIDE/);
 });
 
 test("Live runtime refuses submission while the durable account freeze is active",async()=>{
