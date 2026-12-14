@@ -5,6 +5,7 @@ on:
     branches:
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "src/**"
       - "test/**"
@@ -16,6 +17,7 @@ on:
       - "main"
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "src/**"
       - "test/**"
@@ -47,6 +49,8 @@ jobs:
         run: npm test
       - name: Build complete Wrangler bundle (dry-run only)
         run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/worker-bundle --config wrangler.jsonc
+      - name: Validate isolated reconciliation scheduler bundle (dry-run only)
+        run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/scheduler-bundle --config wrangler.live-execution-monitor-scheduler.jsonc
       - name: Upload Preview bundle artifact
         uses: actions/upload-artifact@v4
         with:
