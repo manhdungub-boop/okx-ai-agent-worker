@@ -377,7 +377,18 @@ export function createOkxLiveOrderReconciler({
       const remainingOrderNotionalUsdt=terminal ? 0 :
         moneyProduct([remainingContracts,proposal.contractValue,proposal.px]);
 
-      const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+      let algoResult;
+      try {
+        algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+      } catch(error) {
+        // OKX 51603 means the attached algo order does not exist. This is valid
+        // for a canceled, unfilled parent; any other private-read error fails closed.
+        if(error instanceof Error && error.message==="OKX_LIVE_API_ERROR_51603") {
+          algoResult={mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[]};
+        } else {
+          throw error;
+        }
+      }
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
       const algo=algoResult.data[0]||null;
       // Capture the position snapshot before reading OCO children. Otherwise a
