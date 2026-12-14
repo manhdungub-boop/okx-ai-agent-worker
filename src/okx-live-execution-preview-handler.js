@@ -30,7 +30,7 @@ function safeStreams(value) {
  * proposal mutation, approval mutation, or submission capability.
  */
 export function createOkxLiveExecutionPreviewStatusHandler({
-  authenticateRequest, ledgerStubFactory
+  authenticateRequest, ledgerStubFactory, internalRpcCapability
 } = {}) {
   if (typeof authenticateRequest !== "function" || typeof ledgerStubFactory !== "function") {
     throw new Error("LIVE_PREVIEW_STATUS_HANDLER_CONFIGURATION_INVALID");
@@ -51,9 +51,9 @@ export function createOkxLiveExecutionPreviewStatusHandler({
         return json(503, { error: "LIVE_PREVIEW_LEDGER_UNAVAILABLE" });
       }
       const [freeze, baseline, streams] = await Promise.all([
-        ledger.getExecutionFreeze(),
-        ledger.getExecutionInitialEquityBaseline(),
-        ledger.getExecutionStrategyImportStreams()
+        ledger.getExecutionFreeze(internalRpcCapability),
+        ledger.getExecutionInitialEquityBaseline(internalRpcCapability),
+        ledger.getExecutionStrategyImportStreams(internalRpcCapability)
       ]);
       return json(200, {
         status: "OK",

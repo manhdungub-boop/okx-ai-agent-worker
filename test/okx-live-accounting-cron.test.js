@@ -21,6 +21,7 @@ test("Live accounting Cron fails closed before exchange access when Live credent
   const result = await runOkxLiveAccountingCron({
     OKX_LIVE_ACCOUNTING_CRON_ENABLED: "true", OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
     OKX_LIVE_REVIEWER_LEDGER: {},
+    OKX_LIVE_INTERNAL_RPC_SECRET: "INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF",
   }, () => now, stub);
   assert.equal(result.status, "FAILED");
   assert.equal(result.httpStatus, 503);

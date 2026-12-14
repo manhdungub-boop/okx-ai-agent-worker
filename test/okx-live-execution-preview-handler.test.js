@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createOkxLiveExecutionPreviewStatusHandler } from "../src/okx-live-execution-preview-handler.js";
 
+const INTERNAL_RPC_CAPABILITY = "INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
+
 function fixture({ reviewer={subject:"reviewer-1",roles:["reviewer"]}, ledger={} }={}) {
   const calls=[];
   const stub={
-    async getExecutionFreeze(){calls.push("freeze");return {frozen:false,reason:"unsafe secret content"};},
-    async getExecutionInitialEquityBaseline(){calls.push("baseline");return {equityUsdt:100,occurredAt:1};},
-    async getExecutionStrategyImportStreams(){calls.push("streams");return [
+    async getExecutionFreeze(capability){if(capability!==INTERNAL_RPC_CAPABILITY)throw new Error("LIVE_INTERNAL_RPC_UNAUTHORIZED");calls.push("freeze");return {frozen:false,reason:"unsafe secret content"};},
+    async getExecutionInitialEquityBaseline(capability){if(capability!==INTERNAL_RPC_CAPABILITY)throw new Error("LIVE_INTERNAL_RPC_UNAUTHORIZED");calls.push("baseline");return {equityUsdt:100,occurredAt:1};},
+    async getExecutionStrategyImportStreams(capability){if(capability!==INTERNAL_RPC_CAPABILITY)throw new Error("LIVE_INTERNAL_RPC_UNAUTHORIZED");calls.push("streams");return [
       {streamKey:"okx_live_fills:BTC-USDT-SWAP",complete:true,pagesCommitted:2,rowsCommitted:10},
       {streamKey:"okx_live_fills:ETH-USDT-SWAP",complete:false,pagesCommitted:1,rowsCommitted:4},
       {streamKey:"sensitive/invalid",complete:true,pagesCommitted:999,rowsCommitted:999}
@@ -16,7 +18,8 @@ function fixture({ reviewer={subject:"reviewer-1",roles:["reviewer"]}, ledger={}
   Object.assign(stub,ledger);
   const handler=createOkxLiveExecutionPreviewStatusHandler({
     authenticateRequest:async()=>reviewer,
-    ledgerStubFactory:()=>stub
+    ledgerStubFactory:()=>stub,
+    internalRpcCapability:INTERNAL_RPC_CAPABILITY
   });
   return {handler,calls};
 }

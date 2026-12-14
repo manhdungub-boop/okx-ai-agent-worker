@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createOkxLiveExecutionAccountingHandler } from "../src/okx-live-execution-accounting-handler.js";
 
-const now=1800000000000,csrf="a".repeat(64);
+const now=1800000000000,csrf="a".repeat(64),internalRpcCapability="INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
 const approvedRiskPolicyJson=await readFile(new URL("../docs/okx-live-risk-policy-proposal.json",import.meta.url),"utf8");
 function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},credentials=true,riskPolicy=approvedRiskPolicyJson}={}){
  const state={baseline:null,latest:null,streams:new Map(),calls:[],stopCalls:[]};
@@ -14,7 +14,7 @@ function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},cr
   backfillExecutionImportBaselineHighWater:async key=>{const old=state.streams.get(key)||{};state.streams.set(key,{...old,baselineHighWaterBillId:"0"});return true;},getExecutionImportBaselineBackfillAudit:async()=>null,getExecutionStrategyImportStreams:async()=>[...state.streams].map(([streamKey,v])=>({streamKey,...v})),getExecutionIncrementalRefreshState:async()=>null,beginExecutionIncrementalRefresh:async()=>null,commitExecutionIncrementalPnlRefreshPage:async()=>null
  };
  const account={getAccountPositionRisk:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[{ts:String(now-1000),balData:[{ccy:"USDT",eq:"50"}],posData:[]}]}),getFillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]}),getFundingBillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]})};
- const env=credentials?{OKX_LIVE_API_KEY:"key",OKX_LIVE_SECRET_KEY:"secret",OKX_LIVE_PASSPHRASE:"pass"}:{};
+ const env=credentials?{OKX_LIVE_API_KEY:"key",OKX_LIVE_SECRET_KEY:"secret",OKX_LIVE_PASSPHRASE:"pass",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability}:{OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability};
  if(riskPolicy!==null)env.OKX_LIVE_RISK_POLICY_JSON=riskPolicy;
  const handler=createOkxLiveExecutionAccountingHandler({env,authenticateRequest:async()=>auth,ledgerStubFactory:()=>stub,clock:()=>now,signerFactory:()=>({mode:"live",readOnly:true}),clientFactory:()=>account,
   incrementalPnlSync:async({ledger,clock})=>{state.incrementalCalls=(state.incrementalCalls||0)+1;return {complete:true,streams:["BTC-USDT-SWAP","ETH-USDT-SWAP"].flatMap(instId=>["fills","funding"].map(kind=>({streamKey:"okx_live_"+kind+":"+instId,status:"COMPLETE",pagesCommitted:1,rowsCommitted:0})))};},

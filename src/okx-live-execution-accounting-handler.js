@@ -33,7 +33,7 @@ export function createOkxLiveExecutionAccountingHandler({
   let reviewer=null;try{reviewer=await authenticateRequest(request);}catch{reviewer=null;}
   if(!reviewer||!Array.isArray(reviewer.roles)||!reviewer.roles.includes("reviewer")||!text(reviewer.csrfToken))return json(401,{error:"REVIEWER_AUTHENTICATION_REQUIRED"});
   let stub,ledger;
-  try{stub=ledgerStubFactory(env);ledger=createOkxLiveExecutionLedgerAdapter(stub);}catch(error){return json(503,{error:"LIVE_ACCOUNTING_UNAVAILABLE",diagnosticCode:safeCode(error)});}
+  try{stub=ledgerStubFactory(env);ledger=createOkxLiveExecutionLedgerAdapter(stub,{internalRpcCapability:env?.OKX_LIVE_INTERNAL_RPC_SECRET});}catch(error){return json(503,{error:"LIVE_ACCOUNTING_UNAVAILABLE",diagnosticCode:safeCode(error)});}
   if(request.method==="GET"&&url.pathname==="/api/live/execution/accounting/status"){
    try{
     const [freeze,baseline,latest,streams]=await Promise.all([ledger.getFreeze(),ledger.getInitialEquityBaseline(),ledger.getLatestEquitySnapshotAt(),ledger.getStrategyImportStreams()]);

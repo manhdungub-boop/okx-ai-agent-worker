@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { createOkxLiveExecutionRuntime } from "../src/okx-live-execution-runtime.js";
 import { EXAMPLE_LIVE_FUTURES_POLICY } from "../src/okx-live-futures-risk-engine.js";
 
+const INTERNAL_RPC_CAPABILITY = "INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
 const names=["createExecutionIntent","approveExecutionIntent","rejectExecutionIntent","claimExecutionSubmission","recordExecutionSubmissionOutcome","recordExecutionReconciliation","freezeExecutionScope","deferExecutionReconciliation","recoverAbandonedExecutionSubmissions","listExecutionReconciliationCandidates","getExecutionIntent","getExecutionEvents","getExecutionReconciliations","getExecutionFreeze","activateExecutionOperatorKillSwitch","getExecutionRiskMetrics","getExecutionInitialEquityBaseline","recordExecutionInitialEquityBaseline","appendExecutionEquitySnapshot","getExecutionLatestEquitySnapshotAt","getExecutionNextReconciliationAt","getExecutionImportCheckpoint","commitExecutionPnlImportPage","backfillExecutionImportBaselineHighWater","getExecutionImportBaselineBackfillAudit","getExecutionStrategyImportStreams","getExecutionIncrementalRefreshState","beginExecutionIncrementalRefresh","commitExecutionIncrementalPnlRefreshPage"];
 function fixture({writeEnabled=false,freeze={frozen:false},getRiskWindow,timezone="Asia/Ho_Chi_Minh"}={}) {
  const stub={}; for(const name of names) stub[name]=async()=> name==="getExecutionFreeze"?freeze: name==="getExecutionStrategyImportStreams"?[]:null;
  const accountClient={getAccountPositionRisk:async()=>({}),getPositions:async()=>({}),getAccountConfig:async()=>({}),getLeverageInfo:async()=>({}),getPendingOrders:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[]}),getOrderByClientId:async()=>({}),getOrderById:async()=>({}),getAlgoOrderByClientId:async()=>({}),getFillsHistory:async()=>[],getFundingBillsHistory:async()=>[]};
  const publicClient={getInstrument:async()=>({}),getMarketSnapshot:async()=>({}),getPositionTiers:async()=>({})};
- return createOkxLiveExecutionRuntime({mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:stub,accountClient,publicClient,policy:EXAMPLE_LIVE_FUTURES_POLICY,getRiskWindow,timezone,writeEnabled,clock:()=>1800000000000});
+ return createOkxLiveExecutionRuntime({mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:stub,internalRpcCapability:INTERNAL_RPC_CAPABILITY,accountClient,publicClient,policy:EXAMPLE_LIVE_FUTURES_POLICY,getRiskWindow,timezone,writeEnabled,clock:()=>1800000000000});
 }
 
 test("Live runtime assembles isolated read-only components and defaults to no order writes", async()=>{
@@ -40,7 +41,7 @@ test("Live runtime preserves an explicitly injected risk window for deterministi
 test("Live runtime fails closed without an operator policy or valid ledger",()=>{
  const args={mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:{},accountClient:{},publicClient:{}};
  assert.throws(()=>createOkxLiveExecutionRuntime(args),/LIVE_OPERATOR_RISK_POLICY_REQUIRED/);
- assert.throws(()=>createOkxLiveExecutionRuntime({...args,policy:EXAMPLE_LIVE_FUTURES_POLICY}),/LIVE_EXECUTION_LEDGER_RPC_REQUIRED/);
+ assert.throws(()=>createOkxLiveExecutionRuntime({...args,policy:EXAMPLE_LIVE_FUTURES_POLICY,internalRpcCapability:INTERNAL_RPC_CAPABILITY}),/LIVE_EXECUTION_LEDGER_RPC_REQUIRED/);
  assert.throws(()=>fixture({writeEnabled:true}),/LIVE_SIGNER_AND_AUTHORITY_REQUIRED/);
 });
 
