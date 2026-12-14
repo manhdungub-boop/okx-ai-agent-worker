@@ -928,3 +928,24 @@ test("fails closed when the fill-history pagination budget is exhausted before r
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
+
+
+test("freezes when unrelated same-side close and reopen fills preserve the expected residual quantity",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"approved-parent-fill",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
+ const unrelatedReopen={instType:"SWAP",instId:proposal.instrumentId,billId:"10002",tradeId:"manual-reopen",
+  ordId:"777778",clOrdId:"manualReopen",side:"buy",posSide:"long",fillSz:"0.6",fillPx:"50000",ts:String(now-700)};
+ const unrelatedClose={instType:"SWAP",instId:proposal.instrumentId,billId:"10001",tradeId:"manual-close",
+  ordId:"777777",clOrdId:"manualClose",side:"sell",posSide:"long",fillSz:"0.6",fillPx:"50000",ts:String(now-750)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],
+  fillsHistory:[unrelatedReopen,unrelatedClose,parent],
+  state:riskState({accountSnapshotTimestamp:now-1000,
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]})
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_SNAPSHOT_PRECEDES_FILL_HISTORY");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
