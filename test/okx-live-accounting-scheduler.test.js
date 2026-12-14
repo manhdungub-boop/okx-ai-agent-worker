@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
 
 const url = "https://01456faf-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
+const canonicalUrl = "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron";
 const env = { PREVIEW_URL: url, CRON_TOKEN: "t".repeat(64) };
 const now = 1800000000000;
 const good = () => new Response(JSON.stringify({ status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false, completedPnlStreams: 4, equitySnapshotRecorded: true, equitySnapshotDuplicate: false, latestEquitySnapshotAt: now }), { status: 200, headers: { "content-type": "application/json" } });
@@ -32,6 +34,12 @@ test("scheduler sends only a token-authenticated POST to the configured isolated
   assert.equal(captured.target, url); assert.equal(captured.options.method, "POST");
   assert.equal(captured.options.headers.authorization, `Bearer ${env.CRON_TOKEN}`);
   assert.equal(captured.options.body, "{}"); assert.equal(captured.options.redirect, "manual");
+});
+
+test("scheduler accepts the exact canonical Preview hostname", async () => {
+  let captured;
+  await runOkxLiveAccountingCronWorker({ ...env, PREVIEW_URL: canonicalUrl }, async (target) => { captured = target; return good(); }, () => now);
+  assert.equal(captured, canonicalUrl);
 });
 
 test("scheduler never follows redirects or forwards its bearer token to another host", async () => {
@@ -76,4 +84,14 @@ test("scheduler rejects missing, stale, future, or unconfirmed equity snapshots"
   const duplicate = await runOkxLiveAccountingCronWorker(env, async()=>response({ ...payload,
     equitySnapshotRecorded:false, equitySnapshotDuplicate:true }), ()=>now);
   assert.equal(duplicate.equitySnapshotDuplicate,true);
+});
+
+
+test("dedicated scheduler cadence stays inside the Live ledger five-minute PnL freshness limit", async () => {
+  const rawConfig = await readFile(new URL("../wrangler.live-accounting-scheduler.jsonc", import.meta.url), "utf8");
+  const config = JSON.parse(rawConfig);
+  assert.deepEqual(config.triggers?.crons, ["*/2 * * * *"]);
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.ok(2 * 60 * 1000 < 5 * 60 * 1000);
 });

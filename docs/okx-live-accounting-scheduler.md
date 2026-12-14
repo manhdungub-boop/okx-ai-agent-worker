@@ -13,8 +13,9 @@
 
 ## Schedule and cost controls
 
-- Cron: `*/30 * * * *` (every 30 minutes; Cloudflare Cron uses UTC).
-- This consumes one of the five Cron Trigger slots available on Workers Free. No paid plan or paid third-party service is required.
+- Cron: `*/2 * * * *` (every 2 minutes; Cloudflare Cron uses UTC).
+- This consumes one of the five Cron Trigger slots available on Workers Free. The two-minute cadence is 720 scheduled invocations per day; it remains within the Workers Free daily request allowance under normal operation. No paid plan or paid third-party service is required.
+- The Live risk ledger rejects PnL streams older than five minutes (`maxPnlAgeMs=300000`). A two-minute cadence leaves a three-minute margin for scheduling and execution delays. If repeated failures let a stream exceed the five-minute freshness limit, risk metrics fail closed; stale PnL is never accepted.
 - The existing `okx-ai-agent-preview` Worker has no Cron trigger. No Cron was attached to Production.
 - Wrangler source of truth: `wrangler.live-accounting-scheduler.jsonc`; the secret is provisioned separately with `wrangler secret put CRON_TOKEN` if redeployed through Wrangler.
 
@@ -22,7 +23,7 @@
 
 - Internal Preview endpoint was invoked with the secret and returned HTTP 200, `status=OK`, `mode=live`, `readOnly=true`, `exchangeOrderWrites=false`, `completedPnlStreams=4`.
 - Missing bearer token returned HTTP 404.
-- The dedicated scheduler Worker has one `*/30 * * * *` schedule, one secret binding named `CRON_TOKEN`, and workers.dev/Preview URLs disabled.
+- The dedicated scheduler Worker has one `*/2 * * * *` schedule, one secret binding named `CRON_TOKEN`, and workers.dev/Preview URLs disabled.
 - Scheduler code contains no OKX credentials or exchange order calls.
 
 ## Explicit non-goals

@@ -20,6 +20,16 @@ function safeCode(error) {
   if (error?.name === "AbortError") return "REQUEST_ABORTED";
   return "UNEXPECTED_ERROR";
 }
+
+function summarizeOkxApiKeyPermissions(raw) {
+  const denied = Object.freeze({ verified: false, read: false, trade: false, withdraw: false });
+  if (typeof raw !== "string") return denied;
+  const entries = raw.split(",").map(value => value.trim()).filter(Boolean);
+  const allowed = new Set(["read_only", "trade", "withdraw"]);
+  if (!entries.length || new Set(entries).size !== entries.length || entries.some(value => !allowed.has(value))) return denied;
+  const permissions = new Set(entries);
+  return Object.freeze({ verified: true, read: permissions.has("read_only"), trade: permissions.has("trade"), withdraw: permissions.has("withdraw") });
+}
 async function readStep(name, promise) {
   try { return await promise; }
   catch (error) {
@@ -103,6 +113,7 @@ export function createOkxLiveReadOnlyAccountHandler({
       return json(200, {
         status: "OK", mode: "live", readOnly: true, exchangeOrderWrites: false,
         observedAt: now, positionMode: config.data[0].posMode,
+        apiKeyPermissions: summarizeOkxApiKeyPermissions(config.data[0].perm),
         balanceAssetCount: balance.data[0].details.length,
         positionsCount: positions.data.length,
         riskPositionCount: risk.data[0].posData.length

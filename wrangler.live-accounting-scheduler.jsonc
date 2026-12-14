@@ -6,9 +6,9 @@
   "workers_dev": false,
   "preview_urls": false,
   "triggers": {
-    "crons": ["*/30 * * * *"]
+    "crons": ["*/2 * * * *"]
   },
   "vars": {
-    "PREVIEW_URL": "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron"
+    "PREVIEW_URL": "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron"
   }
 }
