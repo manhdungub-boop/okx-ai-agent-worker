@@ -367,7 +367,19 @@ export function createOkxLiveOrderReconciler({
         if(typeof order.avgPx!=="string"||compareDecimal(order.avgPx,"0")<=0) fail("EXCHANGE_AVERAGE_FILL_PRICE_INVALID");
         averagePrice=order.avgPx;
       }
-      const algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+      let algoResult;
+      try {
+        algoResult=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+      } catch(error) {
+        // OKX 51603 is the documented "order does not exist" response for an
+        // absent attached algo. Only this exact response is safe to treat as
+        // absence; authentication, transport and all other errors fail closed.
+        if(error instanceof Error && error.message==="OKX_LIVE_API_ERROR_51603") {
+          algoResult={mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[]};
+        } else {
+          throw error;
+        }
+      }
       if(!trusted(algoResult,"OKX_LIVE_PRIVATE_READ")||algoResult.data.length>1) fail("UNTRUSTED_ALGO_LOOKUP");
       const algo=algoResult.data[0]||null;
       const fillHistoryCache={};
