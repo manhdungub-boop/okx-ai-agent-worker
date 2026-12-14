@@ -24,9 +24,28 @@ test("scheduler forwards one authenticated POST and accepts read-only success", 
   assert.deepEqual(result, { status: "NOT_DUE", checked: 0, readOnly: true, exchangeOrderWrites: false });
 });
 
+test("scheduler accepts a feature-branch Preview hostname without relaxing endpoint scope", async () => {
+  const featurePreviewUrl = "https://feat-live-readonly-reconciliation-cron-v1-20261214-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron";
+  let calledUrl = "";
+  const result = await runOkxLiveExecutionMonitorScheduler({
+    ...env, PREVIEW_URL: featurePreviewUrl
+  }, async (url) => {
+    calledUrl = url;
+    return new Response(JSON.stringify({
+      status: "NOT_DUE", mode: "live", readOnly: true,
+      exchangeOrderWrites: false, checked: 0, attentionRequired: false
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  assert.equal(calledUrl, featurePreviewUrl);
+  assert.equal(result.status, "NOT_DUE");
+});
+
 test("scheduler rejects non-Preview URLs, redirects and unhealthy responses", async () => {
   await assert.rejects(runOkxLiveExecutionMonitorScheduler({
     ...env, PREVIEW_URL: "https://example.com/api/internal/live/execution/reconcile/cron"
+  }), /LIVE_EXECUTION_MONITOR_SCHEDULER_CONFIG_INVALID/);
+  await assert.rejects(runOkxLiveExecutionMonitorScheduler({
+    ...env, PREVIEW_URL: "https://feat-live-readonly-reconciliation-cron-v1-20261214-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron"
   }), /LIVE_EXECUTION_MONITOR_SCHEDULER_CONFIG_INVALID/);
   await assert.rejects(runOkxLiveExecutionMonitorScheduler(env, async () =>
     new Response("", { status: 302, headers: { location: "https://example.com/" } })
