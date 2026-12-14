@@ -85,6 +85,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
   }
   if(!Number.isSafeInteger(cache.coverageStart)||cache.coverageStart>createdAt) fail("ORDER_FILL_HISTORY_COVERAGE_INCOMPLETE");
   let total="0";
+  let parentFillAfterSnapshot=false;
   const relatedFills=[];
   for(const row of cache.rows) {
     const timestamp=Number(row.ts);
@@ -111,11 +112,16 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
           (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
       total=addDecimal(total,row.fillSz);
       if(timestamp>now||(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>=positionSnapshotTimestamp)) {
-        const error=new Error("ORDER_FILL_HISTORY_FROM_FUTURE");
-        error.historyFilledSize=total;
-        throw error;
+        // Finish summing every identity-valid fill before reporting the race.
+        // The refreshed order can then be compared with the complete history total.
+        parentFillAfterSnapshot=true;
       }
     }
+  }
+  if(parentFillAfterSnapshot) {
+    const error=new Error("ORDER_FILL_HISTORY_FROM_FUTURE");
+    error.historyFilledSize=total;
+    throw error;
   }
   if(compareDecimal(total,order.accFillSz)!==0) {
     const error=new Error("ORDER_FILL_TOTAL_MISMATCH");
