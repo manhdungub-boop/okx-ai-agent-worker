@@ -152,7 +152,7 @@ test("Live credential environment diagnostic performs only reviewer-authenticate
         await options.fetchImpl("https://openapi.okx.com/api/v5/account/config", {
           method: "GET", headers: { "x-simulated-trading": "0" }
         });
-        return { source: "OKX_LIVE_PRIVATE_READ", mode: "live", readOnly: true, data: [{ posMode: "long_short_mode" }] };
+        return { source: "OKX_LIVE_PRIVATE_READ", mode: "live", readOnly: true, data: [{ posMode: "long_short_mode", perm: "read_only" }] };
       }
     }),
     fetchImpl: async (url, init) => {
@@ -215,4 +215,31 @@ test("Live account health never assumes Trade permission when OKX omits or malfo
     assert.equal(body.diagnosticCode, "LIVE_READONLY_KEY_PERMISSION_INVALID");
     assert.deepEqual(body.apiKeyPermissions, { verified: false, read: false, trade: false, withdraw: false });
   }
+});
+
+
+test("Live credential diagnostic rejects Trade-enabled Live keys while retaining GET-only probes", async () => {
+  let call = 0;
+  const handler = createOkxLiveCredentialEnvironmentDiagnosticHandler({
+    env: {
+      OKX_LIVE_READONLY_API_KEY: "readonly-live-key", OKX_LIVE_READONLY_SECRET_KEY: "readonly-live-secret", OKX_LIVE_READONLY_PASSPHRASE: "readonly-live-pass",
+      OKX_DEMO_API_KEY: "demo-key", OKX_DEMO_SECRET_KEY: "demo-secret", OKX_DEMO_PASSPHRASE: "demo-pass"
+    },
+    authenticateRequest: async () => reviewer,
+    signerFactory: () => ({ mode: "live", readOnly: true }),
+    clientFactory: () => ({
+      getAccountConfig: async () => {
+        const index = call++;
+        return tagged([{ posMode: "long_short_mode", perm: index === 0 ? "read_only" : "read_only,trade" }]);
+      }
+    }),
+    fetchImpl: async () => new Response(JSON.stringify({ code: "0", data: [] }), { status: 200 })
+  });
+  const response = await handler(new Request("https://preview.invalid/api/live/diagnostics/key-environment"));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.diagnostics.DEMO_KEY_WITH_DEMO_HEADER, "OK");
+  assert.equal(body.diagnostics.LIVE_KEY_WITH_LIVE_HEADER, "LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");
+  assert.equal(body.diagnostics.LIVE_KEY_WITH_DEMO_HEADER, "LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");
+  assert.equal(call, 3);
 });
