@@ -16,7 +16,7 @@ const riskState={mode:"live",source:"OKX_LIVE_RECONCILIATION",readOnly:true,reco
 const proposal={instrumentId:"BTC-USDT-SWAP",direction:"long",contracts:"1",entryPrice:"60000",
  markPrice:"1",stopLossPrice:"59000",takeProfitPrice:"63000",liquidationPrice:"57000",
  leverage:2,marketDataTimestamp:now-60000,marginMode:"isolated",orderType:"limit"};
-function fixture({marketSnapshot=market}={}){
+function fixture({marketSnapshot=market,policy=EXAMPLE_LIVE_FUTURES_POLICY}={}){
  let counter=0;
  const cryptoProvider={randomUUID(){counter++;return "00000000-0000-4000-8000-"+String(counter).padStart(12,"0");}};
  const calls={ledger:[],approval:[],execution:[],reconcile:[]};
@@ -29,7 +29,7 @@ function fixture({marketSnapshot=market}={}){
   approvalGate:{async approve(input){calls.approval.push(input);return {approved:true};},async reject(input){calls.approval.push(input);return {rejected:true};}},
   executionClient:{async submitApprovedIntent(input){calls.execution.push(input);return {submitted:true};}},
   getKillSwitchState:async()=>({active:false}),reconciler:{async reconcileIntent(id){calls.reconcile.push(id);return {status:"RECONCILED"};}},
-  cryptoProvider,clock:()=>now,policy:EXAMPLE_LIVE_FUTURES_POLICY
+  cryptoProvider,clock:()=>now,policy
  });
  return {coordinator,calls};
 }
@@ -54,6 +54,16 @@ test("coordinator refuses stale public market data before writing an intent",asy
  const {coordinator,calls}=fixture({marketSnapshot:{...market,marketDataTimestamp:now-60000}});
  await assert.rejects(()=>coordinator.propose({proposal,sessionSecret:"A".repeat(43)}),/FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED/);
  assert.equal(calls.ledger.length,0);
+});
+test("coordinator enforces tighter approved leverage and market-data caps",async()=>{
+ const leverage=fixture({policy:{...EXAMPLE_LIVE_FUTURES_POLICY,maxLeverage:1}});
+ const leverageResult=await leverage.coordinator.propose({proposal,sessionSecret:"A".repeat(43)});
+ assert.equal(leverageResult.created,false);
+ assert.deepEqual(leverageResult.risk.reasons,["LEVERAGE_LIMIT"]);
+ assert.equal(leverage.calls.ledger.length,0);
+ const freshness=fixture({marketSnapshot:{...market,marketDataTimestamp:now-6000},policy:{...EXAMPLE_LIVE_FUTURES_POLICY,maxMarketDataAgeMs:5000}});
+ await assert.rejects(()=>freshness.coordinator.propose({proposal,sessionSecret:"A".repeat(43)}),/FRESH_PUBLIC_MARKET_SNAPSHOT_REQUIRED/);
+ assert.equal(freshness.calls.ledger.length,0);
 });
 test("coordinator delegates approval, rejection, execution and reconciliation to gated modules",async()=>{
  const {coordinator,calls}=fixture();
