@@ -32,6 +32,14 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_transactions (state_hash TEXT PRIMARY KEY,cookie_hash TEXT NOT NULL,nonce TEXT NOT NULL,code_verifier TEXT NOT NULL,redirect_uri TEXT NOT NULL,expires_at INTEGER NOT NULL)");
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_admission (bucket TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,request_count INTEGER NOT NULL)");
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
+        sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)");
+        ctx.storage.transactionSync(() => {
+          const marker = sql.exec("SELECT value FROM okx_live_reviewer_meta WHERE key = ?", "session_issuer_guard_v1").toArray()[0];
+          if (!marker) {
+            sql.exec("DELETE FROM okx_live_reviewer_sessions");
+            sql.exec("INSERT INTO okx_live_reviewer_meta (key,value) VALUES (?,?)", "session_issuer_guard_v1", "1");
+          }
+        });
       });
       this.executionApprovalAuthority = Object.freeze({ capability: "okx-live-execution-reviewer-boundary" });
       this.#executionCancellationAuthority = Object.freeze({ capability: "okx-live-emergency-cancellation-boundary" });

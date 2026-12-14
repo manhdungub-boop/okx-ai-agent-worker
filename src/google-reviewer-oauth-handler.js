@@ -156,7 +156,7 @@ function createGoogleReviewerOAuthHandler({
   const SUB_DIAGNOSTIC_COOKIE = cookieNames.subDiagnostic || DEFAULT_SUB_DIAGNOSTIC_COOKIE;
   const SESSION_COOKIE = cookieNames.session || DEFAULT_SESSION_COOKIE;
   const CSRF_COOKIE = cookieNames.csrf || DEFAULT_CSRF_COOKIE;
-  if (routePrefix === "/auth/google/live" && !isValidOkxLiveInternalRpcCapability(reviewerSessionIssuerCapability)) throw new Error("LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED");
+  const liveIssuerCapabilityValid = routePrefix !== "/auth/google/live" || isValidOkxLiveInternalRpcCapability(reviewerSessionIssuerCapability);
   if (typeof routePrefix !== "string" || !/^\/auth\/google(?:\/[a-z0-9-]+)?$/.test(routePrefix) ||
       typeof originEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(originEnvName) ||
       typeof clientIdEnvName !== "string" || !/^[A-Z0-9_]{1,64}$/.test(clientIdEnvName) ||
@@ -482,6 +482,9 @@ function createGoogleReviewerOAuthHandler({
   return /* @__PURE__ */ __name(async function handleGoogleReviewerOAuth(request) {
     if (!(request instanceof Request)) return null;
     const url = new URL(request.url);
+    if (!liveIssuerCapabilityValid && ((url.pathname === routePrefix + "/start" && request.method === "GET") || (url.pathname === routePrefix + "/callback" && request.method === "GET"))) {
+      return json2(503, "LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED");
+    }
     if (url.pathname === routePrefix + "/start" && request.method === "GET") return start(request);
     if (diagnosticsEnabled && url.pathname === "/auth/google/sub-diagnostic/start" && request.method === "GET") {
       return start(request, { subDiagnostic: true });

@@ -171,12 +171,26 @@ test("Live logout route clears only Live cookies", async () => {
   assert.doesNotMatch(setCookie, /__Host-okx_reviewer_session=/);
 });
 
-test("Live OAuth refuses to initialize without the trusted session-issuer capability", () => {
-  assert.throws(() => createGoogleReviewerOAuthHandler({
-    env, executionLedger: makeLedger(), authenticateGoogle: async () => null,
-    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
+test("Live OAuth blocks sign-in without issuer capability but preserves secure logout", async () => {
+  const ledger = makeLedger();
+  const sessionSecret = "A".repeat(43);
+  const csrfDigest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode("okx-google-reviewer-csrf:v1:" + sessionSecret));
+  const csrf = [...new Uint8Array(csrfDigest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+  const handler = createGoogleReviewerOAuthHandler({
+    env, executionLedger: ledger, authenticateGoogle: async () => null,
+    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN", cookieNames:cookies,
     logoutPath: "/auth/google/live/logout", cryptoProvider: webcrypto, clock: () => now
-  }), /LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED/);
+  });
+  const start = await handler(new Request(liveOrigin + "/auth/google/live/start", {headers:{"cf-connecting-ip":"203.0.113.32"}}));
+  assert.equal(start.status,503);
+  assert.deepEqual(await start.json(),{error:"LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED"});
+  const logout = await handler(new Request(liveOrigin + "/auth/google/live/logout", {method:"POST",headers:{
+    origin:liveOrigin,
+    cookie:cookies.session+"="+sessionSecret+"; "+cookies.csrf+"="+csrf,
+    "x-csrf-token":csrf
+  }}));
+  assert.equal(logout.status,204);
+  assert.equal(ledger.calls.filter(([name])=>name==="revokeSession").length,1);
 });
 
 test("Live session authenticator reads only the dedicated Live session cookie", async () => {

@@ -96,6 +96,25 @@ test("Live equity RPCs record USDT baseline/snapshots and keep risk blocked unti
   } finally { db.close(); }
 });
 
+test("one-time Live reviewer upgrade invalidates legacy sessions and preserves newly issued sessions", async () => {
+  const {db,ctx}=contextFixture();
+  try {
+    db.exec("CREATE TABLE okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
+    db.prepare("INSERT INTO okx_live_reviewer_sessions (session_hash,subject,created_at,absolute_expires_at,idle_expires_at,revoked_at) VALUES (?,?,?,?,?,NULL)").run("a".repeat(64),"reviewer-subject",now-1000,now+3600000,now+1800000);
+    const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
+    const env={OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability};
+    const first=new Ledger(ctx,env);
+    await first.ready;
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM okx_live_reviewer_sessions").get().count,0);
+    const freshHash="b".repeat(64);
+    await first.createReviewerSession({sessionHash:freshHash,subject:"reviewer-subject",createdAt:now,now,absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000},internalRpcCapability);
+    const second=new Ledger(ctx,env);
+    await second.ready;
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM okx_live_reviewer_sessions").get().count,1);
+    assert.equal(db.prepare("SELECT session_hash FROM okx_live_reviewer_sessions").get().session_hash,freshHash);
+  } finally { db.close(); }
+});
+
 test("every unreviewed Live execution-ledger RPC rejects missing, wrong, and unconfigured internal capabilities", async () => {
   const {db,instance}=await makeReviewer();
   const guarded = [
