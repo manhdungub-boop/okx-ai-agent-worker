@@ -59,7 +59,9 @@ jobs:
       - name: Run isolated Monitor sandbox locally with emulated Durable Objects (no Cloudflare deploy)
         shell: bash
         run: |
-          (exec npx --yes wrangler@4.173.0 dev --config wrangler.live-execution-monitor-sandbox.jsonc --local --ip 127.0.0.1 --port 8787 --persist-to .wrangler/local-smoke --log-level error) > /tmp/wrangler-local-smoke.log 2>&1 &
+          node --version
+          npm --version
+          (exec npx --yes wrangler@4.173.0 dev --config wrangler.live-execution-monitor-sandbox.jsonc --local --ip 127.0.0.1 --port 8787 --persist-to .wrangler/local-smoke --log-level info) > /tmp/wrangler-local-smoke.log 2>&1 &
           WRANGLER_PID=$!
           cleanup() {
             kill "$WRANGLER_PID" 2>/dev/null || true
@@ -69,6 +71,11 @@ jobs:
 
           ready=false
           for attempt in $(seq 1 40); do
+            if ! kill -0 "$WRANGLER_PID" 2>/dev/null; then
+              echo "WRANGLER_EXITED_BEFORE_READY"
+              cat /tmp/wrangler-local-smoke.log
+              exit 1
+            fi
             code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/ || true)"
             if [ "$code" != "000" ]; then
               ready=true
@@ -77,18 +84,26 @@ jobs:
             sleep 1
           done
           if [ "$ready" != "true" ]; then
+            echo "WRANGLER_NOT_READY"
             cat /tmp/wrangler-local-smoke.log
             exit 1
           fi
 
-          response="$(curl -sS --fail-with-body -X POST \
+          http_code="$(curl -sS -o /tmp/monitor-response.json -w '%{http_code}' -X POST \
             -H 'authorization: Bearer local-smoke-token-0123456789abcdef0123456789abcdef' \
             -H 'content-type: application/json' \
             http://127.0.0.1:8787/api/internal/live/execution/reconcile/cron)"
-          printf '%s' "$response" | node --input-type=module -e '
-            let body = "";
-            for await (const chunk of process.stdin) body += chunk;
-            const result = JSON.parse(body);
+          echo "MONITOR_HTTP_STATUS=$http_code"
+          cat /tmp/monitor-response.json
+          if [ "$http_code" != "200" ]; then
+            echo "LOCAL_MONITOR_ENDPOINT_FAILED"
+            cat /tmp/wrangler-local-smoke.log
+            exit 1
+          fi
+
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const result = JSON.parse(fs.readFileSync("/tmp/monitor-response.json", "utf8"));
             if (result.status !== "NOT_DUE" || result.mode !== "live" ||
                 result.readOnly !== true || result.exchangeOrderWrites !== false ||
                 result.checked !== 0 || result.attentionRequired !== false) {
