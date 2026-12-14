@@ -70,9 +70,9 @@ export function createOkxLiveExecutionRuntime({
       fail("LIVE_APPROVED_RISK_WINDOW_REQUIRED");
     }
     // Runtime tuning may tighten approved limits, never loosen them.
-    if (!Number.isFinite(maxLeverage) || maxLeverage <= 0 || maxLeverage > policy.maxLeverage ||
+    if (!Number.isSafeInteger(maxLeverage) || maxLeverage < 1 || maxLeverage > policy.maxLeverage ||
         !Number.isSafeInteger(maxMarketDataAgeMs) || maxMarketDataAgeMs < 1 || maxMarketDataAgeMs > policy.maxMarketDataAgeMs ||
-        !Number.isSafeInteger(maxAccountSnapshotAgeMs) || maxAccountSnapshotAgeMs < 0 || maxAccountSnapshotAgeMs > 5000 ||
+        !Number.isSafeInteger(maxAccountSnapshotAgeMs) || maxAccountSnapshotAgeMs < 1 || maxAccountSnapshotAgeMs > 5000 ||
         !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 || maxSnapshotAgeMs > 5000 ||
         !Number.isSafeInteger(approvalTtlMs) || approvalTtlMs < 1000 || approvalTtlMs > 60000) {
       fail("LIVE_RUNTIME_RISK_LIMIT_OVERRIDE");
@@ -107,7 +107,8 @@ export function createOkxLiveExecutionRuntime({
     clock, maxAccountSnapshotAgeMs, maxMarketDataAgeMs, maxLeverage
   });
   const reconciler = createOkxLiveOrderReconciler({
-    mode: "live", accountClient, ledger, getRiskState, clock
+    mode: "live", accountClient, ledger, getRiskState, clock,
+    maxSnapshotAgeMs: writeEnabled === true ? maxSnapshotAgeMs : undefined
   });
   const executionClient = writeEnabled === true ? createOkxLiveExecutionClient({
     mode: "live", writeEnabled: true, signer, signerAuthority, ledger,
@@ -128,7 +129,10 @@ export function createOkxLiveExecutionRuntime({
   });
 
   async function syncEquitySnapshot() {
-    return syncOkxLiveEquitySnapshot({ mode: "live", accountClient, ledger, clock });
+    return syncOkxLiveEquitySnapshot({
+      mode: "live", accountClient, ledger, clock,
+      maxExchangeSnapshotAgeMs: writeEnabled === true ? maxAccountSnapshotAgeMs : undefined
+    });
   }
   async function syncPnlHistory(options = {}) {
     return syncOkxLivePnlHistory({ ...options, mode: "live", accountClient, ledger, clock, maxPagesPerStream: historyMaxPagesPerStream });
