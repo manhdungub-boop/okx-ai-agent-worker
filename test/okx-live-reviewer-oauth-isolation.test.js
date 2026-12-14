@@ -171,33 +171,57 @@ test("Live logout route clears only Live cookies", async () => {
   assert.doesNotMatch(setCookie, /__Host-okx_reviewer_session=/);
 });
 
-test("Live OAuth blocks sign-in without issuer capability but preserves secure logout", async () => {
-  const ledger = makeLedger();
-  const sessionSecret = "A".repeat(43);
-  const csrfDigest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode("okx-google-reviewer-csrf:v1:" + sessionSecret));
-  const csrf = [...new Uint8Array(csrfDigest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
-  const handler = createGoogleReviewerOAuthHandler({
-    env, executionLedger: ledger, authenticateGoogle: async () => null,
-    routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN", cookieNames:cookies,
-    logoutPath: "/auth/google/live/logout", cryptoProvider: webcrypto, clock: () => now
+for (const { label, capability } of [
+  { label: "missing", capability: undefined },
+  { label: "malformed", capability: "malformed-capability" }
+]) {
+  test(`Live OAuth blocks sign-in and preserves secure logout with ${label} issuer capability`, async () => {
+    const ledger = makeLedger();
+    const sessionSecret = (label === "missing" ? "A" : "B").repeat(43);
+    const csrfDigest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode("okx-google-reviewer-csrf:v1:" + sessionSecret));
+    const csrf = [...new Uint8Array(csrfDigest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+    const handler = createGoogleReviewerOAuthHandler({
+      env, executionLedger: ledger, reviewerSessionIssuerCapability: capability,
+      authenticateGoogle: async () => null,
+      routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN", cookieNames:cookies,
+      logoutPath: "/auth/google/live/logout", cryptoProvider: webcrypto, clock: () => now
+    });
+    const state = label === "missing" ? "a" : "c";
+    const transaction = label === "missing" ? "b" : "d";
+    const start = await handler(new Request(liveOrigin + "/auth/google/live/start", {headers:{"cf-connecting-ip":label === "missing" ? "203.0.113.32" : "203.0.113.33"}}));
+    assert.equal(start.status,503);
+    assert.deepEqual(await start.json(),{error:"LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED"});
+    const callback = await handler(new Request(liveOrigin + "/auth/google/live/callback?code=auth-code&state=" + state.repeat(43), {headers:{
+      cookie:cookies.transaction+"="+transaction.repeat(43)
+    }}));
+    assert.equal(callback.status,503);
+    assert.deepEqual(await callback.json(),{error:"LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED"});
+    assert.deepEqual(ledger.calls,[]);
+    const sessionCookie = cookies.session+"="+sessionSecret;
+    const csrfCookie = cookies.csrf+"="+csrf;
+    const wrongOriginLogout = await handler(new Request(liveOrigin + "/auth/google/live/logout", {method:"POST",headers:{
+      origin:"https://attacker.example.test",
+      cookie:sessionCookie+"; "+csrfCookie,
+      "x-csrf-token":csrf
+    }}));
+    assert.equal(wrongOriginLogout.status,403);
+    const missingCsrfLogout = await handler(new Request(liveOrigin + "/auth/google/live/logout", {method:"POST",headers:{
+      origin:liveOrigin,
+      cookie:sessionCookie+"; "+csrfCookie
+    }}));
+    assert.equal(missingCsrfLogout.status,403);
+    assert.deepEqual(ledger.calls,[]);
+    const logout = await handler(new Request(liveOrigin + "/auth/google/live/logout", {method:"POST",headers:{
+      origin:liveOrigin,
+      cookie:sessionCookie+"; "+csrfCookie,
+      "x-csrf-token":csrf
+    }}));
+    assert.equal(logout.status,204);
+    const sessionDigest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode("okx-google-reviewer-session:v1:" + sessionSecret));
+    const sessionHash = [...new Uint8Array(sessionDigest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+    assert.deepEqual(ledger.calls.filter(([name])=>name==="revokeSession"), [["revokeSession", {sessionHash, now}]]);
   });
-  const start = await handler(new Request(liveOrigin + "/auth/google/live/start", {headers:{"cf-connecting-ip":"203.0.113.32"}}));
-  assert.equal(start.status,503);
-  assert.deepEqual(await start.json(),{error:"LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED"});
-  const callback = await handler(new Request(liveOrigin + "/auth/google/live/callback?code=auth-code&state=" + "a".repeat(43), {headers:{
-    cookie:cookies.transaction+"="+"b".repeat(43)
-  }}));
-  assert.equal(callback.status,503);
-  assert.deepEqual(await callback.json(),{error:"LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED"});
-  assert.deepEqual(ledger.calls,[]);
-  const logout = await handler(new Request(liveOrigin + "/auth/google/live/logout", {method:"POST",headers:{
-    origin:liveOrigin,
-    cookie:cookies.session+"="+sessionSecret+"; "+cookies.csrf+"="+csrf,
-    "x-csrf-token":csrf
-  }}));
-  assert.equal(logout.status,204);
-  assert.equal(ledger.calls.filter(([name])=>name==="revokeSession").length,1);
-});
+}
 
 test("Live session authenticator reads only the dedicated Live session cookie", async () => {
   const secret = "s".repeat(43);
