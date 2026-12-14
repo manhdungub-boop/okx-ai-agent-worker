@@ -25,8 +25,11 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
-  assert.equal(ctx.statements.length, 3);
-  assert.ok(ctx.statements.every(statement => statement.startsWith("CREATE TABLE IF NOT EXISTS")));
+  assert.equal(ctx.statements.length, 7);
+  assert.ok(ctx.statements.slice(0,4).every(statement => statement.startsWith("CREATE TABLE IF NOT EXISTS")));
+  assert.match(ctx.statements[4], /^SELECT value FROM okx_live_reviewer_meta/);
+  assert.match(ctx.statements[5], /^DELETE FROM okx_live_reviewer_sessions/);
+  assert.match(ctx.statements[6], /^INSERT INTO okx_live_reviewer_meta/);
   for (const method of [
     "admitOAuthStart", "createOAuthTransaction", "consumeOAuthTransaction",
     "createReviewerSession", "resolveReviewerSession", "touchReviewerSession",
@@ -74,6 +77,7 @@ test("Live reviewer session issuance requires the trusted Worker internal capabi
   });
   const session = {sessionHash:"a".repeat(64),subject:"reviewer-subject",createdAt:1000,now:1000,absoluteExpiresAt:3601000,idleExpiresAt:1801000};
   await assert.rejects(instance.createReviewerSession(session), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
-  await assert.rejects(instance.createReviewerSession(session, "wrong-capability"), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+  const differentCapability = internalRpcCapability.slice(0, -1) + "X";
+  await assert.rejects(instance.createReviewerSession(session, differentCapability), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
   assert.deepEqual(await instance.createReviewerSession(session, internalRpcCapability), {created:true});
 });
