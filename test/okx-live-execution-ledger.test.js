@@ -752,6 +752,51 @@ test("unknown cancellation outcome freezes the account scope and requires indepe
 });
 
 
+test("cancellation verification accepts a parent fill after a verified OCO exit leaves the account flat",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result,p}=await submittedForCancellation(ledger,authority);
+  const snapshots=cancellationSnapshots(p);
+  const claim=ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now});
+  ledger.recordCancellationOutcome({intentId:result.intentId,operationId:claim.operationId,outcome:"ACKNOWLEDGED",now:now+1000});
+  const evidence={
+   verified:true,state:"FILLED",clOrdId:"cl-1",observedAt:now+2000,
+   exchangeOrderUpdatedAt:now+2000,accountSnapshotAt:now+2000,filledSize:"1",
+   cumulativeFilledNotionalUsdt:20,remainingOrderNotionalUsdt:0,
+   reconciledFilledNotionalUsdt:20,positionNotionalUsdt:0,
+   parentTerminal:true,positionReconciled:true,protectionVerified:false
+  };
+  const reconciled=ledger.recordReconciliation({intentId:result.intentId,now:now+2000,observation:evidence});
+  assert.equal(reconciled.state,"FILLED");
+  const verified=ledger.recordCancellationVerification({
+   intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+2001
+  });
+  assert.equal(verified.status,"VERIFIED_TERMINAL");
+  assert.equal(verified.terminalState,"FILLED");
+ }finally{db.close();}
+});
+
+test("cancellation verification still requires protection for residual filled exposure",async()=>{
+ const {db,ledger,authority}=fixture();
+ try{
+  const {result,p}=await submittedForCancellation(ledger,authority);
+  const snapshots=cancellationSnapshots(p);
+  const claim=ledger.claimCancellation({intentId:result.intentId,fingerprint:result.fingerprint,...snapshots,now});
+  ledger.recordCancellationOutcome({intentId:result.intentId,operationId:claim.operationId,outcome:"ACKNOWLEDGED",now:now+1000});
+  const evidence={
+   verified:true,state:"FILLED",clOrdId:"cl-1",observedAt:now+2000,
+   exchangeOrderUpdatedAt:now+2000,accountSnapshotAt:now+2000,filledSize:"1",
+   cumulativeFilledNotionalUsdt:20,remainingOrderNotionalUsdt:0,
+   reconciledFilledNotionalUsdt:20,positionNotionalUsdt:1,
+   parentTerminal:true,positionReconciled:true,protectionVerified:false
+  };
+  ledger.recordReconciliation({intentId:result.intentId,now:now+2000,observation:evidence});
+  assert.throws(()=>ledger.recordCancellationVerification({
+   intentId:result.intentId,operationId:claim.operationId,observation:evidence,now:now+2001
+  }),/CANCELLATION_POSITION_NOT_PROTECTED/);
+ }finally{db.close();}
+});
+
 test("atomic Live submission claim counts pending-order exposure and requires complete open-order snapshots",async()=>{
  const {db,ledger,authority}=fixture();
  try {
