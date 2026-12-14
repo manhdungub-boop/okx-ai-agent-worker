@@ -74,7 +74,8 @@ test("Live reviewer Durable Object exposes OAuth/session and guarded execution R
     "recordExecutionReconciliation", "freezeExecutionScope",
     "recoverAbandonedExecutionSubmissions", "activateExecutionOperatorKillSwitch",
     "claimExecutionCancellation", "recordExecutionCancellationOutcome",
-    "recordExecutionCancellationVerification"
+    "recordExecutionCancellationVerification", "getExecutionAccountIdentity",
+    "bindExecutionAccountIdentity"
   ]) assert.equal(typeof instance[method], "function");
   for (const method of [
     "createIntent", "approveIntent", "claimSubmission", "recordSubmissionOutcome",
@@ -137,4 +138,72 @@ test("Live reviewer rejects a legacy session after rollback when the issuer guar
     "rollback-issued legacy session must also be rejected during refresh");
   assert.equal(ctx.statements.some(statement => statement === "DELETE FROM okx_live_reviewer_sessions"), false,
     "existing issuer guard marker must not trigger a broad session purge");
+});
+
+
+function identityContextFixture() {
+  const statements = [];
+  const meta = new Map();
+  return {
+    statements,
+    meta,
+    blockConcurrencyWhile(callback) { return Promise.resolve(callback()); },
+    storage: {
+      sql: {
+        exec(statement, ...args) {
+          statements.push(statement);
+          if (statement.startsWith("SELECT value FROM okx_live_reviewer_meta WHERE key = ?")) {
+            const value = meta.get(args[0]);
+            return { toArray: () => value === undefined ? [] : [{ value }] };
+          }
+          if (statement.startsWith("INSERT INTO okx_live_reviewer_meta (key,value) VALUES (?,?)")) {
+            meta.set(args[0], args[1]);
+          }
+          return { toArray: () => [] };
+        }
+      },
+      transactionSync(callback) { return callback(); }
+    }
+  };
+}
+
+test("Live account identity RPC requires the internal capability", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const instance = new LiveLedger(identityContextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    OKX_LIVE_INTERNAL_RPC_SECRET: internalRpcCapability
+  });
+  await assert.rejects(instance.getExecutionAccountIdentity(), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+  await assert.rejects(instance.bindExecutionAccountIdentity({ accountUid: "123456789" }), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+  const wrong = internalRpcCapability.slice(0, -1) + "X";
+  await assert.rejects(instance.getExecutionAccountIdentity(wrong), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+  await assert.rejects(instance.bindExecutionAccountIdentity({ accountUid: "123456789" }, wrong), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+});
+
+test("Live account identity binding is immutable and scoped to the execution ledger", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const ctx = identityContextFixture();
+  const instance = new LiveLedger(ctx, {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    OKX_LIVE_INTERNAL_RPC_SECRET: internalRpcCapability
+  });
+  assert.equal(await instance.getExecutionAccountIdentity(internalRpcCapability), null);
+  await assert.rejects(instance.bindExecutionAccountIdentity({ accountUid: "not-a-uid" }, internalRpcCapability), /LIVE_ACCOUNT_IDENTITY_UNVERIFIED/);
+  assert.deepEqual(
+    await instance.bindExecutionAccountIdentity({ accountUid: "123456789012345678" }, internalRpcCapability),
+    { bound: true, accountUid: "123456789012345678" }
+  );
+  assert.deepEqual(await instance.getExecutionAccountIdentity(internalRpcCapability), { accountUid: "123456789012345678" });
+  assert.deepEqual(
+    await instance.bindExecutionAccountIdentity({ accountUid: "123456789012345678" }, internalRpcCapability),
+    { bound: false, accountUid: "123456789012345678" }
+  );
+  await assert.rejects(
+    instance.bindExecutionAccountIdentity({ accountUid: "999999999999999999" }, internalRpcCapability),
+    /LIVE_ACCOUNT_IDENTITY_MISMATCH/
+  );
+  assert.deepEqual(await instance.getExecutionAccountIdentity(internalRpcCapability), { accountUid: "123456789012345678" });
+  assert.equal([...ctx.meta.keys()].filter(key => key.startsWith("live_account_uid:")).length, 1);
 });

@@ -4,10 +4,10 @@ import { createOkxLiveExecutionPreviewStatusHandler } from "../src/okx-live-exec
 
 const INTERNAL_RPC_CAPABILITY = "INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
 
-function fixture({ reviewer={subject:"reviewer-1",roles:["reviewer"]}, ledger={} }={}) {
+function fixture({ reviewer={subject:"reviewer-1",roles:["reviewer"]}, ledger={}, internalRpcCapability=INTERNAL_RPC_CAPABILITY }={}) {
   const calls=[];
   const stub={
-    async getExecutionFreeze(capability){if(capability!==INTERNAL_RPC_CAPABILITY)throw new Error("LIVE_INTERNAL_RPC_UNAUTHORIZED");calls.push("freeze");return {frozen:false,reason:"unsafe secret content"};},
+    async getExecutionFreeze(capability){if(capability!==internalRpcCapability || typeof capability!=="string" || capability.length<40)throw new Error("LIVE_INTERNAL_RPC_UNAUTHORIZED");calls.push("freeze");return {frozen:false,reason:"unsafe secret content"};},
     async getExecutionInitialEquityBaseline(capability){if(capability!==INTERNAL_RPC_CAPABILITY)throw new Error("LIVE_INTERNAL_RPC_UNAUTHORIZED");calls.push("baseline");return {equityUsdt:100,occurredAt:1};},
     async getExecutionStrategyImportStreams(capability){if(capability!==INTERNAL_RPC_CAPABILITY)throw new Error("LIVE_INTERNAL_RPC_UNAUTHORIZED");calls.push("streams");return [
       {streamKey:"okx_live_fills:BTC-USDT-SWAP",complete:true,pagesCommitted:2,rowsCommitted:10},
@@ -19,7 +19,7 @@ function fixture({ reviewer={subject:"reviewer-1",roles:["reviewer"]}, ledger={}
   const handler=createOkxLiveExecutionPreviewStatusHandler({
     authenticateRequest:async()=>reviewer,
     ledgerStubFactory:()=>stub,
-    internalRpcCapability:INTERNAL_RPC_CAPABILITY
+    internalRpcCapability
   });
   return {handler,calls};
 }
@@ -82,4 +82,15 @@ test("fails closed when the reviewer ledger is unavailable",async()=>{
  const response=await handler(new Request("https://preview.example/api/live/execution/preview/status"));
  assert.equal(response.status,503);
  assert.deepEqual(await response.json(),{error:"LIVE_PREVIEW_STATUS_UNAVAILABLE"});
+});
+
+
+test("fails closed without the Worker internal RPC capability before reading the Live ledger",async()=>{
+ for(const internalRpcCapability of [null,"", "wrong-internal-capability"]){
+  const {handler,calls}=fixture({internalRpcCapability});
+  const response=await handler(new Request("https://preview.example/api/live/execution/preview/status"));
+  assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{error:"LIVE_PREVIEW_STATUS_UNAVAILABLE"});
+  assert.deepEqual(calls,[]);
+ }
 });
