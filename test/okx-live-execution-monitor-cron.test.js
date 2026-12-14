@@ -61,11 +61,14 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
       calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger]);
       return {
         mode: "live", writeEnabled: false,
-        ledger: { listReconciliationCandidates: async input => {
-          assert.equal(input.limit, 5);
-          return [{ intentId: "intent-1" }];
-        } },
-        reconciler: { mode: "live", readOnly: true, reconcileIntent: async id => ({ status: "RECONCILED", intentId: id }) }
+        monitor: {
+          mode: "live", writeEnabled: false,
+          ledger: { listReconciliationCandidates: async input => {
+            assert.equal(input.limit, 5);
+            return [{ intentId: "intent-1" }];
+          } },
+          reconciler: { mode: "live", readOnly: true, reconcileIntent: async id => ({ status: "RECONCILED", intentId: id }) }
+        }
       };
     }
   });

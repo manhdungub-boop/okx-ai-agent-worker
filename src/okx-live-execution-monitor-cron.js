@@ -82,12 +82,15 @@ export async function runOkxLiveExecutionMonitorCron(
     cryptoProvider,
     clock
   });
+  const monitorRuntime = runtime?.monitor;
   if (runtime?.mode !== "live" || runtime?.writeEnabled !== false ||
-      runtime?.reconciler?.mode !== "live" || runtime?.reconciler?.readOnly !== true) {
+      monitorRuntime?.mode !== "live" || monitorRuntime?.writeEnabled !== false ||
+      monitorRuntime?.reconciler?.mode !== "live" || monitorRuntime?.reconciler?.readOnly !== true ||
+      !monitorRuntime?.ledger || typeof monitorRuntime.ledger.listReconciliationCandidates !== "function") {
     fail("LIVE_READ_ONLY_RUNTIME_REQUIRED");
   }
 
   return runOkxLiveExecutionMonitor({
-    mode: "live", runtime, clock, batchSize: 5, submissionTimeoutMs: 15000
+    mode: "live", runtime: monitorRuntime, clock, batchSize: 5, submissionTimeoutMs: 15000
   });
 }
