@@ -25,11 +25,13 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
-  assert.equal(ctx.statements.length, 7);
+  assert.equal(ctx.statements.length, 9);
   assert.ok(ctx.statements.slice(0,4).every(statement => statement.startsWith("CREATE TABLE IF NOT EXISTS")));
-  assert.match(ctx.statements[4], /^SELECT value FROM okx_live_reviewer_meta/);
-  assert.match(ctx.statements[5], /^DELETE FROM okx_live_reviewer_sessions/);
-  assert.match(ctx.statements[6], /^INSERT INTO okx_live_reviewer_meta/);
+  assert.match(ctx.statements[4], /^PRAGMA table_info\(okx_live_reviewer_sessions\)/);
+  assert.match(ctx.statements[5], /^ALTER TABLE okx_live_reviewer_sessions ADD COLUMN issuer_guard_version/);
+  assert.match(ctx.statements[6], /^SELECT value FROM okx_live_reviewer_meta/);
+  assert.match(ctx.statements[7], /^DELETE FROM okx_live_reviewer_sessions/);
+  assert.match(ctx.statements[8], /^INSERT INTO okx_live_reviewer_meta/);
   for (const method of [
     "admitOAuthStart", "createOAuthTransaction", "consumeOAuthTransaction",
     "createReviewerSession", "resolveReviewerSession", "touchReviewerSession",

@@ -115,6 +115,20 @@ test("one-time Live reviewer upgrade invalidates legacy sessions and preserves n
   } finally { db.close(); }
 });
 
+test("Live reviewer sessions inserted by a rolled-back pre-guard Worker remain invalid after redeployment", async () => {
+  const {db,ctx}=contextFixture();
+  try {
+    const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
+    const env={OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability};
+    const guarded=new Ledger(ctx,env); await guarded.ready;
+    // Simulate the old Worker revision during rollback: it inserts into the legacy column set,
+    // leaving issuer_guard_version NULL even though the one-time migration marker already exists.
+    db.prepare("INSERT INTO okx_live_reviewer_sessions (session_hash,subject,created_at,absolute_expires_at,idle_expires_at,revoked_at) VALUES (?,?,?,?,?,NULL)").run("c".repeat(64),"reviewer-subject",now,now+3600000,now+1800000);
+    const redeployed=new Ledger(ctx,env); await redeployed.ready;
+    assert.equal(await redeployed.resolveReviewerSession({sessionHash:"c".repeat(64),now}),null);
+  } finally { db.close(); }
+});
+
 test("every unreviewed Live execution-ledger RPC rejects missing, wrong, and unconfigured internal capabilities", async () => {
   const {db,instance}=await makeReviewer();
   const guarded = [
