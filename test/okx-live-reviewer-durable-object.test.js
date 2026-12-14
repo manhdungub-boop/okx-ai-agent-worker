@@ -125,7 +125,7 @@ test("Live reviewer session issuance requires the trusted Worker internal capabi
 
 
 test("Live reviewer rejects a legacy session after rollback when the issuer guard marker already exists", async () => {
-  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => 2000);
   const ctx = rollbackContextFixture();
   const instance = new LiveLedger(ctx, {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
