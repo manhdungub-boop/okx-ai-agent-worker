@@ -86,7 +86,7 @@ test("fails closed when the reviewer ledger is unavailable",async()=>{
 
 
 test("fails closed without the Worker internal RPC capability before reading the Live ledger",async()=>{
- for(const internalRpcCapability of [undefined,"", "wrong-internal-capability"]){
+ for(const internalRpcCapability of [null,"", "wrong-internal-capability"]){
   const {handler,calls}=fixture({internalRpcCapability});
   const response=await handler(new Request("https://preview.example/api/live/execution/preview/status"));
   assert.equal(response.status,503);
