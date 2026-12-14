@@ -131,3 +131,18 @@ test("cron auth fails closed when runner throws", async () => {
   assert.equal(body.error, "LIVE_EXECUTION_MONITOR_CRON_FAILED");
   assert.equal(JSON.stringify(body).includes("SECRET_VALUE"), false);
 });
+
+test("cron auth surfaces attention-required reconciliation as non-success", async () => {
+  const handler = createOkxLiveExecutionMonitorCronAuthHandler({
+    runCron: async () => ({ status: "ATTENTION_REQUIRED", mode: "live", readOnly: true, exchangeOrderWrites: false, checked: 1 })
+  });
+  const secret = "a".repeat(48);
+  const response = await handler(new Request("https://preview.example/internal", {
+    method: "POST", headers: { authorization: "Bearer " + secret }
+  }), { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    status: "ATTENTION_REQUIRED", mode: "live", readOnly: true,
+    exchangeOrderWrites: false, checked: 1, attentionRequired: true
+  });
+});
