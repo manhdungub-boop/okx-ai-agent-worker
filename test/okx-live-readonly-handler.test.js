@@ -42,7 +42,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
     clientFactory: options => {
       clientOptions = options;
       return {
-        getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only" }]),
+        getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only", uid: "123456789012345678" }]),
         getBalance: async () => tagged([{ details: [{ ccy: "USDT", eq: "100" }] }]),
         getPositions: async () => tagged([{ instId: "BTC-USDT-SWAP" }]),
         getAccountPositionRisk: async () => tagged([{ posData: [{ instId: "BTC-USDT-SWAP" }] }])
@@ -196,7 +196,7 @@ test("Live credential environment diagnostic requires reviewer authentication an
 
 
 test("Live account health never assumes Trade permission when OKX omits or malforms perm", async () => {
-  for (const perm of [undefined, "read_only,unknown", "read_only,trade,trade"]) {
+  for (const perm of [undefined, "read_only,unknown", "read_only,trade,trade", "read_only,"]) {
     const config = { posMode: "long_short_mode" };
     if (perm !== undefined) config.perm = perm;
     const handler = createOkxLiveReadOnlyAccountHandler({
@@ -242,4 +242,17 @@ test("Live credential diagnostic rejects Trade-enabled Live keys while retaining
   assert.equal(body.diagnostics.LIVE_KEY_WITH_LIVE_HEADER, "LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");
   assert.equal(body.diagnostics.LIVE_KEY_WITH_DEMO_HEADER, "LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");
   assert.equal(call, 3);
+});
+
+test("Live account health preserves the account-config endpoint diagnostic on timeout", async () => {
+  const handler = createOkxLiveReadOnlyAccountHandler({
+    env, authenticateRequest: async () => reviewer,
+    signerFactory: () => ({ mode: "live", readOnly: true }),
+    clientFactory: () => ({ getAccountConfig: async () => { throw new Error("OKX_REQUEST_TIMEOUT"); } })
+  });
+  const response = await handler(new Request("https://preview.invalid/api/live/account/health"));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.endpointDiagnostics.ACCOUNT_CONFIG, "LIVE_READ_ACCOUNT_CONFIG_OKX_REQUEST_TIMEOUT");
+  assert.equal(body.diagnosticCode, "LIVE_READ_ACCOUNT_CONFIG_OKX_REQUEST_TIMEOUT");
 });
