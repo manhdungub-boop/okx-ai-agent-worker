@@ -294,7 +294,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     async bindExecutionAccountIdentity({ accountUid, legacyAccountUid } = {}, capability) {
       this.#assertInternalRpcCapability(capability);
       await this.#getExecutionLedger();
-      if (typeof accountUid !== "string" || !/^\d{1,24}$/.test(accountUid) || typeof legacyAccountUid !== "string" || !/^\d{1,24}$/.test(legacyAccountUid) || accountUid !== legacyAccountUid) fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
+      if (typeof accountUid !== "string" || !/^\d{1,24}$/.test(accountUid)) fail("LIVE_ACCOUNT_IDENTITY_UNVERIFIED");
+      if (legacyAccountUid !== undefined && (typeof legacyAccountUid !== "string" || !/^\d{1,24}$/.test(legacyAccountUid) || accountUid !== legacyAccountUid)) fail("LIVE_ACCOUNT_IDENTITY_MISMATCH");
       const key = "live_account_uid:" + this.executionScopeId;
       return this.ctx.storage.transactionSync(() => {
         const row = this.ctx.storage.sql.exec("SELECT value FROM okx_live_reviewer_meta WHERE key = ?", key).toArray()[0];
