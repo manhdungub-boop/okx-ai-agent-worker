@@ -33,7 +33,7 @@ async function makeReviewer() {
   const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
   const instance=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability});
   await instance.ready;
-  await instance.createReviewerSession({sessionHash:await sessionHash(sessionSecret),subject:"reviewer-subject",createdAt:now,now,absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000});
+  await instance.createReviewerSession({sessionHash:await sessionHash(sessionSecret),subject:"reviewer-subject",createdAt:now,now,absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000},internalRpcCapability);
   return {db,instance};
 }
 
@@ -115,11 +115,13 @@ test("every unreviewed Live execution-ledger RPC rejects missing, wrong, and unc
       await assert.rejects(instance[name](...args,"wrong-capability"),/LIVE_INTERNAL_RPC_UNAUTHORIZED/,name+" must reject wrong capability");
     }
     assert.deepEqual(await instance.getExecutionFreeze(internalRpcCapability),{frozen:false,reason:null});
-    const {ctx}=contextFixture();
-    const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
-    const unconfigured=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1"});
-    await unconfigured.ready;
-    await assert.rejects(unconfigured.getExecutionFreeze(internalRpcCapability),/LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+    const {db:unconfiguredDb,ctx}=contextFixture();
+    try {
+      const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>now);
+      const unconfigured=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1"});
+      await unconfigured.ready;
+      await assert.rejects(unconfigured.getExecutionFreeze(internalRpcCapability),/LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+    } finally { unconfiguredDb.close(); }
   } finally { db.close(); }
 });
 

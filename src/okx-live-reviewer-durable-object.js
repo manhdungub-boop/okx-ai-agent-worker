@@ -114,8 +114,9 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       }, now);
     }
 
-    async createReviewerSession({ sessionHash, subject, createdAt, now, absoluteExpiresAt, idleExpiresAt } = {}) {
+    async createReviewerSession({ sessionHash, subject, createdAt, now, absoluteExpiresAt, idleExpiresAt } = {}, internalRpcCapability) {
       await this.ready;
+      if (!matchesOkxLiveInternalRpcCapability(internalRpcCapability, this.#internalRpcSecret)) fail("LIVE_INTERNAL_RPC_UNAUTHORIZED");
       if (!validHash(sessionHash) || typeof subject !== "string" || !subject.trim() || subject.length > 256 ||
           !this.allowedSubjects.has(subject) || !Number.isSafeInteger(now) || createdAt !== now ||
           !Number.isSafeInteger(absoluteExpiresAt) || absoluteExpiresAt <= now || absoluteExpiresAt - now > 12 * 60 * 60 * 1000 ||

@@ -47,7 +47,9 @@ async function handleLiveOAuth(request, env) {
       fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now()
     });
     const handler = createGoogleReviewerOAuthHandler({
-      env, executionLedger: ledger, authenticateGoogle, fetchImpl: globalThis.fetch,
+      env, executionLedger: ledger, authenticateGoogle,
+      reviewerSessionIssuerCapability: env?.OKX_LIVE_INTERNAL_RPC_SECRET,
+      fetchImpl: globalThis.fetch,
       cryptoProvider: globalThis.crypto, clock: () => Date.now(),
       routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
       clientIdEnvName, clientSecretEnvName,

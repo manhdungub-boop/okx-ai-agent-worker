@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createOkxLiveReviewerLedgerRpcClass } from "../src/okx-live-reviewer-durable-object.js";
+const internalRpcCapability = "INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
 
 class Base {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; }
@@ -50,7 +51,8 @@ test("Live reviewer ledger does not accept a subject listed only for Demo", asyn
   const instance = new LiveLedger(contextFixture(), {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     GOOGLE_REVIEWER_SUBJECTS: "demo-reviewer-subject",
-    GOOGLE_LIVE_REVIEWER_SUBJECTS: "live-reviewer-subject"
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "live-reviewer-subject",
+    OKX_LIVE_INTERNAL_RPC_SECRET: internalRpcCapability
   });
   await assert.rejects(instance.createReviewerSession({
     sessionHash: "a".repeat(64),
@@ -59,5 +61,19 @@ test("Live reviewer ledger does not accept a subject listed only for Demo", asyn
     now: 1000,
     absoluteExpiresAt: 1000 + 3600000,
     idleExpiresAt: 1000 + 1800000
-  }), /INVALID_LIVE_REVIEWER_SESSION/);
+  }, internalRpcCapability), /INVALID_LIVE_REVIEWER_SESSION/);
+});
+
+
+test("Live reviewer session issuance requires the trusted Worker internal capability", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject",
+    OKX_LIVE_INTERNAL_RPC_SECRET: internalRpcCapability
+  });
+  const session = {sessionHash:"a".repeat(64),subject:"reviewer-subject",createdAt:1000,now:1000,absoluteExpiresAt:3601000,idleExpiresAt:1801000};
+  await assert.rejects(instance.createReviewerSession(session), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+  await assert.rejects(instance.createReviewerSession(session, "wrong-capability"), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
+  assert.deepEqual(await instance.createReviewerSession(session, internalRpcCapability), {created:true});
 });
