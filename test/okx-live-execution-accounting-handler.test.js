@@ -5,20 +5,21 @@ import { createOkxLiveExecutionAccountingHandler } from "../src/okx-live-executi
 
 const now=1800000000000,csrf="a".repeat(64),internalRpcCapability="INTERNAL_RPC_CAPABILITY_FOR_TESTS_0123456789ABCDEF";
 const approvedRiskPolicyJson=await readFile(new URL("../docs/okx-live-risk-policy-proposal.json",import.meta.url),"utf8");
-function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},credentials=true,riskPolicy=approvedRiskPolicyJson}={}){
- const state={baseline:null,latest:null,streams:new Map(),calls:[],stopCalls:[]};
+function fixture({auth={subject:"reviewer",roles:["reviewer"],csrfToken:csrf},credentials=true,riskPolicy=approvedRiskPolicyJson,permission="read_only",legacyCredentialsOnly=false}={}){
+ const state={baseline:null,latest:null,streams:new Map(),calls:[],stopCalls:[],equitySyncCalls:0};
  const stub={
   createExecutionIntent:async()=>{},approveExecutionIntent:async()=>{},rejectExecutionIntent:async()=>{},claimExecutionSubmission:async()=>{},recordExecutionSubmissionOutcome:async()=>{},recordExecutionReconciliation:async()=>{},freezeExecutionScope:async()=>{},deferExecutionReconciliation:async()=>{},recoverAbandonedExecutionSubmissions:async()=>{},listExecutionReconciliationCandidates:async()=>{},getExecutionIntent:async()=>{},getExecutionEvents:async()=>{},getExecutionReconciliations:async()=>{},getExecutionFreeze:async()=>({frozen:false}),activateExecutionOperatorKillSwitch:async input=>{state.stopCalls.push(input);return {active:true,reason:input.reason,actor:"reviewer",activatedAt:now};},getExecutionRiskMetrics:async()=>{},getExecutionInitialEquityBaseline:async()=>state.baseline,recordExecutionInitialEquityBaseline:async input=>{state.baseline=input;return input;},appendExecutionEquitySnapshot:async input=>{state.latest=input.occurredAt;return {appended:true,duplicate:false};},getExecutionLatestEquitySnapshotAt:async()=>state.latest,getExecutionNextReconciliationAt:async()=>null,
   getExecutionImportCheckpoint:async key=>state.streams.get(key)||null,
   commitExecutionPnlImportPage:async input=>{state.streams.set(input.streamKey,{complete:input.complete,cursorBillId:input.cursorBillId,baselineHighWaterBillId:input.baselineHighWaterBillId||"0",pagesCommitted:1,rowsCommitted:input.page.data.length});return {appended:0,duplicates:0};},
   backfillExecutionImportBaselineHighWater:async key=>{const old=state.streams.get(key)||{};state.streams.set(key,{...old,baselineHighWaterBillId:"0"});return true;},getExecutionImportBaselineBackfillAudit:async()=>null,getExecutionStrategyImportStreams:async()=>[...state.streams].map(([streamKey,v])=>({streamKey,...v})),getExecutionIncrementalRefreshState:async()=>null,beginExecutionIncrementalRefresh:async()=>null,commitExecutionIncrementalPnlRefreshPage:async()=>null
  };
- const account={getAccountPositionRisk:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[{ts:String(now-1000),balData:[{ccy:"USDT",eq:"50"}],posData:[]}]}),getFillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]}),getFundingBillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]})};
- const env=credentials?{OKX_LIVE_API_KEY:"key",OKX_LIVE_SECRET_KEY:"secret",OKX_LIVE_PASSPHRASE:"pass",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability}:{OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability};
+ const account={getAccountConfig:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[{perm:permission}]}),getAccountPositionRisk:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[{ts:String(now-1000),balData:[{ccy:"USDT",eq:"50"}],posData:[]}]}),getFillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]}),getFundingBillsHistory:async()=>({source:"OKX_LIVE_PRIVATE_READ",mode:"live",readOnly:true,data:[]})};
+ const env=credentials?{OKX_LIVE_READONLY_API_KEY:"key",OKX_LIVE_READONLY_SECRET_KEY:"secret",OKX_LIVE_READONLY_PASSPHRASE:"pass",OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability}:{OKX_LIVE_INTERNAL_RPC_SECRET:internalRpcCapability};
+ if(legacyCredentialsOnly)Object.assign(env,{OKX_LIVE_API_KEY:"legacy-key",OKX_LIVE_SECRET_KEY:"legacy-secret",OKX_LIVE_PASSPHRASE:"legacy-pass"});
  if(riskPolicy!==null)env.OKX_LIVE_RISK_POLICY_JSON=riskPolicy;
  const handler=createOkxLiveExecutionAccountingHandler({env,authenticateRequest:async()=>auth,ledgerStubFactory:()=>stub,clock:()=>now,signerFactory:()=>({mode:"live",readOnly:true}),clientFactory:()=>account,
   incrementalPnlSync:async({ledger,clock})=>{state.incrementalCalls=(state.incrementalCalls||0)+1;return {complete:true,streams:["BTC-USDT-SWAP","ETH-USDT-SWAP"].flatMap(instId=>["fills","funding"].map(kind=>({streamKey:"okx_live_"+kind+":"+instId,status:"COMPLETE",pagesCommitted:1,rowsCommitted:0})))};},
-  equitySync:async({accountClient,ledger,clock})=>{const response=await accountClient.getAccountPositionRisk();const equityUsdt=Number(response.data[0].balData[0].eq);await ledger.recordInitialEquityBaseline({baselineId:"baseline",occurredAt:now,equityUsdt,source:"OKX_LIVE_PRIVATE_READ",sourceRef:String(now)});await ledger.appendEquitySnapshot({eventId:"equity",occurredAt:now,equityUsdt,source:"okx_live_account_position_risk",sourceRef:String(now)+":"+String(now),details:{currency:"USDT",accountingField:"balData.USDT.eq"}});return {appended:true,duplicate:false};},
+  equitySync:async({accountClient,ledger,clock})=>{state.equitySyncCalls+=1;const response=await accountClient.getAccountPositionRisk();const equityUsdt=Number(response.data[0].balData[0].eq);await ledger.recordInitialEquityBaseline({baselineId:"baseline",occurredAt:now,equityUsdt,source:"OKX_LIVE_PRIVATE_READ",sourceRef:String(now)});await ledger.appendEquitySnapshot({eventId:"equity",occurredAt:now,equityUsdt,source:"okx_live_account_position_risk",sourceRef:String(now)+":"+String(now),details:{currency:"USDT",accountingField:"balData.USDT.eq"}});return {appended:true,duplicate:false};},
   pnlSync:async({accountClient,ledger})=>{const streams=[];for(const instId of ["BTC-USDT-SWAP","ETH-USDT-SWAP"]){await accountClient.getFillsHistory({instId,limit:100});await accountClient.getFundingBillsHistory({instId,limit:100});for(const kind of ["fills","funding"]){const streamKey=`okx_live_${kind}:${instId}`;await ledger.commitRealizedPnlImportPage({streamKey,complete:true,page:{data:[]},events:[],cursorBillId:null,baselineHighWaterBillId:"0"});streams.push({streamKey,complete:true,pagesCommitted:1,rowsCommitted:0});}}return {complete:true,streams};}
  });
  return {handler,state,stub,account,env};
@@ -45,6 +46,19 @@ test("Live accounting sync performs only read-only equity and four-stream PnL im
  const {handler,state}=fixture();const r=await handler(new Request("https://preview.invalid/api/live/execution/accounting/sync",{method:"POST",headers:{origin:"https://preview.invalid","content-type":"application/json","x-csrf-token":csrf},body:"{}"}));const body=await r.json();assert.equal(r.status,200);assert.equal(body.status,"ACCOUNTING_SYNC_COMPLETE");assert.equal(body.mode,"live");assert.equal(body.readOnly,true);assert.equal(body.writeEnabled,false);assert.equal(body.exchangeOrderWrites,false);assert.equal(body.orderExecution,false);assert.equal(state.baseline.equityUsdt,50);assert.equal(state.streams.size,4);assert.equal(body.completedPnlStreams,4);assert.equal(body.equitySnapshotRecorded,true);
  const second=await handler(new Request("https://preview.invalid/api/live/execution/accounting/sync",{method:"POST",headers:{origin:"https://preview.invalid","content-type":"application/json","x-csrf-token":csrf},body:"{}"}));
  assert.equal(second.status,200);assert.equal(state.incrementalCalls,1);
+});
+
+
+test("Live accounting sync ignores legacy credentials when dedicated read-only bindings are absent",async()=>{
+ const legacy=fixture({credentials:false,legacyCredentialsOnly:true});
+ const r=await legacy.handler(new Request("https://preview.invalid/api/live/execution/accounting/sync",{method:"POST",headers:{origin:"https://preview.invalid","content-type":"application/json","x-csrf-token":csrf},body:"{}"}));
+ const body=await r.json();assert.equal(r.status,503);assert.equal(body.diagnosticCode,"LIVE_CREDENTIALS_MISSING");assert.equal(legacy.state.equitySyncCalls,0);
+});
+
+test("Live accounting sync rejects Trade-enabled keys before equity or PnL reads",async()=>{
+ const unsafe=fixture({permission:"read_only,trade"});
+ const r=await unsafe.handler(new Request("https://preview.invalid/api/live/execution/accounting/sync",{method:"POST",headers:{origin:"https://preview.invalid","content-type":"application/json","x-csrf-token":csrf},body:"{}"}));
+ const body=await r.json();assert.equal(r.status,503);assert.equal(body.diagnosticCode,"LIVE_API_KEY_PERMISSION_NOT_READ_ONLY");assert.equal(unsafe.state.equitySyncCalls,0);assert.equal(unsafe.state.streams.size,0);
 });
 
 test("Live accounting sync fails closed without Live credentials or with unsupported body options",async()=>{
