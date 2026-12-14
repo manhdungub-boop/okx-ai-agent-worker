@@ -25,6 +25,7 @@ function summarizeOkxApiKeyPermissions(raw) {
   const denied = Object.freeze({ verified: false, read: false, trade: false, withdraw: false });
   if (typeof raw !== "string") return denied;
   const entries = raw.split(",").map(value => value.trim()).filter(Boolean);
+  if (entries.join(",") !== raw) return denied;
   const allowed = new Set(["read_only", "trade", "withdraw"]);
   if (!entries.length || new Set(entries).size !== entries.length || entries.some(value => !allowed.has(value))) return denied;
   const permissions = new Set(entries);
