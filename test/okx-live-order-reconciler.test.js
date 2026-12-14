@@ -758,6 +758,27 @@ test("defers only when refreshed cumulative fills exactly match the newer histor
  assert.equal(calls.frozen.length,0);
 });
 
+test("defers a multi-fill snapshot race only after the complete history total matches the refreshed order",async()=>{
+ const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-1500)};
+ const refreshed={...initial,accFillSz:"0.9",uTime:String(now-500)};
+ const fills=[
+  {instType:"SWAP",instId:proposal.instrumentId,billId:"9001",tradeId:"parent-new",
+   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"0.5",fillPx:"50000",ts:String(now-750)},
+  {instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-old",
+   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"0.4",fillPx:"50000",ts:String(now-1500)}
+ ];
+ const {reconciler,calls}=setup({order:initial,orderRows:[[initial],[refreshed]],algo:[liveAlgo],fillsHistory:fills,
+  state:riskState({accountSnapshotTimestamp:now-1000})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,1);
+ assert.equal(calls.deferred[0].reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,0);
+});
+
 test("freezes when same-side fill timestamp ties the position snapshot timestamp",async()=>{
  const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"parent-trade",
   ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1500)};
