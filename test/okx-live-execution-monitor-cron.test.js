@@ -24,9 +24,13 @@ const env = {
   OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED: "true",
   OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
   OKX_LIVE_RISK_POLICY_JSON: JSON.stringify(policy),
-  OKX_LIVE_API_KEY: "test-key",
-  OKX_LIVE_SECRET_KEY: "test-secret",
-  OKX_LIVE_PASSPHRASE: "test-passphrase"
+  OKX_LIVE_READONLY_API_KEY: "test-readonly-key",
+  OKX_LIVE_READONLY_SECRET_KEY: "test-readonly-secret",
+  OKX_LIVE_READONLY_PASSPHRASE: "test-readonly-passphrase",
+  // General trade-capable credentials must never be used as a fallback.
+  OKX_LIVE_API_KEY: "must-not-be-used",
+  OKX_LIVE_SECRET_KEY: "must-not-be-used",
+  OKX_LIVE_PASSPHRASE: "must-not-be-used"
 };
 const clock = () => 1797200000000;
 
@@ -40,12 +44,12 @@ test("disabled cron exits without constructing clients", async () => {
   assert.equal(result.exchangeOrderWrites, false);
 });
 
-test("cron constructs read-only Live dependencies and processes bounded monitor", async () => {
+test("cron uses dedicated read-only credentials and processes bounded monitor", async () => {
   const calls = [];
   const ledger = { marker: "isolated-live-ledger" };
   const result = await runOkxLiveExecutionMonitorCron(env, clock, ledger, {
     signerFactory: options => {
-      calls.push(["signer", options.mode, options.readOnly]);
+      calls.push(["signer", options.mode, options.readOnly, options.apiKey, options.secretKey, options.passphrase]);
       return { mode: "live", readOnly: true, signGet: async () => ({}) };
     },
     clientFactory: options => {
@@ -66,13 +70,25 @@ test("cron constructs read-only Live dependencies and processes bounded monitor"
     }
   });
   assert.deepEqual(calls, [
-    ["signer", "live", true],
+    ["signer", "live", true, "test-readonly-key", "test-readonly-secret", "test-readonly-passphrase"],
     ["account-client", "live", true],
     ["runtime", false, true]
   ]);
   assert.equal(result.status, "RECONCILED");
   assert.equal(result.checked, 1);
   assert.equal(result.exchangeOrderWrites, false);
+});
+
+test("cron fails closed when dedicated read-only credentials are missing", async () => {
+  await assert.rejects(
+    runOkxLiveExecutionMonitorCron({
+      ...env,
+      OKX_LIVE_READONLY_API_KEY: "",
+      OKX_LIVE_READONLY_SECRET_KEY: "",
+      OKX_LIVE_READONLY_PASSPHRASE: ""
+    }, clock, {}),
+    /LIVE_READ_ONLY_CREDENTIALS_MISSING/
+  );
 });
 
 test("cron fails closed for wrong scope and invalid preview policy", async () => {
