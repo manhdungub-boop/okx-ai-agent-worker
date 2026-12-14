@@ -42,7 +42,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
     clientFactory: options => {
       clientOptions = options;
       return {
-        getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only,trade" }]),
+        getAccountConfig: async () => tagged([{ posMode: "long_short_mode", perm: "read_only" }]),
         getBalance: async () => tagged([{ details: [{ ccy: "USDT", eq: "100" }] }]),
         getPositions: async () => tagged([{ instId: "BTC-USDT-SWAP" }]),
         getAccountPositionRisk: async () => tagged([{ posData: [{ instId: "BTC-USDT-SWAP" }] }])
@@ -55,7 +55,7 @@ test("Live account health returns a minimal read-only snapshot", async () => {
   assert.equal(body.mode, "live");
   assert.equal(body.readOnly, true);
   assert.equal(body.exchangeOrderWrites, false);
-  assert.deepEqual(body.apiKeyPermissions, { verified: true, read: true, trade: true, withdraw: false });
+  assert.deepEqual(body.apiKeyPermissions, { verified: true, read: true, trade: false, withdraw: false });
   assert.equal(body.balanceAssetCount, 1);
   assert.equal(body.positionsCount, 1);
   assert.equal(body.riskPositionCount, 1);
@@ -79,6 +79,27 @@ test("Live account health fails closed when credentials are missing", async () =
   const body = await response.json();
   assert.equal(response.status, 503);
   assert.equal(body.diagnosticCode, "LIVE_CREDENTIALS_MISSING");
+});
+
+
+test("Live account health rejects a dedicated key with Trade permission before reading balances or positions", async () => {
+  const calls = [];
+  const handler = createOkxLiveReadOnlyAccountHandler({
+    env, authenticateRequest: async () => reviewer,
+    signerFactory: () => ({ mode: "live", readOnly: true }),
+    clientFactory: () => ({
+      getAccountConfig: async () => { calls.push("config"); return tagged([{ posMode: "long_short_mode", perm: "read_only,trade" }]); },
+      getBalance: async () => { calls.push("balance"); return tagged([{ details: [] }]); },
+      getPositions: async () => { calls.push("positions"); return tagged([]); },
+      getAccountPositionRisk: async () => { calls.push("risk"); return tagged([{ posData: [] }]); }
+    })
+  });
+  const response = await handler(new Request("https://preview.invalid/api/live/account/health"));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.diagnosticCode, "LIVE_READONLY_KEY_PERMISSION_INVALID");
+  assert.deepEqual(calls, ["config"]);
+  assert.equal(body.apiKeyPermissions.trade, true);
 });
 
 test("Live account health rejects non-GET methods", async () => {
