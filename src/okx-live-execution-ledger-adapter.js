@@ -50,6 +50,8 @@ export function createOkxLiveExecutionLedgerAdapter(stub, { internalRpcCapabilit
     getFreeze: () => stub.getExecutionFreeze(capability),
     activateOperatorKillSwitch: input => stub.activateExecutionOperatorKillSwitch(input),
     getRiskMetrics: input => stub.getExecutionRiskMetrics(input, capability),
+    getAccountIdentity: () => { if (typeof stub.getExecutionAccountIdentity !== "function") fail("LIVE_ACCOUNT_IDENTITY_RPC_REQUIRED"); return stub.getExecutionAccountIdentity(capability); },
+    bindAccountIdentity: input => { if (typeof stub.bindExecutionAccountIdentity !== "function") fail("LIVE_ACCOUNT_IDENTITY_RPC_REQUIRED"); return stub.bindExecutionAccountIdentity(input, capability); },
     getInitialEquityBaseline: () => stub.getExecutionInitialEquityBaseline(capability),
     recordInitialEquityBaseline: input => stub.recordExecutionInitialEquityBaseline(input, capability),
     appendEquitySnapshot: input => stub.appendExecutionEquitySnapshot(input, capability),
