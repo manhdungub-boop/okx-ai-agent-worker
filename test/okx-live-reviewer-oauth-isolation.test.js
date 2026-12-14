@@ -184,6 +184,12 @@ test("Live OAuth blocks sign-in without issuer capability but preserves secure l
   const start = await handler(new Request(liveOrigin + "/auth/google/live/start", {headers:{"cf-connecting-ip":"203.0.113.32"}}));
   assert.equal(start.status,503);
   assert.deepEqual(await start.json(),{error:"LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED"});
+  const callback = await handler(new Request(liveOrigin + "/auth/google/live/callback?code=auth-code&state=" + "a".repeat(43), {headers:{
+    cookie:cookies.transaction+"="+"b".repeat(43)
+  }}));
+  assert.equal(callback.status,503);
+  assert.deepEqual(await callback.json(),{error:"LIVE_INTERNAL_RPC_CAPABILITY_REQUIRED"});
+  assert.deepEqual(ledger.calls,[]);
   const logout = await handler(new Request(liveOrigin + "/auth/google/live/logout", {method:"POST",headers:{
     origin:liveOrigin,
     cookie:cookies.session+"="+sessionSecret+"; "+cookies.csrf+"="+csrf,

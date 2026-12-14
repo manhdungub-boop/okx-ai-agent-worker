@@ -33,6 +33,10 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_admission (bucket TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,request_count INTEGER NOT NULL)");
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
         sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)");
+        const sessionColumns = sql.exec("PRAGMA table_info(okx_live_reviewer_sessions)").toArray();
+        if (!sessionColumns.some(column => column.name === "issuer_guard_version")) {
+          sql.exec("ALTER TABLE okx_live_reviewer_sessions ADD COLUMN issuer_guard_version TEXT");
+        }
         ctx.storage.transactionSync(() => {
           const marker = sql.exec("SELECT value FROM okx_live_reviewer_meta WHERE key = ?", "session_issuer_guard_v1").toArray()[0];
           if (!marker) {
@@ -132,8 +136,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       return this.#transaction(sql => {
         const existing = sql.exec("SELECT session_hash FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
         if (existing) fail("LIVE_REVIEWER_SESSION_EXISTS");
-        sql.exec("INSERT INTO okx_live_reviewer_sessions (session_hash,subject,created_at,absolute_expires_at,idle_expires_at,revoked_at) VALUES (?,?,?,?,?,NULL)",
-          sessionHash, subject, createdAt, absoluteExpiresAt, idleExpiresAt);
+        sql.exec("INSERT INTO okx_live_reviewer_sessions (session_hash,subject,created_at,absolute_expires_at,idle_expires_at,revoked_at,issuer_guard_version) VALUES (?,?,?,?,?,NULL,?)",
+          sessionHash, subject, createdAt, absoluteExpiresAt, idleExpiresAt, "v1");
         return { created: true };
       }, now);
     }
@@ -142,8 +146,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       await this.ready;
       if (!validHash(sessionHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_REVIEWER_SESSION_LOOKUP");
       return this.#transaction(sql => {
-        const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
-        if (!row || row.revoked_at !== null || !this.allowedSubjects.has(row.subject) ||
+        const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at,issuer_guard_version FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
+        if (!row || row.issuer_guard_version !== "v1" || row.revoked_at !== null || !this.allowedSubjects.has(row.subject) ||
             now >= row.idle_expires_at || now >= row.absolute_expires_at) return null;
         return { subject: row.subject, createdAt: row.created_at, absoluteExpiresAt: row.absolute_expires_at, idleExpiresAt: row.idle_expires_at };
       }, now);
@@ -155,8 +159,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       const now = this.operationClock();
       if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_LIVE_REVIEWER_CLOCK");
       return this.#transaction(sql => {
-        const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
-        if (!row || row.revoked_at !== null || !this.allowedSubjects.has(row.subject) || now >= row.idle_expires_at || now >= row.absolute_expires_at) return null;
+        const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at,issuer_guard_version FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
+        if (!row || row.issuer_guard_version !== "v1" || row.revoked_at !== null || !this.allowedSubjects.has(row.subject) || now >= row.idle_expires_at || now >= row.absolute_expires_at) return null;
         const idleExpiresAt = Math.min(now + 30 * 60 * 1000, row.absolute_expires_at);
         sql.exec("UPDATE okx_live_reviewer_sessions SET idle_expires_at = ? WHERE session_hash = ?", idleExpiresAt, sessionHash);
         return { subject: row.subject, createdAt: row.created_at, absoluteExpiresAt: row.absolute_expires_at, idleExpiresAt };
