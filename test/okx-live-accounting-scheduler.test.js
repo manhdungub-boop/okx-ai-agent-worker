@@ -93,5 +93,7 @@ test("dedicated scheduler cadence stays inside the Live ledger five-minute PnL f
   assert.deepEqual(config.triggers?.crons, ["*/2 * * * *"]);
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
+  assert.equal(config.vars?.PREVIEW_URL,
+    "https://preview-live-execution-runtime-v1-20261210-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron");
   assert.ok(2 * 60 * 1000 < 5 * 60 * 1000);
 });
