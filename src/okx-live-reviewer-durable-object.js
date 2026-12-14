@@ -6,8 +6,11 @@ const validScope = value => typeof value === "string" && /^okx-live-reviewer-[a-
 const validHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
 /**
- * Live-only OAuth/session ledger. It intentionally exposes no trading, order,
- * cancellation, alarm, or exchange-client methods.
+ * Live reviewer session ledger and execution Durable Object RPC boundary.
+ * Reviewer-authenticated RPCs create/approve/reject intents and operate the
+ * emergency kill switch/cancellation workflow. Internal execution submission,
+ * reconciliation, freeze and accounting RPCs require the internal capability.
+ * This class does not expose an HTTP route or directly submit exchange orders.
  */
 export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operationClock = () => Date.now()) {
   if (typeof DurableObjectBase !== "function" || typeof operationClock !== "function") fail("INVALID_LIVE_REVIEWER_LEDGER_CONFIGURATION");

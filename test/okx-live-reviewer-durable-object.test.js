@@ -18,7 +18,38 @@ function contextFixture() {
   };
 }
 
-test("Live reviewer Durable Object exposes only OAuth and session RPC methods", () => {
+
+function rollbackContextFixture() {
+  const statements = [];
+  const legacySession = {
+    subject: "reviewer-subject",
+    created_at: 1000,
+    absolute_expires_at: 7200000,
+    idle_expires_at: 3600000,
+    revoked_at: null,
+    issuer_guard_version: null
+  };
+  return {
+    statements,
+    blockConcurrencyWhile(callback) { return Promise.resolve(callback()); },
+    storage: {
+      sql: {
+        exec(statement, ...args) {
+          statements.push(statement);
+          if (statement.startsWith("PRAGMA table_info")) {
+            return { toArray: () => [{name:"session_hash"},{name:"subject"},{name:"created_at"},{name:"absolute_expires_at"},{name:"idle_expires_at"},{name:"revoked_at"},{name:"issuer_guard_version"}] };
+          }
+          if (statement.includes("SELECT value FROM okx_live_reviewer_meta")) return { toArray: () => [{value:"1"}] };
+          if (statement.includes("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at,issuer_guard_version FROM okx_live_reviewer_sessions")) return { toArray: () => [legacySession] };
+          return { toArray: () => [] };
+        }
+      },
+      transactionSync(callback) { return callback(); }
+    }
+  };
+}
+
+test("Live reviewer Durable Object exposes OAuth/session and guarded execution RPC methods", () => {
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
   const ctx = contextFixture();
   const instance = new LiveLedger(ctx, {
@@ -36,6 +67,14 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
     "admitOAuthStart", "createOAuthTransaction", "consumeOAuthTransaction",
     "createReviewerSession", "resolveReviewerSession", "touchReviewerSession",
     "revokeReviewerSession"
+  ]) assert.equal(typeof instance[method], "function");
+  for (const method of [
+    "createExecutionIntent", "approveExecutionIntent", "rejectExecutionIntent",
+    "claimExecutionSubmission", "recordExecutionSubmissionOutcome",
+    "recordExecutionReconciliation", "freezeExecutionScope",
+    "recoverAbandonedExecutionSubmissions", "activateExecutionOperatorKillSwitch",
+    "claimExecutionCancellation", "recordExecutionCancellationOutcome",
+    "recordExecutionCancellationVerification"
   ]) assert.equal(typeof instance[method], "function");
   for (const method of [
     "createIntent", "approveIntent", "claimSubmission", "recordSubmissionOutcome",
@@ -82,4 +121,18 @@ test("Live reviewer session issuance requires the trusted Worker internal capabi
   const differentCapability = internalRpcCapability.slice(0, -1) + "X";
   await assert.rejects(instance.createReviewerSession(session, differentCapability), /LIVE_INTERNAL_RPC_UNAUTHORIZED/);
   assert.deepEqual(await instance.createReviewerSession(session, internalRpcCapability), {created:true});
+});
+
+
+test("Live reviewer rejects a legacy session after rollback when the issuer guard marker already exists", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const ctx = rollbackContextFixture();
+  const instance = new LiveLedger(ctx, {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
+  });
+  const session = await instance.resolveReviewerSession({sessionHash:"a".repeat(64),now:2000});
+  assert.equal(session, null);
+  assert.equal(ctx.statements.some(statement => statement === "DELETE FROM okx_live_reviewer_sessions"), false,
+    "existing issuer guard marker must not trigger a broad session purge");
 });
