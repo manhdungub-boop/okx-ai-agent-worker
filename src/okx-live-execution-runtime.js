@@ -57,7 +57,19 @@ export function createOkxLiveExecutionRuntime({
       fail(approval.code || "LIVE_APPROVAL_POLICY_REQUIRED");
     }
     if (stablePolicyValue(policy) !== stablePolicyValue(approval.policy)) fail("LIVE_APPROVED_POLICY_MISMATCH");
-    // Apply validated tighter runtime caps to every downstream risk check.
+    // A caller-supplied calendar/window could reset daily or weekly loss caps.
+    if (timezone !== "Asia/Ho_Chi_Minh" || typeof getRiskWindow === "function") {
+      fail("LIVE_APPROVED_RISK_WINDOW_REQUIRED");
+    }
+    // Validate against the original approved ceilings before applying tighter caps.
+    if (!Number.isSafeInteger(maxLeverage) || maxLeverage < 1 || maxLeverage > approval.policy.maxLeverage ||
+        !Number.isSafeInteger(maxMarketDataAgeMs) || maxMarketDataAgeMs < 1 || maxMarketDataAgeMs > approval.policy.maxMarketDataAgeMs ||
+        !Number.isSafeInteger(maxAccountSnapshotAgeMs) || maxAccountSnapshotAgeMs < 1 || maxAccountSnapshotAgeMs > 5000 ||
+        !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 || maxSnapshotAgeMs > 5000 ||
+        !Number.isSafeInteger(approvalTtlMs) || approvalTtlMs < 1000 || approvalTtlMs > 60000) {
+      fail("LIVE_RUNTIME_RISK_LIMIT_OVERRIDE");
+    }
+    // Apply only validated tighter runtime caps to every downstream risk check.
     const effectivePolicy = Object.freeze({
       ...approval.policy,
       maxLeverage,
@@ -65,18 +77,6 @@ export function createOkxLiveExecutionRuntime({
     });
     policy = effectivePolicy;
     approvedPolicy = effectivePolicy;
-    // A caller-supplied calendar/window could reset daily or weekly loss caps.
-    if (timezone !== "Asia/Ho_Chi_Minh" || typeof getRiskWindow === "function") {
-      fail("LIVE_APPROVED_RISK_WINDOW_REQUIRED");
-    }
-    // Runtime tuning may tighten approved limits, never loosen them.
-    if (!Number.isSafeInteger(maxLeverage) || maxLeverage < 1 || maxLeverage > policy.maxLeverage ||
-        !Number.isSafeInteger(maxMarketDataAgeMs) || maxMarketDataAgeMs < 1 || maxMarketDataAgeMs > policy.maxMarketDataAgeMs ||
-        !Number.isSafeInteger(maxAccountSnapshotAgeMs) || maxAccountSnapshotAgeMs < 1 || maxAccountSnapshotAgeMs > 5000 ||
-        !Number.isSafeInteger(maxSnapshotAgeMs) || maxSnapshotAgeMs < 1 || maxSnapshotAgeMs > 5000 ||
-        !Number.isSafeInteger(approvalTtlMs) || approvalTtlMs < 1000 || approvalTtlMs > 60000) {
-      fail("LIVE_RUNTIME_RISK_LIMIT_OVERRIDE");
-    }
   }
 
   if (writeEnabled === true && (!signer || signer.mode !== "live" || signer.writeEnabled !== true || !signerAuthority || typeof signerAuthority !== "object")) {
