@@ -21,7 +21,8 @@ const EXPECTED = Object.freeze({
   allowedSides: ["long", "short"],
   allowedOrderTypes: ["limit"]
 });
-const sameArray = (a,b) => Array.isArray(a) && a.length === b.length && a.every((v,i) => v === b[i]);
+const sameArray = (a,b) => Array.isArray(a) && a.length === b.length &&
+  b.every((value,index) => Object.hasOwn(a,index) && a[index] === value);
 
 /** Parse and validate the exact operator-approved policy for isolated Preview validation only. */
 export function loadOkxLivePreviewRiskPolicy(raw) {
