@@ -38,6 +38,24 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
   ]) assert.equal(method in instance, false);
 });
 
+test("Live reconciliation deferral requires the internal monitor credential", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    OKX_LIVE_INTERNAL_RPC_SECRET: "s".repeat(48),
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
+  });
+  await assert.rejects(
+    instance.deferExecutionReconciliation({intentId:"intent-1",now:9999999999999,retryAfterMs:15000}),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+  await assert.rejects(
+    instance.deferExecutionReconciliation({intentId:"intent-1",internalRpcSecret:"wrong".repeat(10),now:9999999999999,retryAfterMs:15000}),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+});
+
 test("Live reviewer Durable Object rejects a Demo or malformed scope", () => {
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
   assert.throws(() => new LiveLedger(contextFixture(), {

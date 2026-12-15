@@ -314,7 +314,21 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       return reconciler.reconcileIntent(input.intentId);
     }
     async freezeExecutionScope(input) { return (await this.#getExecutionLedger()).freezeScope(input); }
-    async deferExecutionReconciliation(input) { return (await this.#getExecutionLedger()).deferReconciliation(input); }
+    async deferExecutionReconciliation(input = {}) {
+      if (!constantTimeEqual(input?.internalRpcSecret, this.#executionMonitorRpcSecret)) {
+        fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
+      }
+      if (typeof input?.intentId !== "string" || !input.intentId.trim() || input.intentId.length > 128) {
+        fail("INVALID_INTENT_ID");
+      }
+      const { internalRpcSecret, now, ...safeInput } = input;
+      // The Durable Object owns the retry clock; RPC callers cannot defer work
+      // by supplying a future timestamp.
+      return (await this.#getExecutionLedger()).deferReconciliation({
+        ...safeInput,
+        now: this.operationClock()
+      });
+    }
     async recoverAbandonedExecutionSubmissions(input) { return (await this.#getExecutionLedger()).recoverAbandonedSubmissions(input); }
     async listExecutionReconciliationCandidates(input) { return (await this.#getExecutionLedger()).listReconciliationCandidates(input); }
     async getExecutionIntent(intentId) { return (await this.#getExecutionLedger()).getIntent(intentId); }

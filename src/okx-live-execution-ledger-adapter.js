@@ -46,7 +46,14 @@ export function createOkxLiveExecutionLedgerAdapter(stub, { internalRpcSecret } 
     recordCancellationOutcome: input => callCancellationRpc(stub, "recordExecutionCancellationOutcome", input),
     recordCancellationVerification: input => callCancellationRpc(stub, "recordExecutionCancellationVerification", input),
     freezeScope: input => stub.freezeExecutionScope(input),
-    deferReconciliation: input => stub.deferExecutionReconciliation(input),
+    deferReconciliation: input => {
+      if (typeof internalRpcSecret !== "string" || internalRpcSecret.length < 40) {
+        fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
+      }
+      if (typeof input?.intentId !== "string" || !input.intentId.trim()) fail("INVALID_INTENT_ID");
+      const { now, internalRpcSecret: ignoredSecret, ...safeInput } = input;
+      return stub.deferExecutionReconciliation({ ...safeInput, internalRpcSecret });
+    },
     recoverAbandonedSubmissions: input => stub.recoverAbandonedExecutionSubmissions(input),
     listReconciliationCandidates: input => stub.listExecutionReconciliationCandidates(input),
     getIntent: intentId => stub.getExecutionIntent(intentId),

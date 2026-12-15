@@ -34,6 +34,13 @@ export async function runOkxLiveExecutionMonitor({
    results.push(await runtime.ledger.recordReconciliation({intentId:candidate.intentId}));
   }catch(error){
    if(firstFailure===null)firstFailure=error;
+   try{
+    // A failed or unauthenticated reconciliation must latch the execution scope.
+    // Freeze is intentionally one-way and uses the Durable Object's own clock.
+    await runtime.ledger.freezeScope({intentId:candidate.intentId,reason:"RECONCILIATION_FAILED"});
+   }catch(freezeError){
+    if(firstFailure===null)firstFailure=freezeError;
+   }
    results.push({status:"ATTENTION_REQUIRED",intentId:candidate.intentId,reason:"RECONCILIATION_EXCEPTION"});
   }
  }

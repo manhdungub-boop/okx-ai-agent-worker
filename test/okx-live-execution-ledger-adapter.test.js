@@ -30,6 +30,8 @@ test("Live ledger adapter maps all reviewer RPC methods without exposing Demo or
   assert.equal(await ledger.getRiskMetrics({now:1}),"getExecutionRiskMetrics");
   assert.equal(await ledger.recordReconciliation({intentId:"i1",observation:{state:"CANCELED"}}),"recordExecutionReconciliation");
   assert.deepEqual(calls.find(call=>call.name==="recordExecutionReconciliation").args[0],{intentId:"i1",internalRpcSecret});
+  assert.equal(await ledger.deferReconciliation({intentId:"i1",reason:"ORDER_LOOKUP_NOT_FOUND",retryAfterMs:15000,now:9999999999999}),"deferExecutionReconciliation");
+  assert.deepEqual(calls.find(call=>call.name==="deferExecutionReconciliation").args[0],{intentId:"i1",reason:"ORDER_LOOKUP_NOT_FOUND",retryAfterMs:15000,internalRpcSecret});
   assert.equal(await ledger.getFreeze(),"getExecutionFreeze");
   assert.equal(await ledger.activateOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP",sessionSecret:"opaque"}),"activateExecutionOperatorKillSwitch");
   assert.equal(await ledger.claimCancellation({intentId:"i1",sessionSecret:"opaque"}),"claimExecutionCancellation");

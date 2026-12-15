@@ -8,7 +8,11 @@ function runtime({candidates=[],reconcile=async intentId=>({status:"RECONCILED",
   calls,
   value:{
    mode:"live",writeEnabled:false,
-   ledger:{async listReconciliationCandidates(input){calls.push(["list",input]);return candidates;},async recordReconciliation(input){calls.push(["record",input]);return reconcile(input.intentId);}}
+   ledger:{
+    async listReconciliationCandidates(input){calls.push(["list",input]);return candidates;},
+    async recordReconciliation(input){calls.push(["record",input]);return reconcile(input.intentId);},
+    async freezeScope(input){calls.push(["freeze",input]);return {frozen:true};}
+   }
   }
  };
 }
@@ -39,7 +43,7 @@ test("continues later candidates after a DO reconciliation exception and rethrow
   reconcile:async id=>{if(id==="a")throw failure;return {status:"RECONCILED",intentId:id};}
  });
  await assert.rejects(()=>runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now}),e=>e===failure);
- assert.deepEqual(f.calls,[["list",{now,limit:5,submissionTimeoutMs:15000}],["record",{intentId:"a"}],["record",{intentId:"b"}]]);
+ assert.deepEqual(f.calls,[["list",{now,limit:5,submissionTimeoutMs:15000}],["record",{intentId:"a"}],["freeze",{intentId:"a",reason:"RECONCILIATION_FAILED"}],["record",{intentId:"b"}]]);
 });
 test("reports attention returned by the trusted DO verifier",async()=>{
  const f=runtime({candidates:[{intentId:"a"}],reconcile:async intentId=>({status:"ATTENTION_REQUIRED",intentId})});
