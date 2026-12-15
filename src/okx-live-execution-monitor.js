@@ -45,7 +45,10 @@ export async function runOkxLiveExecutionMonitor({
   }
  }
  if(firstFailure!==null)throw firstFailure;
- const attention=results.some(result=>result?.status==="ATTENTION_REQUIRED");
+ // Only a completed, trusted reconciliation is healthy. Deferred or unresolved
+ // outcomes must surface as non-success so the authenticated Cron endpoint
+ // cannot report a healthy run while fills or order state remain unverified.
+ const attention=results.some(result=>result?.status!=="RECONCILED");
  return Object.freeze({
   status:attention?"ATTENTION_REQUIRED":results.length?"RECONCILED":"NOT_DUE",
   mode:"live",readOnly:true,exchangeOrderWrites:false,
