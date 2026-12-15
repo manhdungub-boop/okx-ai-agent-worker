@@ -11,8 +11,20 @@
     "durable_objects": {
       "bindings": [
         {
+          "name": "OKX_DEMO_LEDGER",
+          "class_name": "OkxDemoSnapshotLedger"
+        },
+        {
+          "name": "OKX_DEMO_EXECUTION_LEDGER",
+          "class_name": "OkxDemoExecutionLedger"
+        },
+        {
           "name": "OKX_LIVE_REVIEWER_LEDGER",
           "class_name": "OkxLiveReviewerLedger"
+        },
+        {
+          "name": "OKX_DEMO_BACKTEST_JOB_LEDGER",
+          "class_name": "OkxDemoBacktestJobLedger"
         }
       ]
     },
