@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 function parseJsonc(path) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8")
-    .replace(/^\\s*\\/\\/.*$/gm, "");
+    .replace(/^\s*\/\/.*$/gm, "");
   return JSON.parse(source);
 }
 
