@@ -37,7 +37,7 @@ test("Live ledger adapter maps all reviewer RPC methods without exposing Demo or
   assert.equal(await ledger.claimCancellation({intentId:"i1",sessionSecret:"opaque"}),"claimExecutionCancellation");
   assert.equal(await ledger.recordCancellationOutcome({intentId:"i1",operationId:"op1",sessionSecret:"opaque"}),"recordExecutionCancellationOutcome");
   assert.equal(await ledger.recordCancellationVerification({intentId:"i1",operationId:"op1",sessionSecret:"opaque"}),"recordExecutionCancellationVerification");
-  assert.equal(calls.length,11);
+  assert.equal(calls.length,12);
   assert.equal("submitOrder" in ledger,false);
   assert.equal("cancelOrder" in ledger,false);
   assert.equal("execute" in ledger,false);

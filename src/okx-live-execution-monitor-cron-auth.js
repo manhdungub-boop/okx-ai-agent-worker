@@ -21,7 +21,7 @@ export function createOkxLiveExecutionMonitorCronAuthHandler({ runCron } = {}) {
   if (typeof runCron !== "function") throw new TypeError("LIVE_EXECUTION_MONITOR_CRON_RUNNER_REQUIRED");
   return async function handle(request, env) {
     if (request?.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
-    const expected = env?.OKX_LIVE_INTERNAL_RPC_SECRET;
+    const expected = env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN;
     const authorization = request.headers?.get?.("authorization") ?? "";
     const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
     if (typeof expected !== "string" || expected.length < 40 || !constantTimeEqual(supplied, expected)) {

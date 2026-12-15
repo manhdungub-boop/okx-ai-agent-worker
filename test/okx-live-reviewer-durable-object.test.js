@@ -43,7 +43,7 @@ test("Live reconciliation deferral requires the internal monitor credential", as
   const instance = new LiveLedger(contextFixture(), {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
-    OKX_LIVE_INTERNAL_RPC_SECRET: "s".repeat(48),
+    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: "s".repeat(48),
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
   await assert.rejects(
