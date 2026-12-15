@@ -6,6 +6,6 @@
   "workers_dev": false,
   "preview_urls": false,
   "vars": {
-    "PREVIEW_URL": ""
+    "PREVIEW_URL": "https://fix-final-integrated-live-rea-okx-ai-agent-live-monitor-sandbox.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron"
   }
 }
