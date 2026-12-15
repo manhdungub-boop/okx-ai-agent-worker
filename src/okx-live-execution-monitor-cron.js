@@ -74,6 +74,7 @@ export async function runOkxLiveExecutionMonitorCron(
     mode: "live",
     accountScopeId: env.OKX_LIVE_EXECUTION_SCOPE_ID,
     reviewerLedgerStub: ledgerStub,
+    internalRpcSecret: env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN,
     accountClient,
     publicClient,
     policy: policyResult.policy,
