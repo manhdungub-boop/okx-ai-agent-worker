@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createOkxLiveReviewerLedgerRpcClass, createOkxLiveTrustedReconciler } from "../src/okx-live-reviewer-durable-object.js";
 
 class Base {
@@ -97,4 +98,31 @@ test("trusted Live reconciler never falls back to general Live credentials", () 
     ledger: { getRiskMetrics() { return {}; } },
     clock: () => 1800000000000
   }), /LIVE_READ_ONLY_CREDENTIALS_MISSING/);
+});
+
+test("trusted Live reconciler composes the approved Preview policy with a GET-only client", () => {
+  const policyJson = readFileSync(new URL("../docs/okx-live-risk-policy-proposal.json", import.meta.url), "utf8");
+  const now = 1800000000000;
+  const ledger = {
+    async getIntent() { return null; },
+    async recordReconciliation() { return {}; },
+    async freezeScope() { return {}; },
+    async deferReconciliation() { return {}; },
+    async getRiskMetrics() { return { dailyRealizedLossUsdt: 0, weeklyRealizedLossUsdt: 0, strategyDrawdownUsdt: 0 }; }
+  };
+  const reconciler = createOkxLiveTrustedReconciler({
+    env: {
+      OKX_LIVE_READONLY_API_KEY: "fixture-key-a",
+      OKX_LIVE_READONLY_SECRET_KEY: "fixture-key-b",
+      OKX_LIVE_READONLY_PASSPHRASE: "fixture-key-c",
+      OKX_LIVE_RISK_POLICY_JSON: policyJson
+    },
+    ledger, clock: () => now,
+    fetchImpl: async () => { throw new Error("network access is not expected during construction"); }
+  });
+  assert.equal(reconciler.mode, "live");
+  assert.equal(reconciler.readOnly, true);
+  assert.equal(typeof reconciler.reconcileIntent, "function");
+  assert.equal("submitOrder" in reconciler, false);
+  assert.equal("cancelOrder" in reconciler, false);
 });
