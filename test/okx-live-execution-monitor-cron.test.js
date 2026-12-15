@@ -163,7 +163,7 @@ test("cron auth surfaces attention-required reconciliation as non-success", asyn
   const secret = "a".repeat(48);
   const response = await handler(new Request("https://preview.example/internal", {
     method: "POST", headers: { authorization: "Bearer " + secret }
-  }), { ...env, OKX_LIVE_INTERNAL_RPC_SECRET: secret });
+  }), { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret });
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), {
     status: "ATTENTION_REQUIRED", mode: "live", readOnly: true,

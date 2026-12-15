@@ -86,8 +86,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       this.#env = env;
       this.#trustedReconcilerFactory = trustedReconcilerFactory;
       this.#executionMonitorRpcSecret = typeof env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN === "string" &&
-        env.OKX_LIVE_INTERNAL_RPC_SECRET.length >= 40
-        ? env.OKX_LIVE_INTERNAL_RPC_SECRET : null;
+        env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN.length >= 40
+        ? env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN : null;
       this.allowedSubjects = new Set(typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
         ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
         : []);
