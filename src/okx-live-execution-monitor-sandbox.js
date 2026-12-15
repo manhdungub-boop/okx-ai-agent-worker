@@ -2,16 +2,21 @@ import { DurableObject } from "cloudflare:workers";
 import { createOkxLiveReviewerLedgerRpcClass } from "./okx-live-reviewer-durable-object.js";
 import { runOkxLiveExecutionMonitorCron } from "./okx-live-execution-monitor-cron.js";
 import { createOkxLiveExecutionMonitorCronAuthHandler } from "./okx-live-execution-monitor-cron-auth.js";
+import { getOkxLiveReviewerLedgerStub } from "./okx-live-reviewer-ledger-binding.js";
 
 // This isolated sandbox exports exactly one Durable Object class.
 export const OkxLiveReviewerLedger = createOkxLiveReviewerLedgerRpcClass(DurableObject);
 
 const handleMonitor = createOkxLiveExecutionMonitorCronAuthHandler({
-  runCron: env => runOkxLiveExecutionMonitorCron(env)
+  runCron: (env, context) => runOkxLiveExecutionMonitorCron(
+    env,
+    undefined,
+    getOkxLiveReviewerLedgerStub(env, context?.exports?.OkxLiveReviewerLedger)
+  )
 });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname !== "/api/internal/live/execution/reconcile/cron") {
       return new Response(JSON.stringify({ error: "NOT_FOUND" }), {
@@ -19,6 +24,6 @@ export default {
         headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
       });
     }
-    return handleMonitor(request, env);
+    return handleMonitor(request, env, context);
   }
 };
