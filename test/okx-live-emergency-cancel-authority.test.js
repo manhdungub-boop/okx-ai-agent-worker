@@ -18,12 +18,15 @@ function contextFixture() {
   };
 }
 
-test("Live reviewer Durable Object exposes no caller-snapshot cancellation RPCs", () => {
+test("Live reviewer Durable Object exposes no caller-snapshot cancellation RPCs with execution scope configured", async () => {
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
   const instance = new LiveLedger(contextFixture(), {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
+  await instance.executionLedgerReady;
+  assert.ok(instance.executionLedger);
   for (const method of [
     "claimExecutionCancellation",
     "recordExecutionCancellationOutcome",
