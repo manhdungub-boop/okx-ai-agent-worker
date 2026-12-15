@@ -37,7 +37,10 @@ export function createOkxLiveExecutionLedgerAdapter(stub, { internalRpcSecret } 
       if (typeof internalRpcSecret !== "string" || internalRpcSecret.length < 40) {
         fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
       }
-      return stub.recordExecutionReconciliation({ ...input, internalRpcSecret });
+      if (typeof input?.intentId !== "string" || !input.intentId.trim()) fail("INVALID_INTENT_ID");
+      // Caller observations are deliberately discarded. The Durable Object
+      // performs a fresh OKX GET-only reconciliation before any ledger write.
+      return stub.recordExecutionReconciliation({ intentId: input.intentId, internalRpcSecret });
     },
     claimCancellation: input => callCancellationRpc(stub, "claimExecutionCancellation", input),
     recordCancellationOutcome: input => callCancellationRpc(stub, "recordExecutionCancellationOutcome", input),
