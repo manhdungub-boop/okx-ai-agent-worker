@@ -82,7 +82,7 @@ jobs:
           fi
 
           response="$(curl -sS --fail-with-body -X POST \
-            -H 'authorization: Bearer ${LOCAL_SMOKE_TOKEN}' \
+            -H "authorization: Bearer ${LOCAL_SMOKE_TOKEN}" \
             -H 'content-type: application/json' \
             http://127.0.0.1:8787/api/internal/live/execution/reconcile/cron)"
           printf '%s' "$response" | node --input-type=module -e '
