@@ -30,12 +30,16 @@ test("Live ledger adapter maps all reviewer RPC methods without exposing Demo or
   assert.equal(await ledger.getRiskMetrics({now:1}),"getExecutionRiskMetrics");
   assert.equal(await ledger.recordReconciliation({intentId:"i1",observation:{state:"CANCELED"}}),"recordExecutionReconciliation");
   assert.deepEqual(calls.find(call=>call.name==="recordExecutionReconciliation").args[0],{intentId:"i1",internalRpcSecret});
+  assert.equal(await ledger.freezeScope({intentId:"i1",reason:"RECONCILIATION_FAILED",now:1}),"freezeExecutionScope");
+  assert.deepEqual(calls.find(call=>call.name==="freezeExecutionScope").args[0],{intentId:"i1",reason:"RECONCILIATION_FAILED",internalRpcSecret});
+  assert.equal(await ledger.deferReconciliation({intentId:"i1",reason:"FILL_HISTORY_PENDING",retryAfterMs:30000,now:1}),"deferExecutionReconciliation");
+  assert.deepEqual(calls.find(call=>call.name==="deferExecutionReconciliation").args[0],{intentId:"i1",reason:"FILL_HISTORY_PENDING",retryAfterMs:30000,internalRpcSecret});
   assert.equal(await ledger.getFreeze(),"getExecutionFreeze");
   assert.equal(await ledger.activateOperatorKillSwitch({reason:"OPERATOR_EMERGENCY_STOP",sessionSecret:"opaque"}),"activateExecutionOperatorKillSwitch");
   assert.equal(await ledger.claimCancellation({intentId:"i1",sessionSecret:"opaque"}),"claimExecutionCancellation");
   assert.equal(await ledger.recordCancellationOutcome({intentId:"i1",operationId:"op1",sessionSecret:"opaque"}),"recordExecutionCancellationOutcome");
   assert.equal(await ledger.recordCancellationVerification({intentId:"i1",operationId:"op1",sessionSecret:"opaque"}),"recordExecutionCancellationVerification");
-  assert.equal(calls.length,11);
+  assert.equal(calls.length,13);
   assert.equal("submitOrder" in ledger,false);
   assert.equal("cancelOrder" in ledger,false);
   assert.equal("execute" in ledger,false);
@@ -66,4 +70,6 @@ test("Live ledger adapter refuses reconciliation writes without the internal mon
   const stub={}; for(const name of methods) stub[name]=()=>name;
   const ledger=createOkxLiveExecutionLedgerAdapter(stub);
   assert.throws(()=>ledger.recordReconciliation({intentId:"i1"}),/LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/);
+  assert.throws(()=>ledger.freezeScope({intentId:"i1",reason:"RECONCILIATION_FAILED"}),/LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/);
+  assert.throws(()=>ledger.deferReconciliation({intentId:"i1",reason:"FILL_HISTORY_PENDING"}),/LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/);
 });
