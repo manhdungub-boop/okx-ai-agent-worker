@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {runOkxLiveExecutionMonitor} from "../src/okx-live-execution-monitor.js";
 const now=1800000000000;
-function runtime({candidates=[],reconcile=async intentId=>({status:"RECONCILED",intentId})}={}){
+function runtime({candidates=[],reconcile=async intentId=>({status:"RECONCILED",intentId}),freeze=async()=>({frozen:true})}={}){
  const calls=[];
  return {
   calls,
@@ -11,7 +11,7 @@ function runtime({candidates=[],reconcile=async intentId=>({status:"RECONCILED",
    ledger:{
     async listReconciliationCandidates(input){calls.push(["list",input]);return candidates;},
     async recordReconciliation(input){calls.push(["record",input]);return reconcile(input.intentId);},
-    async freezeScope(input){calls.push(["freeze",input]);return {frozen:true};}
+    async freezeScope(input){calls.push(["freeze",input]);return freeze(input);}
    }
   }
  };
@@ -80,4 +80,21 @@ test("fails closed for write-enabled runtimes, Demo mode, invalid limits, and in
  const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:invalid.value,clock:()=>now});
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.results[0].reason,"INVALID_RECONCILIATION_CANDIDATE");
+});
+
+test("fails closed with a distinct error when the execution scope cannot be latched",async()=>{
+ const f=runtime({
+  candidates:[{intentId:"a"}],
+  reconcile:async()=>{throw new Error("reconciliation transport failure");},
+  freeze:async()=>{throw new Error("freeze transport failure");}
+ });
+ await assert.rejects(
+  ()=>runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now}),
+  /LIVE_EXECUTION_SCOPE_FREEZE_FAILED/
+ );
+ assert.deepEqual(f.calls,[
+  ["list",{now,limit:5,submissionTimeoutMs:15000}],
+  ["record",{intentId:"a"}],
+  ["freeze",{intentId:"a",reason:"RECONCILIATION_FAILED"}]
+ ]);
 });
