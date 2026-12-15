@@ -85,6 +85,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
   }
   if(!Number.isSafeInteger(cache.coverageStart)||cache.coverageStart>createdAt) fail("ORDER_FILL_HISTORY_COVERAGE_INCOMPLETE");
   let total="0";
+  let latestParentFillTimestamp=0;
   let parentFillAfterSnapshot=false;
   const relatedFills=[];
   for(const row of cache.rows) {
@@ -111,6 +112,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
       if(row.side!==order.side||row.posSide!==order.posSide||
           (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
       total=addDecimal(total,row.fillSz);
+      latestParentFillTimestamp=Math.max(latestParentFillTimestamp,timestamp);
       if(timestamp>now||(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>=positionSnapshotTimestamp)) {
         // Finish summing every identity-valid fill before reporting the race.
         // The refreshed order can then be compared with the complete history total.
@@ -121,11 +123,13 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
   if(parentFillAfterSnapshot) {
     const error=new Error("ORDER_FILL_HISTORY_FROM_FUTURE");
     error.historyFilledSize=total;
+    error.historyLatestFillTimestamp=latestParentFillTimestamp;
     throw error;
   }
   if(compareDecimal(total,order.accFillSz)!==0) {
     const error=new Error("ORDER_FILL_TOTAL_MISMATCH");
     error.historyFilledSize=total;
+    error.historyLatestFillTimestamp=latestParentFillTimestamp;
     throw error;
   }
   return Object.freeze({verified:true,filledSize:total,pages:cache.pages,relatedFills:Object.freeze(relatedFills)});
@@ -441,8 +445,10 @@ export function createOkxLiveOrderReconciler({
             const refreshed=refreshedResult.data[0];
             const refreshedCreatedAt=Number(refreshed.cTime),refreshedUpdatedAt=Number(refreshed.uTime);
             if(!Number.isSafeInteger(refreshedCreatedAt)||!Number.isSafeInteger(refreshedUpdatedAt)||
-                refreshedCreatedAt!==orderCreatedAt||refreshedUpdatedAt<=orderUpdatedAt||
-                refreshedUpdatedAt>clock()||refreshed.ordId!==order.ordId||
+                refreshedCreatedAt!==orderCreatedAt||refreshedUpdatedAt<orderUpdatedAt||
+                refreshedUpdatedAt>clock()||
+                !Number.isSafeInteger(error?.historyLatestFillTimestamp)||
+                refreshedUpdatedAt<error.historyLatestFillTimestamp||refreshed.ordId!==order.ordId||
                 refreshed.clOrdId!==proposal.clientOrderId||refreshed.instId!==proposal.instrumentId||
                 refreshed.side!==order.side||refreshed.posSide!==order.posSide||
                 refreshed.tdMode!==order.tdMode||refreshed.ordType!==order.ordType||
