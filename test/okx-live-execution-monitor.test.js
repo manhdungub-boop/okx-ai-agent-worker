@@ -51,6 +51,26 @@ test("reports attention returned by the trusted DO verifier",async()=>{
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.results[0].status,"ATTENTION_REQUIRED");
 });
+test("surfaces deferred fill-history reconciliation as attention, not a healthy batch",async()=>{
+ const f=runtime({candidates:[{intentId:"a"}],reconcile:async intentId=>({
+  status:"FILL_HISTORY_PENDING",intentId,reason:"ORDER_FILL_HISTORY_REFRESHED"
+ })});
+ const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now});
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.results[0].status,"FILL_HISTORY_PENDING");
+ assert.equal(result.results[0].reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(f.calls.filter(call=>call[0]==="freeze").length,0);
+});
+
+test("surfaces unresolved order lookup as attention, not a healthy batch",async()=>{
+ const f=runtime({candidates:[{intentId:"a"}],reconcile:async intentId=>({
+  status:"ORDER_NOT_FOUND_UNRESOLVED",intentId
+ })});
+ const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now});
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.results[0].status,"ORDER_NOT_FOUND_UNRESOLVED");
+});
+
 test("fails closed for write-enabled runtimes, Demo mode, invalid limits, and invalid candidates",async()=>{
  const f=runtime();
  await assert.rejects(()=>runOkxLiveExecutionMonitor({mode:"demo",runtime:f.value}),/LIVE_MODE_REQUIRED/);
