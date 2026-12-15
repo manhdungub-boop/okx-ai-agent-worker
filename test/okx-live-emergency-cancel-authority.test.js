@@ -1,23 +1,65 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
 import { createOkxLiveReviewerLedgerRpcClass } from "../src/okx-live-reviewer-durable-object.js";
-class Base { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }
-function contextFixture() {
-  const db = new DatabaseSync(":memory:");
-  const storage = { sql: { exec(query, ...bindings) { const statement=db.prepare(query); if (/^\s*(SELECT|PRAGMA|WITH)\b/i.test(query)) return {toArray:()=>statement.all(...bindings)}; statement.run(...bindings); return {toArray:()=>[]}; }}, transactionSync(callback) { db.exec("BEGIN IMMEDIATE"); try { const result=callback(); db.exec("COMMIT"); return result; } catch(error) { db.exec("ROLLBACK"); throw error; } } };
-  return {db,ctx:{storage,blockConcurrencyWhile(callback){return Promise.resolve(callback());}}};
+
+class Base {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
 }
-const now=1800000000000,sessionSecret="A".repeat(43);
-async function sessionHash(secret){const digest=await globalThis.crypto.subtle.digest("SHA-256",new TextEncoder().encode("okx-google-reviewer-session:v1:"+secret));return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");}
-function liveProposal(){const order={instId:"BTC-USDT-SWAP",tdMode:"isolated",clOrdId:"live-cl-1",side:"buy",ordType:"limit",px:"20000",sz:"1",attachAlgoOrds:[{attachAlgoClOrdId:"live-algo-1",tpTriggerPx:"22000",tpTriggerPxType:"mark",tpOrdPx:"-1",slTriggerPx:"19000",slTriggerPxType:"mark",slOrdPx:"-1"}]};return {mode:"live",product:"SWAP",marginMode:"isolated",orderType:"limit",direction:"long",accountScopeId:"okx-live-execution-preview-v1",instrumentId:"BTC-USDT-SWAP",notionalUsdt:20,leverage:2,contractValue:"0.0001",clientOrderId:"live-cl-1",algoClientOrderId:"live-algo-1",positionMode:"net_mode",posSide:"net",side:"long",sz:"1",px:"20000",tpTriggerPx:"22000",slTriggerPx:"19000",triggerPxType:"mark",orderBodyJson:JSON.stringify(order)};}
-function riskDecision(){return {approved:true,policy:{capitalUsdt:50,maxAggregateExposureUsdt:50,maxConcurrentPositions:3,maxSnapshotAgeMs:10000,dailyLossLimitUsdt:1,weeklyLossLimitUsdt:2.5,maxDrawdownUsdt:2.5,maxLossPerTradeUsdt:0.25},metrics:{marginRequiredUsdt:10,modeledLossUsdt:0.1,modeledLossUnits:"10000000"},snapshot:{observedAt:now,equityUsdt:50,openPositions:[],openOrders:[]}};}
-async function makeReviewer(){const {db,ctx}=contextFixture();const clockState={value:now};const Ledger=createOkxLiveReviewerLedgerRpcClass(Base,()=>clockState.value);const instance=new Ledger(ctx,{OKX_LIVE_REVIEWER_SCOPE_ID:"okx-live-reviewer-preview-v1",OKX_LIVE_EXECUTION_SCOPE_ID:"okx-live-execution-preview-v1",GOOGLE_LIVE_REVIEWER_SUBJECTS:"reviewer-subject"});await instance.ready;await instance.createReviewerSession({sessionHash:await sessionHash(sessionSecret),subject:"reviewer-subject",createdAt:now,now,absoluteExpiresAt:now+3600000,idleExpiresAt:now+1800000});return {db,instance,setClock(value){clockState.value=value;}};}
-async function createAcknowledgedIntent(instance,intentId="live-cancel-intent"){const created=await instance.createExecutionIntent({sessionSecret,intentId,proposal:liveProposal(),riskDecision:riskDecision(),now,expiresAt:now+60000});await instance.approveExecutionIntent({sessionSecret,intentId,fingerprint:created.fingerprint,confirmationPhrase:"APPROVE "+intentId,now});const submission=await instance.claimExecutionSubmission({intentId,fingerprint:created.fingerprint,reconciledState:{observedAt:now+1,equityUsdt:50,openPositions:[],openOrders:[],dailyRealizedLossUsdt:0,weeklyRealizedLossUsdt:0,strategyDrawdownUsdt:0},policy:riskDecision().policy,now:now+1});assert.equal(submission.claimed,true);await instance.recordExecutionSubmissionOutcome({intentId,outcome:"ACKNOWLEDGED",exchangeOrderId:"123456789",now:now+2});return created;}
-function parentOrder(observedAt){return {instId:"BTC-USDT-SWAP",clOrdId:"live-cl-1",ordId:"123456789",state:"live",side:"buy",tdMode:"isolated",ordType:"limit",attachAlgoClOrdId:"live-algo-1",sz:"1",px:"20000",accFillSz:"0",uTime:String(observedAt-2),observedAt};}
-async function activateStopAndClaim(instance,created,setClock,intentId="live-cancel-intent"){await instance.activateExecutionOperatorKillSwitch({sessionSecret,reason:"OPERATOR_EMERGENCY_STOP",now:now+3});setClock(now+4);return instance.claimExecutionCancellation({sessionSecret,intentId,fingerprint:created.fingerprint,confirmationPhrase:"CANCEL "+intentId,parentOrder:parentOrder(now+4),algoOrder:null,now:now+4,maxSnapshotAgeMs:5000});}
-test("emergency cancellation requires reviewer session, exact CANCEL phrase and active operator Kill Switch",async()=>{const {db,instance,setClock}=await makeReviewer();try{const created=await createAcknowledgedIntent(instance);setClock(now+4);const request={intentId:"live-cancel-intent",fingerprint:created.fingerprint,confirmationPhrase:"CANCEL live-cancel-intent",parentOrder:parentOrder(now+4),algoOrder:null,now:now+4,maxSnapshotAgeMs:5000};await assert.rejects(instance.claimExecutionCancellation(request),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/);await assert.rejects(instance.claimExecutionCancellation({...request,sessionSecret,confirmationPhrase:"APPROVE live-cancel-intent"}),/CANCELLATION_CONFIRMATION_REQUIRED/);await assert.rejects(instance.claimExecutionCancellation({...request,sessionSecret}),/OPERATOR_KILL_SWITCH_REQUIRED/);const stop=await instance.activateExecutionOperatorKillSwitch({sessionSecret,reason:"OPERATOR_EMERGENCY_STOP",now:now+3});assert.equal(stop.active,true);const claim=await instance.claimExecutionCancellation({...request,sessionSecret});assert.equal(claim.claimed,true);assert.equal(claim.status,"CLAIMED");assert.equal(claim.exchangeOrderId,"123456789");assert.equal((await instance.getExecutionFreeze()).frozen,true);await assert.rejects(instance.createExecutionIntent({sessionSecret,intentId:"blocked-after-cancel-claim",proposal:liveProposal(),riskDecision:riskDecision(),now:now+5,expiresAt:now+60000}),/ACCOUNT_SCOPE_FROZEN/);assert.equal("executionCancellationAuthority" in instance,false);}finally{db.close();}});
-test("emergency cancellation outcome and terminal verification require reviewer auth and keep Kill Switch latched",async()=>{const {db,instance,setClock}=await makeReviewer();try{const created=await createAcknowledgedIntent(instance);const claim=await activateStopAndClaim(instance,created,setClock);const operationId=claim.operationId;setClock(now+5);await assert.rejects(instance.recordExecutionCancellationOutcome({intentId:"live-cancel-intent",operationId,outcome:"UNKNOWN",now:now+5}),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/);const outcome=await instance.recordExecutionCancellationOutcome({sessionSecret,intentId:"live-cancel-intent",operationId,outcome:"UNKNOWN",now:now+5});assert.equal(outcome.status,"UNKNOWN");assert.equal(outcome.scopeFrozen,true);const evidence={verified:true,state:"CANCELED",clOrdId:"live-cl-1",observedAt:now+6,exchangeOrderUpdatedAt:now+6,accountSnapshotAt:now+6,filledSize:"0",parentTerminal:true,positionReconciled:true,protectionVerified:false,positionNotionalUsdt:0};const reconciled=await instance.recordExecutionReconciliation({intentId:"live-cancel-intent",now:now+6,observation:{...evidence,cumulativeFilledNotionalUsdt:0,remainingOrderNotionalUsdt:0,reconciledFilledNotionalUsdt:0}});assert.equal(reconciled.state,"CANCELED");setClock(now+7);await assert.rejects(instance.recordExecutionCancellationVerification({intentId:"live-cancel-intent",operationId,observation:evidence,now:now+7}),/GOOGLE_REVIEWER_AUTHENTICATION_REQUIRED/);const verified=await instance.recordExecutionCancellationVerification({sessionSecret,intentId:"live-cancel-intent",operationId,observation:evidence,now:now+7});assert.equal(verified.status,"VERIFIED_TERMINAL");assert.equal(verified.terminalState,"CANCELED");assert.equal((await instance.getExecutionFreeze()).frozen,true);await assert.rejects(instance.createExecutionIntent({sessionSecret,intentId:"still-blocked",proposal:liveProposal(),riskDecision:riskDecision(),now:now+8,expiresAt:now+60000}),/ACCOUNT_SCOPE_FROZEN/);}finally{db.close();}});
+
+function contextFixture() {
+  const statements = [];
+  return {
+    statements,
+    blockConcurrencyWhile(callback) { return Promise.resolve(callback()); },
+    storage: {
+      sql: { exec(statement) { statements.push(statement); return { toArray: () => [] }; } },
+      transactionSync(callback) { return callback(); }
+    }
+  };
+}
+
+test("Live reviewer Durable Object exposes no caller-snapshot cancellation RPCs with execution scope configured", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
+  });
+  await instance.executionLedgerReady;
+  assert.ok(instance.executionLedger);
+  for (const method of [
+    "claimExecutionCancellation",
+    "recordExecutionCancellationOutcome",
+    "recordExecutionCancellationVerification",
+    "claimCancellation",
+    "recordCancellationOutcome",
+    "recordCancellationVerification"
+  ]) {
+    assert.equal(method in instance, false, method + " must remain unavailable");
+  }
+});
 
 
-test("emergency cancellation uses Durable Object time and a fixed five-second snapshot age",async()=>{const {db,instance,setClock}=await makeReviewer();try{const created=await createAcknowledgedIntent(instance);await instance.activateExecutionOperatorKillSwitch({sessionSecret,reason:"OPERATOR_EMERGENCY_STOP",now:now+3});setClock(now+30000);const stale={sessionSecret,intentId:"live-cancel-intent",fingerprint:created.fingerprint,confirmationPhrase:"CANCEL live-cancel-intent",parentOrder:parentOrder(now),algoOrder:null,now,maxSnapshotAgeMs:30000};await assert.rejects(instance.claimExecutionCancellation(stale),/CANCELLATION_ORDER_SNAPSHOT_STALE/);const fresh=await instance.claimExecutionCancellation({...stale,parentOrder:parentOrder(now+30000),now:now+30000});assert.equal(fresh.claimed,true);assert.equal(fresh.status,"CLAIMED");}finally{db.close();}});
+test("Live reconciliation RPC rejects caller-supplied terminal evidence without the private monitor credential", async () => {
+  const token = "M".repeat(43);
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token,
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
+  });
+  await instance.executionLedgerReady;
+  await assert.rejects(
+    instance.recordExecutionReconciliation({ intentId: "intent-1", observation: { state: "CANCELED" } }),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+  await assert.rejects(
+    instance.recordExecutionReconciliation({ internalRpcSecret: "X".repeat(43), intentId: "intent-1", observation: { state: "CANCELED" } }),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+  await assert.rejects(
+    instance.recordExecutionReconciliation({ internalRpcSecret: token, intentId: "intent-1", observation: { state: "CANCELED" } }),
+    /INVALID_RECONCILIATION_OBSERVATION/
+  );
+});
