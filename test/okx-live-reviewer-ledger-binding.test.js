@@ -47,3 +47,19 @@ test("Preview reviewer scopes resolve to distinct actor names in the shared name
   const prPreviewName = okxLiveReviewerObjectName("okx-live-reviewer-pr145-preview-v1");
   assert.notEqual(sandboxName, prPreviewName);
 });
+test("Preview resolves its isolated ctx.exports namespace without an env binding", () => {
+  const calls = [];
+  const stub = { kind: "preview-local-ledger" };
+  const previewNamespace = {
+    idFromName(name) { calls.push(["idFromName", name]); return "preview-id"; },
+    get(id) { calls.push(["get", id]); return stub; }
+  };
+  const result = getOkxLiveReviewerLedgerStub({
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-pr145-preview-v1"
+  }, previewNamespace);
+  assert.equal(result, stub);
+  assert.deepEqual(calls, [
+    ["idFromName", "okx-live-reviewer-v1:okx-live-reviewer-pr145-preview-v1"],
+    ["get", "preview-id"]
+  ]);
+});
