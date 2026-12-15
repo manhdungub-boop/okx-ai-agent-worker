@@ -23,6 +23,7 @@ const policy = {
 const env = {
   OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED: "true",
   OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+  OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: "T".repeat(48),
   OKX_LIVE_RISK_POLICY_JSON: JSON.stringify(policy),
   OKX_LIVE_READONLY_API_KEY: "test-readonly-key",
   OKX_LIVE_READONLY_SECRET_KEY: "test-readonly-secret",
@@ -58,7 +59,7 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
     },
     publicClientFactory: () => ({ marker: "public-read-only" }),
     runtimeFactory: options => {
-      calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger]);
+      calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger, options.internalRpcSecret === env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN]);
       return {
         mode: "live", writeEnabled: false,
         ledger: { listReconciliationCandidates: async input => {
@@ -72,7 +73,7 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
   assert.deepEqual(calls, [
     ["signer", "live", true, "test-readonly-key", "test-readonly-secret", "test-readonly-passphrase"],
     ["account-client", "live", true],
-    ["runtime", false, true]
+    ["runtime", false, true, true]
   ]);
   assert.equal(result.status, "RECONCILED");
   assert.equal(result.checked, 1);
