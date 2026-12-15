@@ -1,6 +1,7 @@
 name: Live Monitor Local Smoke
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feat/live-readonly-reconciliation-cron-v1-20261214
