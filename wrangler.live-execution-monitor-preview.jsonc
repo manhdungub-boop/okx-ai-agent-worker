@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "okx-ai-agent-live-monitor-sandbox",
+  "main": "src/okx-live-execution-monitor-preview.js",
+  "compatibility_date": "2026-11-30",
+  "compatibility_flags": [],
+  "account_id": "859ef7c124fc1dd9bdd0e38d70ee10c9",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-sandbox-v1",
+    "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
+    "OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED": "false"
+  },
+  "previews": {
+    "vars": {
+      "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-pr145-preview-v1",
+      "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-pr145-preview-v1",
+      "OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED": "false",
+      "OKX_LIVE_RISK_POLICY_JSON": "{\"schemaVersion\":1,\"status\":\"APPROVED_FOR_PREVIEW_VALIDATION\",\"enabled\":false,\"approved\":true,\"approvalRequired\":false,\"notForExecution\":true,\"scope\":\"okx-live-execution-preview-v1\",\"accountingCurrency\":\"USDT\",\"calendar\":{\"timezone\":\"Asia/Ho_Chi_Minh\",\"dailyReset\":\"00:00\",\"weeklyReset\":\"Monday 00:00\"},\"policy\":{\"capitalUsdt\":100,\"maxLossPerTradeUsdt\":0.25,\"dailyLossLimitUsdt\":1,\"weeklyLossLimitUsdt\":2.5,\"maxDrawdownUsdt\":2.5,\"maxConcurrentPositions\":1,\"maxPositionNotionalUsdt\":25,\"maxAggregateExposureUsdt\":25,\"allowedInstruments\":[\"BTC-USDT-SWAP\",\"ETH-USDT-SWAP\"],\"allowedSides\":[\"long\",\"short\"],\"allowedOrderTypes\":[\"limit\"],\"allowedMarginModes\":[\"isolated\"],\"maxLeverage\":2,\"minRewardRisk\":1.5,\"maxMarketDataAgeMs\":30000,\"minLiquidationBufferPct\":0.02,\"roundTripFeeReserveRate\":0.001,\"fundingReserveRate\":0.001},\"approval\":{\"approvedBy\":\"operator_chat_confirmation\",\"approvedAt\":\"2026-12-13T00:00:00Z\"}}"
+    }
+  }
+}
