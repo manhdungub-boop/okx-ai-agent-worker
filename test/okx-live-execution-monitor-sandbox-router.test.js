@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { createOkxLiveExecutionMonitorSandboxRouter } from "../src/okx-live-execution-monitor-sandbox-router.js";
+import { createOkxLiveExecutionMonitorSandboxRouter, getCachedGoogleReviewerAuthenticator } from "../src/okx-live-execution-monitor-sandbox-router.js";
 
 const now = 1800000000000;
 const sessionSecret = "A".repeat(43);
@@ -104,4 +104,38 @@ test("unknown Preview paths remain closed", async () => {
   const route = createOkxLiveExecutionMonitorSandboxRouter({ env, executionLedger: ledgerFixture(), cryptoProvider: webcrypto, clock: () => now });
   const response = await route(new Request(env.OKX_LIVE_PREVIEW_ORIGIN + "/anything"));
   assert.equal(response.status, 404);
+});
+
+
+test("successful Google OAuth landing redirects to the authenticated read-only snapshot", async () => {
+  const route = createOkxLiveExecutionMonitorSandboxRouter({
+    env, executionLedger: ledgerFixture(), cryptoProvider: webcrypto, clock: () => now
+  });
+  const response = await route(new Request(env.OKX_LIVE_PREVIEW_ORIGIN + "/"));
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "/api/live/account/readonly");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+});
+
+test("Google verifier instance is reused across router construction in a warm isolate", () => {
+  const fetchImpl = async () => new Response(JSON.stringify({ keys: [] }), {
+    status: 200, headers: { "content-type": "application/json" }
+  });
+  const clock = () => now;
+  const options = {
+    clientId: "cache-test-client-id.apps.googleusercontent.com",
+    allowedSubjects: ["cache-test-reviewer-sub"],
+    fetchImpl,
+    cryptoProvider: webcrypto,
+    clock
+  };
+  const first = getCachedGoogleReviewerAuthenticator(options);
+  const second = getCachedGoogleReviewerAuthenticator(options);
+  assert.strictEqual(second, first);
+  const differentTransport = getCachedGoogleReviewerAuthenticator({
+    ...options,
+    fetchImpl: async () => new Response("{}", { status: 200 })
+  });
+  assert.notStrictEqual(differentTransport, first);
 });
