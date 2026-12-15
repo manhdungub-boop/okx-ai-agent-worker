@@ -896,7 +896,7 @@ test("freezes a recent fill-history mismatch when the second parent-order read h
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[filledOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
  assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.frozen.length,1);
