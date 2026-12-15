@@ -5,7 +5,7 @@
   "compatibility_date": "2026-11-30",
   "compatibility_flags": [],
   "account_id": "859ef7c124fc1dd9bdd0e38d70ee10c9",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": true,
   "vars": {
     "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-sandbox-v1",
@@ -27,14 +27,6 @@
     }
   },
   "previews": {
-    "durable_objects": {
-      "bindings": [
-        {
-          "name": "OKX_LIVE_REVIEWER_LEDGER",
-          "class_name": "OkxLiveReviewerLedger"
-        }
-      ]
-    },
     "vars": {
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-pr145-preview-v1",
       "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
