@@ -12,8 +12,7 @@ export async function runOkxLiveExecutionMonitor({
  if(mode!=="live")fail("LIVE_MODE_REQUIRED");
  if(!runtime||runtime.mode!=="live"||runtime.writeEnabled!==false||
     !runtime.ledger||typeof runtime.ledger.listReconciliationCandidates!=="function"||
-    !runtime.reconciler||runtime.reconciler.mode!=="live"||runtime.reconciler.readOnly!==true||
-    typeof runtime.reconciler.reconcileIntent!=="function"||
+    typeof runtime.ledger.recordReconciliation!=="function"||
     typeof clock!=="function"||!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>10||
     !Number.isSafeInteger(submissionTimeoutMs)||submissionTimeoutMs<1000||submissionTimeoutMs>60000){
   fail("INVALID_LIVE_EXECUTION_MONITOR");
@@ -32,7 +31,7 @@ export async function runOkxLiveExecutionMonitor({
    continue;
   }
   try{
-   results.push(await runtime.reconciler.reconcileIntent(candidate.intentId));
+   results.push(await runtime.ledger.recordReconciliation({intentId:candidate.intentId}));
   }catch(error){
    if(firstFailure===null)firstFailure=error;
    results.push({status:"ATTENTION_REQUIRED",intentId:candidate.intentId,reason:"RECONCILIATION_EXCEPTION"});
