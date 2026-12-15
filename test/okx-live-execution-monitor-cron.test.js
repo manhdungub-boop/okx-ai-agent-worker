@@ -177,7 +177,7 @@ test("deferred equal-timestamp fill refresh propagates through monitor, Cron aut
     })
   });
   const schedulerEnv = {
-    PREVIEW_URL: "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron",
+    PREVIEW_URL: "https://085f5871-okx-ai-agent-live-monitor-sandbox.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron",
     CRON_TOKEN: secret
   };
   await assert.rejects(
