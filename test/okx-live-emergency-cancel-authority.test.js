@@ -40,7 +40,7 @@ test("Live reviewer Durable Object exposes no caller-snapshot cancellation RPCs 
 });
 
 
-test("Live reconciliation RPC rejects caller-supplied terminal evidence without the private monitor credential", async () => {
+test("Live reconciliation RPC rejects caller-asserted cancellation even with the private monitor credential", async () => {
   const token = "M".repeat(43);
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
   const instance = new LiveLedger(contextFixture(), {
@@ -60,6 +60,6 @@ test("Live reconciliation RPC rejects caller-supplied terminal evidence without 
   );
   await assert.rejects(
     instance.recordExecutionReconciliation({ internalRpcSecret: token, intentId: "intent-1", observation: { state: "CANCELED" } }),
-    /INVALID_RECONCILIATION_OBSERVATION/
+    /LIVE_CANCELLATION_RECONCILIATION_UNVERIFIED/
   );
 });
