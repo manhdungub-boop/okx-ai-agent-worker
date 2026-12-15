@@ -4,6 +4,10 @@ import { createOkxLiveReadOnlyClient } from "./okx-live-readonly-client.js";
 import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
 import { createOkxLiveRiskStateProvider } from "./okx-live-risk-state-provider.js";
 import { createOkxLiveOrderReconciler } from "./okx-live-order-reconciler.js";
+import { createStrategyRiskMetricsProvider } from "./strategy-risk-metrics-provider.js";
+import { createOkxLiveRiskWindowProvider } from "./okx-live-risk-window-provider.js";
+import { syncOkxLiveEquitySnapshot } from "./okx-live-equity-snapshot.js";
+import { loadOkxLivePreviewRiskPolicy } from "./okx-live-preview-risk-policy.js";
 
 function fail(code) { throw new Error(code); }
 
@@ -24,13 +28,26 @@ export function createOkxLiveTrustedReconciler({ env, ledger, clock = () => Date
   if (!ledger || typeof ledger.getRiskMetrics !== "function" || typeof clock !== "function" || typeof fetchImpl !== "function") {
     fail("LIVE_TRUSTED_RECONCILIATION_DEPENDENCIES_INVALID");
   }
+  const policyResult = loadOkxLivePreviewRiskPolicy(env?.OKX_LIVE_RISK_POLICY_JSON);
+  if (!policyResult.valid || policyResult.executable !== false || policyResult.enabled !== false) {
+    fail("LIVE_PREVIEW_RISK_POLICY_INVALID");
+  }
   const signer = createOkxLiveReadOnlySigner({ mode: "live", readOnly: true, ...credentials, cryptoProvider, clock });
   const accountClient = createOkxLiveReadOnlyClient({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
   const publicClient = createOkxPublicSwapClient({ fetchImpl, timeoutMs: 5000 });
+  const getRiskWindow = createOkxLiveRiskWindowProvider({ timezone: policyResult.policy.timezone, clock, maxSnapshotAgeMs: 5000 });
+  const getStrategyRiskMetrics = createStrategyRiskMetricsProvider({
+    ledger, getRiskWindow, initialEquityUsdt: policyResult.policy.capitalUsdt, clock
+  });
+  const syncRiskStateEquitySnapshot = accountSnapshot => syncOkxLiveEquitySnapshot({
+    mode: "live", accountClient: { getAccountPositionRisk: async () => accountSnapshot },
+    ledger, clock, maxExchangeSnapshotAgeMs: 5000
+  });
   const getRiskState = createOkxLiveRiskStateProvider({
     mode: "live", accountClient, publicClient,
-    getStrategyRiskMetrics: () => ledger.getRiskMetrics({ now: clock() }),
-    clock, maxLeverage: 2
+    getStrategyRiskMetrics, syncEquitySnapshot: syncRiskStateEquitySnapshot,
+    clock, maxAccountSnapshotAgeMs: 5000, maxMarketDataAgeMs: policyResult.policy.maxMarketDataAgeMs,
+    maxLeverage: policyResult.policy.maxLeverage
   });
   return createOkxLiveOrderReconciler({
     mode: "live", accountClient, getRiskState, ledger, clock, maxSnapshotAgeMs: 5000
