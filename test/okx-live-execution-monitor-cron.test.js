@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runOkxLiveExecutionMonitorCron } from "../src/okx-live-execution-monitor-cron.js";
 import { createOkxLiveExecutionMonitorCronAuthHandler } from "../src/okx-live-execution-monitor-cron-auth.js";
+import { runOkxLiveExecutionMonitor } from "../src/okx-live-execution-monitor.js";
+import { runOkxLiveExecutionMonitorScheduler } from "../src/okx-live-execution-monitor-scheduler.js";
 
 const policy = {
   status: "APPROVED_FOR_PREVIEW_VALIDATION", enabled: false, approved: true,
@@ -154,6 +156,49 @@ test("cron auth fails closed when runner throws", async () => {
   const body = await response.json();
   assert.equal(body.error, "LIVE_EXECUTION_MONITOR_CRON_FAILED");
   assert.equal(JSON.stringify(body).includes("SECRET_VALUE"), false);
+});
+
+test("deferred equal-timestamp fill refresh propagates through monitor, Cron auth, and scheduler as unhealthy", async () => {
+  const secret = "q".repeat(48);
+  const runtime = {
+    mode: "live", writeEnabled: false,
+    ledger: {
+      listReconciliationCandidates: async () => [{ intentId: "intent-equal-uTime" }],
+      recordReconciliation: async ({ intentId }) => ({
+        status: "FILL_HISTORY_PENDING", intentId,
+        reason: "ORDER_FILL_HISTORY_REFRESHED"
+      }),
+      freezeScope: async () => ({ frozen: true })
+    }
+  };
+  const handler = createOkxLiveExecutionMonitorCronAuthHandler({
+    runCron: async () => runOkxLiveExecutionMonitor({
+      mode: "live", runtime, clock
+    })
+  });
+  const schedulerEnv = {
+    PREVIEW_URL: "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron",
+    CRON_TOKEN: secret
+  };
+  await assert.rejects(
+    runOkxLiveExecutionMonitorScheduler(schedulerEnv, async (url, init) => {
+      const response = await handler(new Request(url, init), {
+        OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret,
+        OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED: "true",
+        OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1"
+      });
+      assert.equal(response.status, 503);
+      const body = await response.json();
+      assert.deepEqual(body, {
+        status: "ATTENTION_REQUIRED", mode: "live", readOnly: true,
+        exchangeOrderWrites: false, checked: 1, attentionRequired: true
+      });
+      return new Response(JSON.stringify(body), {
+        status: response.status, headers: { "content-type": "application/json" }
+      });
+    }),
+    /LIVE_EXECUTION_MONITOR_SCHEDULER_UNHEALTHY/
+  );
 });
 
 test("cron auth surfaces attention-required reconciliation as non-success", async () => {
