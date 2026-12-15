@@ -224,35 +224,6 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
         ...safeInput, actor: reviewer, authority: this.executionApprovalAuthority
       });
     }
-    async claimExecutionCancellation(input = {}) {
-      const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
-      const { sessionSecret, ...safeInput } = input;
-      if (safeInput.confirmationPhrase !== "CANCEL " + safeInput.intentId) fail("CANCELLATION_CONFIRMATION_REQUIRED");
-      const serverNow = this.operationClock();
-      if (!Number.isSafeInteger(serverNow) || serverNow <= 0) fail("INVALID_CLOCK");
-      return (await this.#getExecutionLedger()).claimCancellation({
-        ...safeInput, reviewer, authority: this.#executionCancellationAuthority, emergencyStopRequired: true,
-        now: serverNow, maxSnapshotAgeMs: 5000
-      });
-    }
-    async recordExecutionCancellationOutcome(input = {}) {
-      await this.#verifiedExecutionReviewer(input.sessionSecret);
-      const { sessionSecret, ...safeInput } = input;
-      const serverNow = this.operationClock();
-      if (!Number.isSafeInteger(serverNow) || serverNow <= 0) fail("INVALID_CLOCK");
-      return (await this.#getExecutionLedger()).recordCancellationOutcome({
-        ...safeInput, authority: this.#executionCancellationAuthority, now: serverNow
-      });
-    }
-    async recordExecutionCancellationVerification(input = {}) {
-      await this.#verifiedExecutionReviewer(input.sessionSecret);
-      const { sessionSecret, ...safeInput } = input;
-      const serverNow = this.operationClock();
-      if (!Number.isSafeInteger(serverNow) || serverNow <= 0) fail("INVALID_CLOCK");
-      return (await this.#getExecutionLedger()).recordCancellationVerification({
-        ...safeInput, authority: this.#executionCancellationAuthority, now: serverNow
-      });
-    }
     async getExecutionRiskMetrics(input) { return (await this.#getExecutionLedger()).getRiskMetrics(input); }
     async getExecutionInitialEquityBaseline() { return (await this.#getExecutionLedger()).getInitialEquityBaseline(); }
     async getExecutionNextReconciliationAt() { return (await this.#getExecutionLedger()).getNextReconciliationAt(); }
