@@ -37,7 +37,8 @@
       "bindings": [
         {
           "name": "OKX_LIVE_REVIEWER_LEDGER",
-          "class_name": "OkxLiveReviewerLedger"
+          "class_name": "OkxLiveReviewerLedger",
+          "script_name": "okx-ai-agent-live-monitor-sandbox"
         }
       ]
     }
