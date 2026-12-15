@@ -8,7 +8,7 @@ function fixture({writeEnabled=false,freeze={frozen:false},getRiskWindow,timezon
  const stub={}; for(const name of names) stub[name]=async()=> name==="getExecutionFreeze"?freeze: name==="getExecutionStrategyImportStreams"?[]:null;
  const accountClient={getAccountPositionRisk:async()=>({}),getPositions:async()=>({}),getAccountConfig:async()=>({}),getLeverageInfo:async()=>({}),getPendingOrders:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[]}),getOrderByClientId:async()=>({}),getOrderById:async()=>({}),getAlgoOrderByClientId:async()=>({}),getFillsHistory:async()=>[],getFundingBillsHistory:async()=>[]};
  const publicClient={getInstrument:async()=>({}),getMarketSnapshot:async()=>({}),getPositionTiers:async()=>({})};
- return createOkxLiveExecutionRuntime({mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:stub,accountClient,publicClient,policy:EXAMPLE_LIVE_FUTURES_POLICY,getRiskWindow,timezone,writeEnabled,clock:()=>1800000000000});
+ return createOkxLiveExecutionRuntime({mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:stub,internalRpcSecret:"A".repeat(43),accountClient,publicClient,policy:EXAMPLE_LIVE_FUTURES_POLICY,getRiskWindow,timezone,writeEnabled,clock:()=>1800000000000});
 }
 
 test("Live runtime assembles isolated read-only components and defaults to no order writes", async()=>{
