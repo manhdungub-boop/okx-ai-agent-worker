@@ -126,8 +126,13 @@ test("cron rejects write-enabled signer/runtime", async () => {
 
 test("cron auth rejects missing token and reports only sanitized result", async () => {
   let ran = false;
+  let receivedContext = null;
   const handler = createOkxLiveExecutionMonitorCronAuthHandler({
-    runCron: async () => { ran = true; return { status: "NOT_DUE", mode: "live", readOnly: true, exchangeOrderWrites: false, checked: 0 }; }
+    runCron: async (_env, context) => {
+      ran = true;
+      receivedContext = context;
+      return { status: "NOT_DUE", mode: "live", readOnly: true, exchangeOrderWrites: false, checked: 0 };
+    }
   });
   const secret = "x".repeat(48);
   const request = new Request("https://preview.example/api/internal/live/execution/reconcile/cron", {
@@ -136,9 +141,11 @@ test("cron auth rejects missing token and reports only sanitized result", async 
   const denied = await handler(request, { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: "different".repeat(5) });
   assert.equal(denied.status, 404);
   assert.equal(ran, false);
-  const accepted = await handler(request, { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret });
+  const context = { exports: { OkxLiveReviewerLedger: { marker: "preview-local-namespace" } } };
+  const accepted = await handler(request, { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret }, context);
   assert.equal(accepted.status, 200);
   assert.equal(ran, true);
+  assert.equal(receivedContext, context);
   const body = await accepted.json();
   assert.deepEqual(body, {
     status: "NOT_DUE", mode: "live", readOnly: true,
