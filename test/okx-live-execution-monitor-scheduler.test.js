@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runOkxLiveExecutionMonitorScheduler } from "../src/okx-live-execution-monitor-scheduler.js";
 
 const env = {
-  PREVIEW_URL: "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron",
+  PREVIEW_URL: "https://085f5871-okx-ai-agent-live-monitor-sandbox.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron",
   CRON_TOKEN: "x".repeat(48)
 };
 
@@ -25,7 +25,7 @@ test("scheduler forwards one authenticated POST and accepts read-only success", 
 });
 
 test("scheduler accepts a feature-branch Preview hostname without relaxing endpoint scope", async () => {
-  const featurePreviewUrl = "https://feat-live-readonly-reconciliation-cron-v1-20261214-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron";
+  const featurePreviewUrl = "https://fix-final-integrated-live-rea-okx-ai-agent-live-monitor-sandbox.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron";
   let calledUrl = "";
   const result = await runOkxLiveExecutionMonitorScheduler({
     ...env, PREVIEW_URL: featurePreviewUrl
@@ -43,6 +43,9 @@ test("scheduler accepts a feature-branch Preview hostname without relaxing endpo
 test("scheduler rejects non-Preview URLs, redirects and unhealthy responses", async () => {
   await assert.rejects(runOkxLiveExecutionMonitorScheduler({
     ...env, PREVIEW_URL: "https://example.com/api/internal/live/execution/reconcile/cron"
+  }), /LIVE_EXECUTION_MONITOR_SCHEDULER_CONFIG_INVALID/);
+  await assert.rejects(runOkxLiveExecutionMonitorScheduler({
+    ...env, PREVIEW_URL: "https://feat-live-readonly-reconciliation-cron-v1-20261214-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron"
   }), /LIVE_EXECUTION_MONITOR_SCHEDULER_CONFIG_INVALID/);
   await assert.rejects(runOkxLiveExecutionMonitorScheduler({
     ...env, PREVIEW_URL: "https://feat-live-readonly-reconciliation-cron-v1-20261214-okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron"
