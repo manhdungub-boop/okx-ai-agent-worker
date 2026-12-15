@@ -1,6 +1,12 @@
 import { OkxLiveExecutionLedger } from "./okx-live-execution-ledger.js";
 
 function fail(code) { throw new Error(code); }
+function constantTimeEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let mismatch = 0;
+  for (let index = 0; index < left.length; index += 1) mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  return mismatch === 0;
+}
 const validScope = value => typeof value === "string" && /^okx-live-reviewer-[a-z0-9-]{1,96}$/.test(value) && !value.includes("demo");
 const validHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
@@ -12,6 +18,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
   if (typeof DurableObjectBase !== "function" || typeof operationClock !== "function") fail("INVALID_LIVE_REVIEWER_LEDGER_CONFIGURATION");
   return class OkxLiveReviewerLedgerRpc extends DurableObjectBase {
     #executionCancellationAuthority;
+    #executionMonitorRpcSecret;
 
     constructor(ctx, env) {
       super(ctx, env);
@@ -21,6 +28,9 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       if (typeof ctx?.blockConcurrencyWhile !== "function" || !sql || typeof sql.exec !== "function" ||
           typeof ctx.storage.transactionSync !== "function") fail("LIVE_REVIEWER_STORAGE_REQUIRED");
       this.ctx = ctx;
+      this.#executionMonitorRpcSecret = typeof env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN === "string" &&
+        env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN.length >= 40
+        ? env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN : null;
       this.allowedSubjects = new Set(typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
         ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
         : []);
@@ -208,7 +218,13 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
 
     async claimExecutionSubmission(input) { return (await this.#getExecutionLedger()).claimSubmission(input); }
     async recordExecutionSubmissionOutcome(input) { return (await this.#getExecutionLedger()).recordSubmissionOutcome(input); }
-    async recordExecutionReconciliation(input) { return (await this.#getExecutionLedger()).recordReconciliation(input); }
+    async recordExecutionReconciliation(input = {}) {
+      if (!constantTimeEqual(input?.internalRpcSecret, this.#executionMonitorRpcSecret)) {
+        fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
+      }
+      const { internalRpcSecret, ...safeInput } = input;
+      return (await this.#getExecutionLedger()).recordReconciliation(safeInput);
+    }
     async freezeExecutionScope(input) { return (await this.#getExecutionLedger()).freezeScope(input); }
     async deferExecutionReconciliation(input) { return (await this.#getExecutionLedger()).deferReconciliation(input); }
     async recoverAbandonedExecutionSubmissions(input) { return (await this.#getExecutionLedger()).recoverAbandonedSubmissions(input); }
@@ -222,35 +238,6 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       const { sessionSecret, ...safeInput } = input;
       return (await this.#getExecutionLedger()).activateOperatorKillSwitch({
         ...safeInput, actor: reviewer, authority: this.executionApprovalAuthority
-      });
-    }
-    async claimExecutionCancellation(input = {}) {
-      const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
-      const { sessionSecret, ...safeInput } = input;
-      if (safeInput.confirmationPhrase !== "CANCEL " + safeInput.intentId) fail("CANCELLATION_CONFIRMATION_REQUIRED");
-      const serverNow = this.operationClock();
-      if (!Number.isSafeInteger(serverNow) || serverNow <= 0) fail("INVALID_CLOCK");
-      return (await this.#getExecutionLedger()).claimCancellation({
-        ...safeInput, reviewer, authority: this.#executionCancellationAuthority, emergencyStopRequired: true,
-        now: serverNow, maxSnapshotAgeMs: 5000
-      });
-    }
-    async recordExecutionCancellationOutcome(input = {}) {
-      await this.#verifiedExecutionReviewer(input.sessionSecret);
-      const { sessionSecret, ...safeInput } = input;
-      const serverNow = this.operationClock();
-      if (!Number.isSafeInteger(serverNow) || serverNow <= 0) fail("INVALID_CLOCK");
-      return (await this.#getExecutionLedger()).recordCancellationOutcome({
-        ...safeInput, authority: this.#executionCancellationAuthority, now: serverNow
-      });
-    }
-    async recordExecutionCancellationVerification(input = {}) {
-      await this.#verifiedExecutionReviewer(input.sessionSecret);
-      const { sessionSecret, ...safeInput } = input;
-      const serverNow = this.operationClock();
-      if (!Number.isSafeInteger(serverNow) || serverNow <= 0) fail("INVALID_CLOCK");
-      return (await this.#getExecutionLedger()).recordCancellationVerification({
-        ...safeInput, authority: this.#executionCancellationAuthority, now: serverNow
       });
     }
     async getExecutionRiskMetrics(input) { return (await this.#getExecutionLedger()).getRiskMetrics(input); }
