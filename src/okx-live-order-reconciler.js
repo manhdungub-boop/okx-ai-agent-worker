@@ -368,7 +368,18 @@ export function createOkxLiveOrderReconciler({
       fail("INVALID_STORED_LIVE_PROPOSAL");
     }
     try {
-      const orderResult=await accountClient.getOrderByClientId(proposal.instrumentId,proposal.clientOrderId);
+      let orderResult;
+      try {
+        orderResult=await accountClient.getOrderByClientId(proposal.instrumentId,proposal.clientOrderId);
+      } catch(error) {
+        // OKX 51603 confirms the parent order is absent. Defer and retry rather
+        // than freezing the whole account for a transiently unavailable order.
+        if(error instanceof Error && error.message==="OKX_LIVE_API_ERROR_51603") {
+          await ledger.deferReconciliation({intentId,reason:"PARENT_ORDER_NOT_FOUND",now:clock(),retryAfterMs:15000});
+          return Object.freeze({status:"ORDER_NOT_FOUND_UNRESOLVED",intentId});
+        }
+        throw error;
+      }
       if(!trusted(orderResult,"OKX_LIVE_PRIVATE_READ")) fail("UNTRUSTED_ORDER_LOOKUP");
       if(orderResult.data.length===0) {
         await ledger.deferReconciliation({intentId,reason:"ORDER_LOOKUP_NOT_FOUND",now:clock(),retryAfterMs:15000});
