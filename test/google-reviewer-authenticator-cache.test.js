@@ -88,7 +88,7 @@ test("does not reuse a cached verifier across different transport identities", (
   });
   const clock = () => now;
   const options = {
-    clientId: clientId + ".transport",
+    clientId: "transport-cache-test.apps.googleusercontent.com",
     allowedSubjects: [reviewerSubject],
     fetchImpl,
     cryptoProvider,
