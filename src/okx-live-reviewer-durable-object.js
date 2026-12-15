@@ -1,6 +1,41 @@
 import { OkxLiveExecutionLedger } from "./okx-live-execution-ledger.js";
+import { createOkxLiveReadOnlySigner } from "./okx-live-readonly-signer.js";
+import { createOkxLiveReadOnlyClient } from "./okx-live-readonly-client.js";
+import { createOkxPublicSwapClient } from "./okx-public-swap-client.js";
+import { createOkxLiveRiskStateProvider } from "./okx-live-risk-state-provider.js";
+import { createOkxLiveOrderReconciler } from "./okx-live-order-reconciler.js";
 
 function fail(code) { throw new Error(code); }
+
+/**
+ * Builds the trusted reconciliation path from the dedicated Live GET-only key.
+ * No general Live key, order signer, POST/DELETE client, or caller observation
+ * is accepted by this boundary. Incomplete accounting/risk inputs fail closed.
+ */
+export function createOkxLiveTrustedReconciler({ env, ledger, clock = () => Date.now(), fetchImpl = globalThis.fetch, cryptoProvider = globalThis.crypto } = {}) {
+  const credentials = {
+    apiKey: env?.OKX_LIVE_READONLY_API_KEY,
+    secretKey: env?.OKX_LIVE_READONLY_SECRET_KEY,
+    passphrase: env?.OKX_LIVE_READONLY_PASSPHRASE
+  };
+  if (Object.values(credentials).some(value => typeof value !== "string" || !value.trim())) {
+    fail("LIVE_READ_ONLY_CREDENTIALS_MISSING");
+  }
+  if (!ledger || typeof ledger.getRiskMetrics !== "function" || typeof clock !== "function" || typeof fetchImpl !== "function") {
+    fail("LIVE_TRUSTED_RECONCILIATION_DEPENDENCIES_INVALID");
+  }
+  const signer = createOkxLiveReadOnlySigner({ mode: "live", readOnly: true, ...credentials, cryptoProvider, clock });
+  const accountClient = createOkxLiveReadOnlyClient({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
+  const publicClient = createOkxPublicSwapClient({ fetchImpl, timeoutMs: 5000 });
+  const getRiskState = createOkxLiveRiskStateProvider({
+    mode: "live", accountClient, publicClient,
+    getStrategyRiskMetrics: () => ledger.getRiskMetrics({ now: clock() }),
+    clock, maxLeverage: 2
+  });
+  return createOkxLiveOrderReconciler({
+    mode: "live", accountClient, getRiskState, ledger, clock, maxSnapshotAgeMs: 5000
+  });
+}
 function constantTimeEqual(left, right) {
   if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
   let mismatch = 0;
@@ -14,11 +49,14 @@ const validHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(va
  * Live-only OAuth/session ledger. It intentionally exposes no trading, order,
  * cancellation, alarm, or exchange-client methods.
  */
-export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operationClock = () => Date.now()) {
-  if (typeof DurableObjectBase !== "function" || typeof operationClock !== "function") fail("INVALID_LIVE_REVIEWER_LEDGER_CONFIGURATION");
+export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operationClock = () => Date.now(), trustedReconcilerFactory = createOkxLiveTrustedReconciler) {
+  if (typeof DurableObjectBase !== "function" || typeof operationClock !== "function" || typeof trustedReconcilerFactory !== "function") fail("INVALID_LIVE_REVIEWER_LEDGER_CONFIGURATION");
   return class OkxLiveReviewerLedgerRpc extends DurableObjectBase {
     #executionCancellationAuthority;
     #executionMonitorRpcSecret;
+    #env;
+    #trustedReconcilerFactory;
+    #trustedReconcilerPromise;
 
     constructor(ctx, env) {
       super(ctx, env);
@@ -28,6 +66,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       if (typeof ctx?.blockConcurrencyWhile !== "function" || !sql || typeof sql.exec !== "function" ||
           typeof ctx.storage.transactionSync !== "function") fail("LIVE_REVIEWER_STORAGE_REQUIRED");
       this.ctx = ctx;
+      this.#env = env;
+      this.#trustedReconcilerFactory = trustedReconcilerFactory;
       this.#executionMonitorRpcSecret = typeof env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN === "string" &&
         env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN.length >= 40
         ? env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN : null;
@@ -195,6 +235,20 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       return ledger;
     }
 
+    async #getTrustedExecutionReconciler() {
+      if (!this.#trustedReconcilerPromise) {
+        this.#trustedReconcilerPromise = this.#getExecutionLedger().then(ledger =>
+          this.#trustedReconcilerFactory({ env: this.#env, ledger, clock: this.operationClock })
+        );
+      }
+      try {
+        return await this.#trustedReconcilerPromise;
+      } catch (error) {
+        this.#trustedReconcilerPromise = null;
+        throw error;
+      }
+    }
+
     async createExecutionIntent(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
       const { sessionSecret, ...safeInput } = input;
@@ -222,11 +276,25 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       if (!constantTimeEqual(input?.internalRpcSecret, this.#executionMonitorRpcSecret)) {
         fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
       }
-      if (["FILLED", "CANCELED", "REJECTED"].includes(input?.observation?.state)) {
-        fail("LIVE_TERMINAL_RECONCILIATION_UNVERIFIED");
+      if (Object.hasOwn(input, "observation")) {
+        fail("LIVE_CALLER_RECONCILIATION_OBSERVATION_NOT_ACCEPTED");
       }
-      const { internalRpcSecret, ...safeInput } = input;
-      return (await this.#getExecutionLedger()).recordReconciliation(safeInput);
+      if (typeof input?.intentId !== "string" || !input.intentId.trim() || input.intentId.length > 128) {
+        fail("INVALID_INTENT_ID");
+      }
+      const ledger = await this.#getExecutionLedger();
+      let reconciler;
+      try {
+        reconciler = await this.#getTrustedExecutionReconciler();
+      } catch {
+        await ledger.freezeScope({ intentId: input.intentId, reason: "TRUSTED_RECONCILIATION_UNAVAILABLE", now: this.operationClock() });
+        fail("LIVE_TRUSTED_RECONCILIATION_UNAVAILABLE");
+      }
+      if (reconciler?.mode !== "live" || reconciler?.readOnly !== true || typeof reconciler.reconcileIntent !== "function") {
+        await ledger.freezeScope({ intentId: input.intentId, reason: "TRUSTED_RECONCILIATION_UNAVAILABLE", now: this.operationClock() });
+        fail("LIVE_TRUSTED_RECONCILER_REQUIRED");
+      }
+      return reconciler.reconcileIntent(input.intentId);
     }
     async freezeExecutionScope(input) { return (await this.#getExecutionLedger()).freezeScope(input); }
     async deferExecutionReconciliation(input) { return (await this.#getExecutionLedger()).deferReconciliation(input); }
