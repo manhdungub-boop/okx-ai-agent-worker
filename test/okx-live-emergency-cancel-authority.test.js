@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createOkxLiveReviewerLedgerRpcClass } from "../src/okx-live-reviewer-durable-object.js";
+import { createOkxLiveReviewerLedgerRpcClass, createOkxLiveTrustedReconciler } from "../src/okx-live-reviewer-durable-object.js";
 
 class Base {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; }
@@ -40,13 +40,30 @@ test("Live reviewer Durable Object exposes no caller-snapshot cancellation RPCs 
 });
 
 
-test("Live reconciliation RPC rejects caller-supplied terminal evidence without the private monitor credential", async () => {
+test("Live reconciliation RPC rejects caller observations and independently runs the trusted verifier", async () => {
   const token = "M".repeat(43);
-  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const now = 1800000000000;
+  const calls = [];
+  const trustedReconcilerFactory = ({ env, ledger, clock }) => {
+    assert.equal(env.OKX_LIVE_READONLY_API_KEY, "fixture-key-a");
+    assert.equal(typeof ledger.getRiskMetrics, "function");
+    assert.equal(clock(), now);
+    return {
+      mode: "live", readOnly: true,
+      async reconcileIntent(intentId) {
+        calls.push(intentId);
+        return { status: "RECONCILED", intentId, verifiedBy: "durable-object" };
+      }
+    };
+  };
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => now, trustedReconcilerFactory);
   const instance = new LiveLedger(contextFixture(), {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
     OKX_LIVE_INTERNAL_RPC_SECRET: token,
+    OKX_LIVE_READONLY_API_KEY: "fixture-key-a",
+    OKX_LIVE_READONLY_SECRET_KEY: "fixture-key-b",
+    OKX_LIVE_READONLY_PASSPHRASE: "fixture-key-c",
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
   await instance.executionLedgerReady;
@@ -55,11 +72,29 @@ test("Live reconciliation RPC rejects caller-supplied terminal evidence without 
     /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
   );
   await assert.rejects(
-    instance.recordExecutionReconciliation({ internalRpcSecret: "X".repeat(43), intentId: "intent-1", observation: { state: "CANCELED" } }),
+    instance.recordExecutionReconciliation({ internalRpcSecret: "X".repeat(43), intentId: "intent-1" }),
     /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
   );
-  await assert.rejects(
-    instance.recordExecutionReconciliation({ internalRpcSecret: token, intentId: "intent-1", observation: { state: "CANCELED" } }),
-    /INVALID_RECONCILIATION_OBSERVATION/
-  );
+  for (const state of ["FILLED", "CANCELED", "REJECTED", "PARTIALLY_FILLED", "OPEN"]) {
+    await assert.rejects(
+      instance.recordExecutionReconciliation({ internalRpcSecret: token, intentId: "intent-1", observation: { state } }),
+      /LIVE_CALLER_RECONCILIATION_OBSERVATION_NOT_ACCEPTED/
+    );
+  }
+  assert.deepEqual(calls, []);
+  const result = await instance.recordExecutionReconciliation({ internalRpcSecret: token, intentId: "intent-verified" });
+  assert.deepEqual(result, { status: "RECONCILED", intentId: "intent-verified", verifiedBy: "durable-object" });
+  assert.deepEqual(calls, ["intent-verified"]);
+});
+
+test("trusted Live reconciler never falls back to general Live credentials", () => {
+  assert.throws(() => createOkxLiveTrustedReconciler({
+    env: {
+      OKX_LIVE_API_KEY: "fixture-key-a",
+      OKX_LIVE_SECRET_KEY: "fixture-key-b",
+      OKX_LIVE_PASSPHRASE: "fixture-key-c"
+    },
+    ledger: { getRiskMetrics() { return {}; } },
+    clock: () => 1800000000000
+  }), /LIVE_READ_ONLY_CREDENTIALS_MISSING/);
 });
