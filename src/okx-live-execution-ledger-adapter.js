@@ -45,8 +45,22 @@ export function createOkxLiveExecutionLedgerAdapter(stub, { internalRpcSecret } 
     claimCancellation: input => callCancellationRpc(stub, "claimExecutionCancellation", input),
     recordCancellationOutcome: input => callCancellationRpc(stub, "recordExecutionCancellationOutcome", input),
     recordCancellationVerification: input => callCancellationRpc(stub, "recordExecutionCancellationVerification", input),
-    freezeScope: input => stub.freezeExecutionScope(input),
-    deferReconciliation: input => stub.deferExecutionReconciliation(input),
+    freezeScope: input => {
+      if (typeof internalRpcSecret !== "string" || internalRpcSecret.length < 40) {
+        fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
+      }
+      if (typeof input?.intentId !== "string" || !input.intentId.trim()) fail("INVALID_INTENT_ID");
+      const { now, ...safeInput } = input;
+      return stub.freezeExecutionScope({ ...safeInput, internalRpcSecret });
+    },
+    deferReconciliation: input => {
+      if (typeof internalRpcSecret !== "string" || internalRpcSecret.length < 40) {
+        fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
+      }
+      if (typeof input?.intentId !== "string" || !input.intentId.trim()) fail("INVALID_INTENT_ID");
+      const { now, ...safeInput } = input;
+      return stub.deferExecutionReconciliation({ ...safeInput, internalRpcSecret });
+    },
     recoverAbandonedSubmissions: input => stub.recoverAbandonedExecutionSubmissions(input),
     listReconciliationCandidates: input => stub.listExecutionReconciliationCandidates(input),
     getIntent: intentId => stub.getExecutionIntent(intentId),
