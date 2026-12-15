@@ -763,6 +763,39 @@ test("preserves an existing account freeze when a refresh does not explain the f
  assert.equal(calls.frozen.length,1);
 });
 
+test("accepts a same-millisecond refreshed order timestamp when cumulative fills and fill timestamp independently match",async()=>{
+ const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-1500)};
+ const refreshed={...initial,accFillSz:"0.5"};
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-tied",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.5",fillPx:"50000",ts:String(now-1500)}];
+ const {reconciler,calls}=setup({order:initial,orderRows:[[initial],[refreshed]],algo:[liveAlgo],fillsHistory:fills,
+  state:riskState({accountSnapshotTimestamp:now-1000})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,1);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("rejects a refreshed order timestamp that predates the latest matching fill",async()=>{
+ const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-2000)};
+ const refreshed={...initial,accFillSz:"0.5",uTime:String(now-1000)};
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-later",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.5",fillPx:"50000",ts:String(now-500)}];
+ const {reconciler,calls}=setup({order:initial,orderRows:[[initial],[refreshed]],algo:[liveAlgo],fillsHistory:fills,
+  state:riskState({accountSnapshotTimestamp:now-400})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,0);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
 test("defers only when refreshed cumulative fills exactly match the newer history total",async()=>{
  const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-1500)};
  const refreshed={...initial,accFillSz:"0.5",uTime:String(now-500)};
