@@ -2,13 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const config = JSON.parse(
-  readFileSync(new URL("../wrangler.live-execution-monitor-preview.jsonc", import.meta.url), "utf8")
-);
+function parseJsonc(path) {
+  const source = readFileSync(new URL(path, import.meta.url), "utf8")
+    .replace(/^\\s*\\/\\/.*$/gm, "");
+  return JSON.parse(source);
+}
 
-const sharedPreviewConfig = JSON.parse(
-  readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")
-);
+const config = parseJsonc("../wrangler.live-execution-monitor-preview.jsonc");
+const sharedPreviewConfig = parseJsonc("../wrangler.jsonc");
 
 test("Live Monitor Preview keeps its stable endpoint disabled and avoids PR Preview DO allocation", () => {
   assert.equal(config.name, "okx-ai-agent-live-monitor-sandbox");
