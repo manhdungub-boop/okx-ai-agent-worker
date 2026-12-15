@@ -109,6 +109,8 @@ export function createOkxLiveExecutionRuntime({
     approve: coordinator.approve,
     reject: coordinator.reject,
     submitApproved: coordinator.submitApproved,
-    reconcile: coordinator.reconcile
+    // The Durable Object owns the trusted reconciler and returns its complete
+    // result. Do not run a second Worker-side OKX read or overwrite its evidence.
+    reconcile: intentId => ledger.recordReconciliation({ intentId })
   });
 }
