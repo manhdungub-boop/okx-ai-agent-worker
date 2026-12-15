@@ -11,6 +11,8 @@ on:
       - ".github/workflows/live-monitor-local-smoke.yml"
   pull_request:
     branches:
+      - "preview/**"
+      - "fix/**"
       - feat/live-readonly-reconciliation-monitor-v1-20261214
       - feat/live-readonly-reconciliation-cron-v1-20261214
     paths:
@@ -45,7 +47,7 @@ jobs:
         shell: bash
         run: |
           LOCAL_SMOKE_TOKEN="$(openssl rand -hex 32)"
-          export LOCAL_SMOKE_TOKEN
+          echo "LOCAL_SMOKE_TOKEN=${LOCAL_SMOKE_TOKEN}" >> "$GITHUB_ENV"
           cat > .dev.vars <<EOF
           OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED=true
           OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN=${LOCAL_SMOKE_TOKEN}
