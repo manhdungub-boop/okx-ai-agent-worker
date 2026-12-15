@@ -6,13 +6,14 @@ const config = JSON.parse(
   readFileSync(new URL("../wrangler.live-execution-monitor-preview.jsonc", import.meta.url), "utf8")
 );
 
-test("Live Monitor Preview uses its own Reviewer Ledger binding", () => {
+test("Live Monitor Preview keeps its stable endpoint disabled and avoids PR Preview DO allocation", () => {
   assert.equal(config.name, "okx-ai-agent-live-monitor-sandbox");
   assert.equal(config.main, "src/okx-live-execution-monitor-preview.js");
-  const binding = config.previews.durable_objects.bindings[0];
-  assert.equal(binding.name, "OKX_LIVE_REVIEWER_LEDGER");
-  assert.equal(binding.class_name, "OkxLiveReviewerLedger");
-  assert.equal(binding.script_name, undefined, "Preview DO must not bind to the base Worker namespace");
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, true);
+  assert.equal(config.previews.durable_objects, undefined);
+  assert.equal(config.durable_objects.bindings[0].name, "OKX_LIVE_REVIEWER_LEDGER");
+  assert.equal(config.durable_objects.bindings[0].class_name, "OkxLiveReviewerLedger");
   assert.equal(config.exports.OkxLiveReviewerLedger.storage, "sqlite");
 
 });
