@@ -61,7 +61,7 @@ test("Live reconciliation RPC rejects caller observations and independently runs
   const instance = new LiveLedger(contextFixture(), {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
-    OKX_LIVE_INTERNAL_RPC_SECRET: token,
+    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token,
     OKX_LIVE_READONLY_API_KEY: "fixture-key-a",
     OKX_LIVE_READONLY_SECRET_KEY: "fixture-key-b",
     OKX_LIVE_READONLY_PASSPHRASE: "fixture-key-c",
