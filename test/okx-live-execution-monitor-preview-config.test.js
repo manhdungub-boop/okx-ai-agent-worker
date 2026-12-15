@@ -9,12 +9,12 @@ const config = JSON.parse(
 test("Live Monitor Preview uses its own Reviewer Ledger binding", () => {
   assert.equal(config.name, "okx-ai-agent-live-monitor-sandbox");
   assert.equal(config.main, "src/okx-live-execution-monitor-preview.js");
-  assert.deepEqual(config.previews.durable_objects.bindings, [
-    {
-      name: "OKX_LIVE_REVIEWER_LEDGER",
-      class_name: "OkxLiveReviewerLedger"
-    }
-  ]);
+  const binding = config.previews.durable_objects.bindings[0];
+  assert.equal(binding.name, "OKX_LIVE_REVIEWER_LEDGER");
+  assert.equal(binding.class_name, "OkxLiveReviewerLedger");
+  assert.equal(binding.script_name, undefined, "Preview DO must not bind to the base Worker namespace");
+  assert.equal(config.exports.OkxLiveReviewerLedger.storage, "sqlite");
+
 });
 
 test("Live Monitor Preview cannot run Cron or execute the approved risk policy", () => {
