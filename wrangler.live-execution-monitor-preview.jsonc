@@ -12,7 +12,29 @@
     "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
     "OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED": "false"
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "OKX_LIVE_REVIEWER_LEDGER",
+        "class_name": "OkxLiveReviewerLedger"
+      }
+    ]
+  },
+  "exports": {
+    "OkxLiveReviewerLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
   "previews": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "OKX_LIVE_REVIEWER_LEDGER",
+          "class_name": "OkxLiveReviewerLedger"
+        }
+      ]
+    },
     "vars": {
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-pr145-preview-v1",
       "OKX_LIVE_EXECUTION_SCOPE_ID": "okx-live-execution-preview-v1",
