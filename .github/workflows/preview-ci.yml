@@ -24,6 +24,7 @@ on:
       - "test/**"
       - "package.json"
       - "wrangler.jsonc"
+      - "wrangler.live-execution-monitor-scheduler.jsonc"
       - ".github/workflows/preview-ci.yml"
 
 permissions:
