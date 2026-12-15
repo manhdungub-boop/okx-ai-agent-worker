@@ -23,7 +23,7 @@ const policy = {
 const env = {
   OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED: "true",
   OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
-  OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: "T".repeat(48),
+  OKX_LIVE_INTERNAL_RPC_SECRET: "T".repeat(48),
   OKX_LIVE_RISK_POLICY_JSON: JSON.stringify(policy),
   OKX_LIVE_READONLY_API_KEY: "test-readonly-key",
   OKX_LIVE_READONLY_SECRET_KEY: "test-readonly-secret",
@@ -59,7 +59,7 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
     },
     publicClientFactory: () => ({ marker: "public-read-only" }),
     runtimeFactory: options => {
-      calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger, options.internalRpcSecret === env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN]);
+      calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger, options.internalRpcSecret === env.OKX_LIVE_INTERNAL_RPC_SECRET]);
       return {
         mode: "live", writeEnabled: false,
         ledger: { listReconciliationCandidates: async input => {
@@ -124,10 +124,10 @@ test("cron auth rejects missing token and reports only sanitized result", async 
   const request = new Request("https://preview.example/api/internal/live/execution/reconcile/cron", {
     method: "POST", headers: { authorization: "Bearer " + secret }
   });
-  const denied = await handler(request, { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: "different".repeat(5) });
+  const denied = await handler(request, { ...env, OKX_LIVE_INTERNAL_RPC_SECRET: "different".repeat(5) });
   assert.equal(denied.status, 404);
   assert.equal(ran, false);
-  const accepted = await handler(request, { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret });
+  const accepted = await handler(request, { ...env, OKX_LIVE_INTERNAL_RPC_SECRET: secret });
   assert.equal(accepted.status, 200);
   assert.equal(ran, true);
   const body = await accepted.json();
@@ -142,7 +142,7 @@ test("cron auth fails closed when runner throws", async () => {
   const secret = "z".repeat(48);
   const response = await handler(new Request("https://preview.example/internal", {
     method: "POST", headers: { authorization: "Bearer " + secret }
-  }), { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret });
+  }), { ...env, OKX_LIVE_INTERNAL_RPC_SECRET: secret });
   assert.equal(response.status, 503);
   const body = await response.json();
   assert.equal(body.error, "LIVE_EXECUTION_MONITOR_CRON_FAILED");
@@ -156,7 +156,7 @@ test("cron auth surfaces attention-required reconciliation as non-success", asyn
   const secret = "a".repeat(48);
   const response = await handler(new Request("https://preview.example/internal", {
     method: "POST", headers: { authorization: "Bearer " + secret }
-  }), { ...env, OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret });
+  }), { ...env, OKX_LIVE_INTERNAL_RPC_SECRET: secret });
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), {
     status: "ATTENTION_REQUIRED", mode: "live", readOnly: true,
