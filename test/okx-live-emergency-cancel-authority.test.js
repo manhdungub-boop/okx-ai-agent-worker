@@ -58,8 +58,10 @@ test("Live reconciliation RPC rejects caller-asserted cancellation even with the
     instance.recordExecutionReconciliation({ internalRpcSecret: "X".repeat(43), intentId: "intent-1", observation: { state: "CANCELED" } }),
     /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
   );
-  await assert.rejects(
-    instance.recordExecutionReconciliation({ internalRpcSecret: token, intentId: "intent-1", observation: { state: "CANCELED" } }),
-    /LIVE_CANCELLATION_RECONCILIATION_UNVERIFIED/
-  );
+  for (const state of ["FILLED", "CANCELED", "REJECTED"]) {
+    await assert.rejects(
+      instance.recordExecutionReconciliation({ internalRpcSecret: token, intentId: "intent-1", observation: { state } }),
+      /LIVE_TERMINAL_RECONCILIATION_UNVERIFIED/
+    );
+  }
 });
