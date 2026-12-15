@@ -222,8 +222,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       if (!constantTimeEqual(input?.internalRpcSecret, this.#executionMonitorRpcSecret)) {
         fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
       }
-      if (input?.observation?.state === "CANCELED") {
-        fail("LIVE_CANCELLATION_RECONCILIATION_UNVERIFIED");
+      if (["FILLED", "CANCELED", "REJECTED"].includes(input?.observation?.state)) {
+        fail("LIVE_TERMINAL_RECONCILIATION_UNVERIFIED");
       }
       const { internalRpcSecret, ...safeInput } = input;
       return (await this.#getExecutionLedger()).recordReconciliation(safeInput);
