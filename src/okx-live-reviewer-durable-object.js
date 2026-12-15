@@ -314,10 +314,9 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       return reconciler.reconcileIntent(input.intentId);
     }
     async freezeExecutionScope(input = {}) {
-      if (!constantTimeEqual(input?.internalRpcSecret, this.#executionMonitorRpcSecret)) {
-        fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
-      }
-      const { internalRpcSecret, now, ...safeInput } = input;
+      // This RPC can only freeze the scope; it cannot unfreeze or submit orders.
+      // Keep it available as a fail-safe when the monitor credential itself fails.
+      const { now, internalRpcSecret, ...safeInput } = input;
       if (typeof safeInput.intentId !== "string" || !safeInput.intentId.trim() || safeInput.intentId.length > 128) {
         fail("INVALID_INTENT_ID");
       }
