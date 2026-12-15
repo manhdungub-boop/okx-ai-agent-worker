@@ -4,6 +4,29 @@ import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-sess
 import { createOkxLiveReadOnlyAccountHandler } from "./okx-live-readonly-handler.js";
 
 const DISABLED_REVIEWER_SUBJECT = "live-preview-auth-disabled-until-google-sub-is-configured";
+const DEFAULT_CLOCK = () => Date.now();
+const AUTHENTICATOR_CACHE = new Map();
+const LANDING_HEADERS = Object.freeze({
+  "cache-control": "no-store",
+  "location": "/api/live/account/readonly",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff"
+});
+
+export function getCachedGoogleReviewerAuthenticator({ clientId, allowedSubjects, fetchImpl, cryptoProvider, clock }) {
+  const key = JSON.stringify([clientId, allowedSubjects]);
+  const cached = AUTHENTICATOR_CACHE.get(key);
+  if (cached && cached.fetchImpl === fetchImpl && cached.cryptoProvider === cryptoProvider && cached.clock === clock) {
+    AUTHENTICATOR_CACHE.delete(key);
+    AUTHENTICATOR_CACHE.set(key, cached);
+    return cached.authenticator;
+  }
+  const authenticator = createGoogleReviewerAuthenticator({ clientId, allowedSubjects, fetchImpl, cryptoProvider, clock });
+  AUTHENTICATOR_CACHE.delete(key);
+  AUTHENTICATOR_CACHE.set(key, { fetchImpl, cryptoProvider, clock, authenticator });
+  if (AUTHENTICATOR_CACHE.size > 16) AUTHENTICATOR_CACHE.delete(AUTHENTICATOR_CACHE.keys().next().value);
+  return authenticator;
+}
 const NOT_FOUND_HEADERS = Object.freeze({
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
@@ -24,7 +47,7 @@ export function createOkxLiveExecutionMonitorSandboxRouter({
   executionLedger,
   fetchImpl = globalThis.fetch,
   cryptoProvider = globalThis.crypto,
-  clock = () => Date.now(),
+  clock = DEFAULT_CLOCK,
   signerFactory,
   clientFactory
 } = {}) {
@@ -40,7 +63,7 @@ export function createOkxLiveExecutionMonitorSandboxRouter({
   const clientId = env.GOOGLE_OAUTH_CLIENT_ID;
   const authenticateGoogle = typeof clientId === "string" && clientId.trim() === clientId &&
     clientId.length >= 10 && clientId.length <= 512
-    ? createGoogleReviewerAuthenticator({ clientId, allowedSubjects, fetchImpl, cryptoProvider, clock })
+    ? getCachedGoogleReviewerAuthenticator({ clientId, allowedSubjects, fetchImpl, cryptoProvider, clock })
     : async () => null;
 
   const authenticateSession = createGoogleReviewerSessionAuthenticator({
@@ -79,6 +102,9 @@ export function createOkxLiveExecutionMonitorSandboxRouter({
     const oauthResponse = await oauthHandler(request);
     if (oauthResponse) return oauthResponse;
     const url = new URL(request.url);
+    if (url.pathname === "/" && request.method === "GET") {
+      return new Response(null, { status: 302, headers: LANDING_HEADERS });
+    }
     if (url.pathname === "/api/live/account/readonly") return accountReadHandler(request);
     return new Response(JSON.stringify({ error: "NOT_FOUND" }), {
       status: 404,
