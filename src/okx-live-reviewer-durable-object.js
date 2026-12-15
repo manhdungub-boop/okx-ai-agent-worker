@@ -35,7 +35,7 @@ export function createOkxLiveTrustedReconciler({ env, ledger, clock = () => Date
   const signer = createOkxLiveReadOnlySigner({ mode: "live", readOnly: true, ...credentials, cryptoProvider, clock });
   const accountClient = createOkxLiveReadOnlyClient({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
   const publicClient = createOkxPublicSwapClient({ fetchImpl, timeoutMs: 5000 });
-  const getRiskWindow = createOkxLiveRiskWindowProvider({ timezone: "Asia/Ho_Chi_Minh", clock, maxSnapshotAgeMs: 5000 });
+  const getRiskWindow = createOkxLiveRiskWindowProvider({ timezone: policyResult.policy.timezone, clock, maxSnapshotAgeMs: 5000 });
   const getStrategyRiskMetrics = createStrategyRiskMetricsProvider({
     ledger, getRiskWindow, initialEquityUsdt: policyResult.policy.capitalUsdt, clock
   });
@@ -85,9 +85,9 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       this.ctx = ctx;
       this.#env = env;
       this.#trustedReconcilerFactory = trustedReconcilerFactory;
-      this.#executionMonitorRpcSecret = typeof env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN === "string" &&
-        env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN.length >= 40
-        ? env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN : null;
+      this.#executionMonitorRpcSecret = typeof env?.OKX_LIVE_INTERNAL_RPC_SECRET === "string" &&
+        env.OKX_LIVE_INTERNAL_RPC_SECRET.length >= 40
+        ? env.OKX_LIVE_INTERNAL_RPC_SECRET : null;
       this.allowedSubjects = new Set(typeof env?.GOOGLE_LIVE_REVIEWER_SUBJECTS === "string"
         ? env.GOOGLE_LIVE_REVIEWER_SUBJECTS.split(",").map(value => value.trim()).filter(Boolean)
         : []);
