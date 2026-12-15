@@ -46,7 +46,7 @@ test("Live reconciliation RPC rejects caller-supplied terminal evidence without 
   const instance = new LiveLedger(contextFixture(), {
     OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
     OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
-    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token,
+    OKX_LIVE_INTERNAL_RPC_SECRET: token,
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
   await instance.executionLedgerReady;
