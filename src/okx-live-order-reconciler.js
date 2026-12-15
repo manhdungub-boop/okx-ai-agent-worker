@@ -446,9 +446,7 @@ export function createOkxLiveOrderReconciler({
             const refreshedCreatedAt=Number(refreshed.cTime),refreshedUpdatedAt=Number(refreshed.uTime);
             if(!Number.isSafeInteger(refreshedCreatedAt)||!Number.isSafeInteger(refreshedUpdatedAt)||
                 refreshedCreatedAt!==orderCreatedAt||refreshedUpdatedAt<orderUpdatedAt||
-                refreshedUpdatedAt>clock()||
-                !Number.isSafeInteger(error?.historyLatestFillTimestamp)||
-                refreshedUpdatedAt<error.historyLatestFillTimestamp||refreshed.ordId!==order.ordId||
+                refreshedUpdatedAt>clock()||refreshed.ordId!==order.ordId||
                 refreshed.clOrdId!==proposal.clientOrderId||refreshed.instId!==proposal.instrumentId||
                 refreshed.side!==order.side||refreshed.posSide!==order.posSide||
                 refreshed.tdMode!==order.tdMode||refreshed.ordType!==order.ordType||
@@ -456,6 +454,10 @@ export function createOkxLiveOrderReconciler({
                 compareDecimal(refreshed.sz,order.sz)!==0||compareDecimal(refreshed.px,order.px)!==0||
                 compareDecimal(refreshed.accFillSz,order.accFillSz)<0) {
               fail("ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+            }
+            if(!Number.isSafeInteger(error?.historyLatestFillTimestamp)||
+                refreshedUpdatedAt<error.historyLatestFillTimestamp) {
+              fail("ORDER_FILL_REFRESH_PRECEDES_HISTORY");
             }
             mapOrderState(refreshed.state);
             const refreshedFilled=parseDecimal(refreshed.accFillSz,"EXCHANGE_FILL_SIZE_INVALID");
