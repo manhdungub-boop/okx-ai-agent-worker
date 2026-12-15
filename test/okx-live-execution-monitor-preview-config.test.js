@@ -6,6 +6,10 @@ const config = JSON.parse(
   readFileSync(new URL("../wrangler.live-execution-monitor-preview.jsonc", import.meta.url), "utf8")
 );
 
+const sharedPreviewConfig = JSON.parse(
+  readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")
+);
+
 test("Live Monitor Preview keeps its stable endpoint disabled and avoids PR Preview DO allocation", () => {
   assert.equal(config.name, "okx-ai-agent-live-monitor-sandbox");
   assert.equal(config.main, "src/okx-live-execution-monitor-preview.js");
@@ -16,6 +20,12 @@ test("Live Monitor Preview keeps its stable endpoint disabled and avoids PR Prev
   assert.equal(config.durable_objects.bindings[0].class_name, "OkxLiveReviewerLedger");
   assert.equal(config.exports.OkxLiveReviewerLedger.storage, "sqlite");
 
+});
+
+test("Shared Preview preserves existing Demo backtest and Live accounting refresh", () => {
+  assert.equal(sharedPreviewConfig.previews.vars.OKX_DEMO_BACKTEST_JOBS_ENABLED, "true");
+  assert.equal(sharedPreviewConfig.previews.vars.OKX_LIVE_ACCOUNTING_CRON_ENABLED, "true");
+  assert.equal(sharedPreviewConfig.previews.vars.OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED, "false");
 });
 
 test("Live Monitor Preview cannot run Cron or execute the approved risk policy", () => {
