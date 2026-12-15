@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/live-readonly-reconciliation-cron-v1-20261214
+      - fix/private-live-monitor-service-binding-20261215
     paths:
       - "src/**"
       - "test/**"
@@ -11,7 +12,7 @@ on:
       - ".github/workflows/live-monitor-local-smoke.yml"
   pull_request:
     branches:
-      - feat/live-readonly-reconciliation-monitor-v1-20261214
+      - feat/live-readonly-reconciliation-cron-v1-20261214
     paths:
       - "src/**"
       - "test/**"
