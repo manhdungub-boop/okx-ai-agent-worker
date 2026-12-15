@@ -19,7 +19,7 @@ function constantTimeEqual(left, right) {
 /** Server-to-server endpoint for the isolated Preview reconciliation runner. */
 export function createOkxLiveExecutionMonitorCronAuthHandler({ runCron } = {}) {
   if (typeof runCron !== "function") throw new TypeError("LIVE_EXECUTION_MONITOR_CRON_RUNNER_REQUIRED");
-  return async function handle(request, env) {
+  return async function handle(request, env, context) {
     if (request?.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
     const expected = env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN;
     const authorization = request.headers?.get?.("authorization") ?? "";
@@ -32,7 +32,7 @@ export function createOkxLiveExecutionMonitorCronAuthHandler({ runCron } = {}) {
       return json({ error: "LIVE_EXECUTION_MONITOR_CRON_NOT_ENABLED" }, 503);
     }
     let result;
-    try { result = await runCron(env); }
+    try { result = await runCron(env, context); }
     catch (error) {
       // Never echo upstream or thrown messages; they may contain account data.
       return json({
