@@ -62,10 +62,16 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
       calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger, options.internalRpcSecret === env.OKX_LIVE_INTERNAL_RPC_SECRET]);
       return {
         mode: "live", writeEnabled: false,
-        ledger: { listReconciliationCandidates: async input => {
-          assert.equal(input.limit, 5);
-          return [{ intentId: "intent-1" }];
-        } },
+        ledger: {
+          listReconciliationCandidates: async input => {
+            assert.equal(input.limit, 5);
+            return [{ intentId: "intent-1" }];
+          },
+          recordReconciliation: async input => {
+            calls.push(["record", input]);
+            return { status: "RECONCILED", intentId: input.intentId };
+          }
+        },
         reconciler: { mode: "live", readOnly: true, reconcileIntent: async id => ({ status: "RECONCILED", intentId: id }) }
       };
     }
@@ -73,7 +79,8 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
   assert.deepEqual(calls, [
     ["signer", "live", true, "test-readonly-key", "test-readonly-secret", "test-readonly-passphrase"],
     ["account-client", "live", true],
-    ["runtime", false, true, true]
+    ["runtime", false, true, true],
+    ["record", { intentId: "intent-1" }]
   ]);
   assert.equal(result.status, "RECONCILED");
   assert.equal(result.checked, 1);
