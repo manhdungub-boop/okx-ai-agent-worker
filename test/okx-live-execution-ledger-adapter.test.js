@@ -31,7 +31,7 @@ test("Live ledger adapter maps all reviewer RPC methods without exposing Demo or
   assert.equal(await ledger.recordReconciliation({intentId:"i1",observation:{state:"CANCELED"}}),"recordExecutionReconciliation");
   assert.deepEqual(calls.find(call=>call.name==="recordExecutionReconciliation").args[0],{intentId:"i1",internalRpcSecret});
   assert.equal(await ledger.freezeScope({intentId:"i1",reason:"RECONCILIATION_FAILED",now:1}),"freezeExecutionScope");
-  assert.deepEqual(calls.find(call=>call.name==="freezeExecutionScope").args[0],{intentId:"i1",reason:"RECONCILIATION_FAILED",internalRpcSecret});
+  assert.deepEqual(calls.find(call=>call.name==="freezeExecutionScope").args[0],{intentId:"i1",reason:"RECONCILIATION_FAILED"});
   assert.equal(await ledger.deferReconciliation({intentId:"i1",reason:"FILL_HISTORY_PENDING",retryAfterMs:30000,now:1}),"deferExecutionReconciliation");
   assert.deepEqual(calls.find(call=>call.name==="deferExecutionReconciliation").args[0],{intentId:"i1",reason:"FILL_HISTORY_PENDING",retryAfterMs:30000,internalRpcSecret});
   assert.equal(await ledger.getFreeze(),"getExecutionFreeze");
@@ -66,10 +66,10 @@ test("Live read-only adapter remains compatible without emergency cancellation R
 });
 
 
-test("Live ledger adapter refuses reconciliation writes without the internal monitor credential", () => {
+test("Live ledger adapter authenticates reconciliation and deferral but keeps emergency freeze available", () => {
   const stub={}; for(const name of methods) stub[name]=()=>name;
   const ledger=createOkxLiveExecutionLedgerAdapter(stub);
   assert.throws(()=>ledger.recordReconciliation({intentId:"i1"}),/LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/);
-  assert.throws(()=>ledger.freezeScope({intentId:"i1",reason:"RECONCILIATION_FAILED"}),/LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/);
+  assert.equal(ledger.freezeScope({intentId:"i1",reason:"RECONCILIATION_FAILED"}),"freezeExecutionScope");
   assert.throws(()=>ledger.deferReconciliation({intentId:"i1",reason:"FILL_HISTORY_PENDING"}),/LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/);
 });
