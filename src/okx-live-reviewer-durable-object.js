@@ -35,7 +35,7 @@ export function createOkxLiveTrustedReconciler({ env, ledger, clock = () => Date
   const signer = createOkxLiveReadOnlySigner({ mode: "live", readOnly: true, ...credentials, cryptoProvider, clock });
   const accountClient = createOkxLiveReadOnlyClient({ mode: "live", readOnly: true, signer, fetchImpl, timeoutMs: 5000 });
   const publicClient = createOkxPublicSwapClient({ fetchImpl, timeoutMs: 5000 });
-  const getRiskWindow = createOkxLiveRiskWindowProvider({ timezone: policyResult.policy.timezone, clock, maxSnapshotAgeMs: 5000 });
+  const getRiskWindow = createOkxLiveRiskWindowProvider({ timezone: "Asia/Ho_Chi_Minh", clock, maxSnapshotAgeMs: 5000 });
   const getStrategyRiskMetrics = createStrategyRiskMetricsProvider({
     ledger, getRiskWindow, initialEquityUsdt: policyResult.policy.capitalUsdt, clock
   });
