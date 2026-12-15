@@ -56,3 +56,14 @@ test("approved policy risk engine blocks losses that exceed remaining daily and 
  assert.equal(evaluateLiveFuturesProposal(proposal,{...state,dailyRealizedLossUsdt:1-loss/2},policy,now).reasons[0],"DAILY_LOSS_BUDGET_EXCEEDED");
  assert.equal(evaluateLiveFuturesProposal(proposal,{...state,weeklyRealizedLossUsdt:2.5-loss/2},policy,now).reasons[0],"WEEKLY_LOSS_BUDGET_EXCEEDED");
 });
+
+
+test("Preview policy loader rejects sparse entries in every allowlist", () => {
+ for (const field of ["allowedInstruments", "allowedMarginModes", "allowedSides", "allowedOrderTypes"]) {
+  const doc = structuredClone(approved);
+  doc.policy[field] = new Array(doc.policy[field].length);
+  const result = loadOkxLivePreviewRiskPolicy(doc);
+  assert.equal(result.valid, false, field + " must reject sparse entries");
+  assert.equal(result.code, "RISK_POLICY_LIMITS_INVALID", field + " must preserve the existing error code");
+ }
+});

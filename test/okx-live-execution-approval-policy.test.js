@@ -120,3 +120,17 @@ test("requires both independent write flags and exact string values", () => {
     OKX_LIVE_ORDER_WRITES_ENABLED: "true"
   }), true);
 });
+
+
+test("rejects sparse holes in every Live approval allowlist", () => {
+  for (const patch of [
+    { allowedInstruments: Array(2) },
+    { allowedMarginModes: Array(1) },
+    { allowedSides: Array(2) },
+    { allowedOrderTypes: Array(1) }
+  ]) {
+    const doc = fixture();
+    doc.policy = { ...doc.policy, ...patch };
+    assert.equal(load(doc).code, "LIVE_APPROVAL_RISK_LIMITS_INVALID", Object.keys(patch)[0]);
+  }
+});
