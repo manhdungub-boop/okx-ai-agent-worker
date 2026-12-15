@@ -75,7 +75,7 @@ export async function runOkxLiveExecutionMonitorCron(
     accountScopeId: env.OKX_LIVE_EXECUTION_SCOPE_ID,
     reviewerLedgerStub: ledgerStub,
     // The same authenticated server-to-server token gates ledger reconciliation RPC writes.
-    internalRpcSecret: env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN,
+    internalRpcSecret: env?.OKX_LIVE_INTERNAL_RPC_SECRET,
     accountClient,
     publicClient,
     policy: policyResult.policy,
