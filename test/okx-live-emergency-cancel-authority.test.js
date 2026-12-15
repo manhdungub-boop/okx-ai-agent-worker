@@ -126,3 +126,37 @@ test("trusted Live reconciler composes the approved Preview policy with a GET-on
   assert.equal("submitOrder" in reconciler, false);
   assert.equal("cancelOrder" in reconciler, false);
 });
+
+test("monitor freeze and deferral RPCs authenticate and use Durable Object time", async () => {
+  const token = "M".repeat(43);
+  const now = 1800000000000;
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => now, () => ({
+    mode: "live", readOnly: true, async reconcileIntent() { return {}; }
+  }));
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    OKX_LIVE_INTERNAL_RPC_SECRET: token,
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
+  });
+  const ledger = await instance.executionLedgerReady;
+  ledger.freezeScope = async input => input;
+  ledger.deferReconciliation = async input => input;
+  await assert.rejects(
+    instance.freezeExecutionScope({ intentId: "intent-1", reason: "RECONCILIATION_FAILED" }),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+  await assert.rejects(
+    instance.deferExecutionReconciliation({ intentId: "intent-1", reason: "FILL_HISTORY_PENDING" }),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+  const future = now + 86400000;
+  const frozen = await instance.freezeExecutionScope({
+    internalRpcSecret: token, intentId: "intent-1", reason: "RECONCILIATION_FAILED", now: future
+  });
+  assert.deepEqual(frozen, { intentId: "intent-1", reason: "RECONCILIATION_FAILED", now });
+  const deferred = await instance.deferExecutionReconciliation({
+    internalRpcSecret: token, intentId: "intent-1", reason: "FILL_HISTORY_PENDING", retryAfterMs: 30000, now: future
+  });
+  assert.deepEqual(deferred, { intentId: "intent-1", reason: "FILL_HISTORY_PENDING", retryAfterMs: 30000, now });
+});
