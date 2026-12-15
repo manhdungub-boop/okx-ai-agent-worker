@@ -606,8 +606,9 @@ export class OkxLiveExecutionLedger {
         !positiveOrZeroMoney(observation.positionNotionalUsdt)) {
       fail("INVALID_CANCELLATION_VERIFICATION");
     }
-    if ((observation.state === "FILLED" || observation.positionNotionalUsdt > 0) &&
-        observation.protectionVerified !== true) fail("CANCELLATION_POSITION_NOT_PROTECTED");
+    if (observation.positionNotionalUsdt > 0 && observation.protectionVerified !== true) {
+      fail("CANCELLATION_POSITION_NOT_PROTECTED");
+    }
     return this.#tx(sql => {
       const operatorStop = rows(sql.exec("SELECT reason FROM okx_live_operator_kill_switch WHERE scope_id=?", this.scopeId))[0];
       if (operatorStop && authority !== this.#cancellationAuthority) fail("CANCELLATION_AUTHORITY_REQUIRED");

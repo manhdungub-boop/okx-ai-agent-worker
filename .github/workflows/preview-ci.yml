@@ -5,6 +5,7 @@ on:
     branches:
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "src/**"
       - "test/**"
@@ -16,6 +17,7 @@ on:
       - "main"
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "src/**"
       - "test/**"
