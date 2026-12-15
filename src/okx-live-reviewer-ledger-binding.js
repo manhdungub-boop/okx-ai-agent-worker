@@ -13,8 +13,10 @@ export function okxLiveReviewerObjectName(scopeId) {
  * Live reviewer sessions require their own Durable Object namespace and scope.
  * This intentionally has no Demo namespace fallback.
  */
-export function getOkxLiveReviewerLedgerStub(env) {
-  const namespace = env?.OKX_LIVE_REVIEWER_LEDGER;
+export function getOkxLiveReviewerLedgerStub(env, previewNamespace = null) {
+  // A Preview can use ctx.exports for its automatically isolated namespace.
+  // Existing sandbox deployments keep their explicitly configured env binding.
+  const namespace = env?.OKX_LIVE_REVIEWER_LEDGER ?? previewNamespace;
   const scopeId = env?.OKX_LIVE_REVIEWER_SCOPE_ID;
   if (!validScope(scopeId) || !namespace ||
       typeof namespace.idFromName !== "function" ||
