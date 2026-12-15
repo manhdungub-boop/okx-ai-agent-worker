@@ -33,7 +33,8 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
   ]) assert.equal(typeof instance[method], "function");
   for (const method of [
     "createIntent", "approveIntent", "claimSubmission", "recordSubmissionOutcome",
-    "claimCancellation", "freezeScope", "alarm", "fetch"
+    "claimCancellation", "claimExecutionCancellation", "recordExecutionCancellationOutcome",
+    "recordExecutionCancellationVerification", "freezeScope", "alarm", "fetch"
   ]) assert.equal(method in instance, false);
 });
 
