@@ -25,6 +25,7 @@ export async function runOkxLiveExecutionMonitor({
  if(!Array.isArray(candidates)||candidates.length>batchSize)fail("INVALID_DURABLE_RECONCILIATION_BATCH");
  const results=[];
  let firstFailure=null;
+ let freezeFailure=false;
  for(const candidate of candidates){
   if(!candidate||typeof candidate.intentId!=="string"||!candidate.intentId.trim()){
    results.push({status:"ATTENTION_REQUIRED",reason:"INVALID_RECONCILIATION_CANDIDATE"});
@@ -37,13 +38,15 @@ export async function runOkxLiveExecutionMonitor({
    try{
     // A failed or unauthenticated reconciliation must latch the execution scope.
     // Freeze is intentionally one-way and uses the Durable Object's own clock.
-    await runtime.ledger.freezeScope({intentId:candidate.intentId,reason:"RECONCILIATION_FAILED"});
-   }catch(freezeError){
-    if(firstFailure===null)firstFailure=freezeError;
+    const freezeResult=await runtime.ledger.freezeScope({intentId:candidate.intentId,reason:"RECONCILIATION_FAILED"});
+    if(freezeResult?.frozen!==true)freezeFailure=true;
+   }catch{
+    freezeFailure=true;
    }
    results.push({status:"ATTENTION_REQUIRED",intentId:candidate.intentId,reason:"RECONCILIATION_EXCEPTION"});
   }
  }
+ if(freezeFailure)fail("LIVE_EXECUTION_SCOPE_FREEZE_FAILED");
  if(firstFailure!==null)throw firstFailure;
  // Only a completed, trusted reconciliation is healthy. Deferred or unresolved
  // outcomes must surface as non-success so the authenticated Cron endpoint
