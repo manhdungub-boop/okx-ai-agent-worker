@@ -41,3 +41,9 @@ test("Live reviewer ledger resolves only through the dedicated binding and scope
     ["get", "live-id"]
   ]);
 });
+
+test("Preview reviewer scopes resolve to distinct actor names in the shared namespace", () => {
+  const sandboxName = okxLiveReviewerObjectName("okx-live-reviewer-preview-sandbox-v1");
+  const prPreviewName = okxLiveReviewerObjectName("okx-live-reviewer-pr145-preview-v1");
+  assert.notEqual(sandboxName, prPreviewName);
+});
