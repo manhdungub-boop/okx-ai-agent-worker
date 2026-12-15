@@ -22,7 +22,8 @@ const EXPECTED = Object.freeze({
   allowedOrderTypes: ["limit"]
 });
 
-const sameArray = (a, b) => Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+const sameArray = (a, b) => Array.isArray(a) && a.length === b.length &&
+  b.every((value, index) => Object.hasOwn(a, index) && a[index] === value);
 const text = value => typeof value === "string" && value.trim().length > 0;
 const reject = code => Object.freeze({ valid: false, executable: false, enabled: false, code });
 
