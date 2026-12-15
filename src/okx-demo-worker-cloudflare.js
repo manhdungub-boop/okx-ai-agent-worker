@@ -4,7 +4,7 @@ import { createOkxDemoBacktestJobLedgerRpcClass } from "./okx-demo-backtest-job-
 import { createOkxDemoSnapshotLedgerRpcClass } from "./okx-demo-worker-durable-object.js";
 import { createOkxDemoExecutionLedgerRpcClass } from "./okx-demo-execution-durable-object.js";
 import { createOkxLiveReviewerLedgerRpcClass } from "./okx-live-reviewer-durable-object.js";
-import { createGoogleReviewerAuthenticator } from "./google-reviewer-authenticator.js";
+import { getCachedGoogleReviewerAuthenticator, DEFAULT_GOOGLE_REVIEWER_CLOCK } from "./google-reviewer-authenticator-cache.js";
 import { createGoogleReviewerOAuthHandler } from "./google-reviewer-oauth-handler.js";
 import { createGoogleReviewerSessionAuthenticator } from "./google-reviewer-session-authenticator.js";
 import { createOkxLivePreviewHomeHandler } from "./okx-live-preview-home.js";
@@ -42,13 +42,14 @@ async function handleLiveOAuth(request, env) {
         status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
       });
     }
-    const authenticateGoogle = createGoogleReviewerAuthenticator({
+    const authenticateGoogle = getCachedGoogleReviewerAuthenticator({
       clientId, allowedSubjects: subjects,
-      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now()
+      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto,
+      clock: DEFAULT_GOOGLE_REVIEWER_CLOCK
     });
     const handler = createGoogleReviewerOAuthHandler({
       env, executionLedger: ledger, authenticateGoogle, fetchImpl: globalThis.fetch,
-      cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+      cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK,
       routePrefix: "/auth/google/live", originEnvName: "OKX_LIVE_PREVIEW_ORIGIN",
       clientIdEnvName, clientSecretEnvName,
       logoutPath: "/auth/google/live/logout",
@@ -71,7 +72,7 @@ async function handleLiveOAuth(request, env) {
 async function authenticateLiveReviewer(request, env) {
   const ledger = getOkxLiveReviewerLedgerStub(env);
   const authenticateRequest = createGoogleReviewerSessionAuthenticator({
-    executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+    executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK,
     cookieName: "__Host-okx_live_reviewer_session"
   });
   return authenticateRequest(request);
@@ -93,7 +94,7 @@ async function handleLiveCredentialEnvironmentDiagnostic(request, env) {
   try {
     const handler = createOkxLiveCredentialEnvironmentDiagnosticHandler({
       env, authenticateRequest: request => authenticateLiveReviewer(request, env),
-      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now()
+      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK
     });
     return await handler(request);
   } catch {
@@ -109,11 +110,11 @@ async function handleLiveReadOnly(request, env) {
     // Deliberately do not fall back to either Demo ledger or Demo OAuth scope.
     const ledger = getOkxLiveReviewerLedgerStub(env);
     const authenticateRequest = createGoogleReviewerSessionAuthenticator({
-      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(), cookieName: "__Host-okx_live_reviewer_session"
+      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK, cookieName: "__Host-okx_live_reviewer_session"
     });
     const handler = createOkxLiveReadOnlyAccountHandler({
       env, authenticateRequest, fetchImpl: globalThis.fetch,
-      cryptoProvider: globalThis.crypto, clock: () => Date.now()
+      cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK
     });
     return await handler(request);
   } catch {
@@ -129,11 +130,11 @@ async function handleLiveAccounting(request, env) {
     // read-only OKX GETs and writes its results to the isolated Live ledger.
     const ledger = getOkxLiveReviewerLedgerStub(env);
     const authenticateRequest = createGoogleReviewerSessionAuthenticator({
-      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(), cookieName: "__Host-okx_live_reviewer_session"
+      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK, cookieName: "__Host-okx_live_reviewer_session"
     });
     const handler = createOkxLiveExecutionAccountingHandler({
       env, authenticateRequest, ledgerStubFactory: () => ledger,
-      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+      fetchImpl: globalThis.fetch, cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK,
       maxPagesPerStream: 2
     });
     return await handler(request);
@@ -148,7 +149,7 @@ async function handleLiveExecutionPreviewStatus(request, env) {
   try {
     const ledger = getOkxLiveReviewerLedgerStub(env);
     const authenticateRequest = createGoogleReviewerSessionAuthenticator({
-      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: () => Date.now(),
+      executionLedger: ledger, cryptoProvider: globalThis.crypto, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK,
       cookieName: "__Host-okx_live_reviewer_session"
     });
     const handler = createOkxLiveExecutionPreviewStatusHandler({
