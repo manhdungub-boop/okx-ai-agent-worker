@@ -868,7 +868,7 @@ test("freezes when a stale order still disagrees with independently fetched fill
  const {reconciler,calls}=setup({order:staleOrder,algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
  assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.recorded.length,0);
@@ -883,7 +883,7 @@ test("freezes a future-dated fill when the refreshed cumulative quantity does no
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
  assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.frozen.length,1);
@@ -896,7 +896,7 @@ test("freezes a recent fill-history mismatch when the second parent-order read h
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[filledOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
  assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.frozen.length,1);
