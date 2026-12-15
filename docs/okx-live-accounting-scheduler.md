@@ -7,8 +7,8 @@
 - Its only secret is a random `CRON_TOKEN`; the matching secret is bound only to the isolated Live Preview. Secret values are never logged or committed.
 - The Worker has `workers.dev` and Preview URLs disabled. It exposes no public HTTP endpoint.
 - Its only operation is a token-authenticated `POST` to the pinned Live Preview internal accounting endpoint.
-- The Preview endpoint requires POST, the high-entropy bearer token, `OKX_LIVE_ACCOUNTING_CRON_ENABLED=true`, and the exact `okx-live-execution-preview-v1` scope. It calls `runOkxLiveAccountingCron`, which uses the Live GET-only signer/importer and writes only idempotent accounting records to the isolated Live ledger.
-- `wrangler.jsonc` sets `OKX_LIVE_ACCOUNTING_CRON_ENABLED=true` only under `previews.vars`; the top-level Worker configuration has no Cron trigger. The `OKX_LIVE_ACCOUNTING_CRON_TOKEN` value is stored as a Cloudflare Preview secret and is intentionally absent from Git.
+- The Preview endpoint requires POST, the high-entropy bearer token, the exact `okx-live-execution-preview-v1` scope, and `OKX_LIVE_ACCOUNTING_CRON_ENABLED=true` before it calls `runOkxLiveAccountingCron`. The isolated Preview default is deliberately `false`, so authenticated requests currently fail closed with `LIVE_ACCOUNTING_CRON_NOT_ENABLED`; enabling it requires a separate reviewed change.
+- `wrangler.jsonc` sets `OKX_LIVE_ACCOUNTING_CRON_ENABLED=false` under `previews.vars`; the top-level Worker configuration has no Cron trigger. The `OKX_LIVE_ACCOUNTING_CRON_TOKEN` value is stored as a Cloudflare Preview secret and is intentionally absent from Git.
 - The scheduler fails its invocation unless the Preview confirms `mode=live`, `readOnly=true`, `exchangeOrderWrites=false`, and all four PnL streams complete.
 
 ## Schedule and cost controls
