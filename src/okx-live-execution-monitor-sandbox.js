@@ -8,6 +8,8 @@ import { createOkxLiveExecutionMonitorSandboxRouter } from "./okx-live-execution
 // This isolated sandbox exports exactly one Durable Object class.
 export const OkxLiveReviewerLedger = createOkxLiveReviewerLedgerRpcClass(DurableObject);
 
+const routePublicRequest = createOkxLiveExecutionMonitorSandboxRouter();
+
 const handleMonitor = createOkxLiveExecutionMonitorCronAuthHandler({
   runCron: (env, context) => runOkxLiveExecutionMonitorCron(
     env,
@@ -22,11 +24,6 @@ export default {
     if (url.pathname === "/api/internal/live/execution/reconcile/cron") {
       return handleMonitor(request, env, context);
     }
-    const executionLedger = getOkxLiveReviewerLedgerStub(
-      env,
-      context?.exports?.OkxLiveReviewerLedger
-    );
-    const route = createOkxLiveExecutionMonitorSandboxRouter({ env, executionLedger });
-    return route(request);
+    return routePublicRequest(request);
   }
 };
