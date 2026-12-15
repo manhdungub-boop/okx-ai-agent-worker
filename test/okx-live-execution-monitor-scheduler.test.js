@@ -60,6 +60,28 @@ test("scheduler rejects responses that do not prove Live read-only invariants", 
   await assert.rejects(runOkxLiveExecutionMonitorScheduler(env), /LIVE_EXECUTION_MONITOR_SCHEDULER_UNHEALTHY/);
 });
 
+test("scheduler rejects attention-required reconciliation from the sandbox", async () => {
+  const env = {
+    CRON_TOKEN: token,
+    LIVE_MONITOR_SANDBOX: {
+      async fetch() {
+        return new Response(JSON.stringify({
+          status: "ATTENTION_REQUIRED",
+          mode: "live",
+          readOnly: true,
+          exchangeOrderWrites: false,
+          checked: 1,
+          attentionRequired: true
+        }), { status: 503, headers: { "content-type": "application/json" } });
+      }
+    }
+  };
+  await assert.rejects(
+    runOkxLiveExecutionMonitorScheduler(env),
+    /LIVE_EXECUTION_MONITOR_SCHEDULER_UNHEALTHY/
+  );
+});
+
 test("scheduler rejects malformed JSON from the private service binding", async () => {
   const env = {
     CRON_TOKEN: token,
