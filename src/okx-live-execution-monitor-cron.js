@@ -89,38 +89,34 @@ export async function runOkxLiveExecutionMonitorCron(
     fail("LIVE_READ_ONLY_RUNTIME_REQUIRED");
   }
 
-  // Seed the same isolated Durable Object ledger used by trusted reconciliation.
-  // Reconciliation must never evaluate risk against an uninitialized or stale PnL ledger.
-  if (typeof runtime.syncEquitySnapshot !== "function" ||
-      typeof runtime.syncPnlHistory !== "function" ||
-      typeof runtime.syncPnlHistoryIncremental !== "function" ||
-      typeof runtime.ledger?.getStrategyImportStreams !== "function") {
-    fail("LIVE_ACCOUNTING_SYNC_REQUIRED");
-  }
-  await runtime.syncEquitySnapshot();
-  const existingStreams = await runtime.ledger.getStrategyImportStreams();
-  if (!Array.isArray(existingStreams)) fail("LIVE_STRATEGY_IMPORT_STREAMS_INVALID");
-  const requiredStreams = [
-    "okx_live_fills:BTC-USDT-SWAP",
-    "okx_live_fills:ETH-USDT-SWAP",
-    "okx_live_funding:BTC-USDT-SWAP",
-    "okx_live_funding:ETH-USDT-SWAP"
-  ];
-  const initialHistoryComplete = requiredStreams.every(streamKey =>
-    existingStreams.some(item => item?.streamKey === streamKey && item.complete === true)
-  );
-  const pnlResult = initialHistoryComplete
-    ? await runtime.syncPnlHistoryIncremental()
-    : await runtime.syncPnlHistory();
-  if (!pnlResult || pnlResult.mode !== "live" || pnlResult.readOnly !== true ||
-      pnlResult.orderExecution !== false || pnlResult.complete !== true) {
-    return Object.freeze({
-      status: "ATTENTION_REQUIRED", mode: "live", readOnly: true,
-      exchangeOrderWrites: false, checked: 0
-    });
-  }
-
   return runOkxLiveExecutionMonitor({
-    mode: "live", runtime, clock, batchSize: 5, submissionTimeoutMs: 15000
+    mode: "live", runtime, clock, batchSize: 5, submissionTimeoutMs: 15000,
+    beforeReconciliation: async () => {
+      // Refresh equity and PnL in the same Durable Object namespace that owns
+      // the due intents. An incomplete import must block reconciliation.
+      if (typeof runtime.syncEquitySnapshot !== "function" ||
+          typeof runtime.syncPnlHistory !== "function" ||
+          typeof runtime.syncPnlHistoryIncremental !== "function" ||
+          typeof runtime.ledger?.getStrategyImportStreams !== "function") {
+        fail("LIVE_ACCOUNTING_SYNC_REQUIRED");
+      }
+      await runtime.syncEquitySnapshot();
+      const existingStreams = await runtime.ledger.getStrategyImportStreams();
+      if (!Array.isArray(existingStreams)) fail("LIVE_STRATEGY_IMPORT_STREAMS_INVALID");
+      const requiredStreams = [
+        "okx_live_fills:BTC-USDT-SWAP",
+        "okx_live_fills:ETH-USDT-SWAP",
+        "okx_live_funding:BTC-USDT-SWAP",
+        "okx_live_funding:ETH-USDT-SWAP"
+      ];
+      const initialHistoryComplete = requiredStreams.every(streamKey =>
+        existingStreams.some(item => item?.streamKey === streamKey && item.complete === true)
+      );
+      const pnlResult = initialHistoryComplete
+        ? await runtime.syncPnlHistoryIncremental()
+        : await runtime.syncPnlHistory();
+      return Boolean(pnlResult && pnlResult.mode === "live" && pnlResult.readOnly === true &&
+        pnlResult.orderExecution === false && pnlResult.complete === true);
+    }
   });
 }

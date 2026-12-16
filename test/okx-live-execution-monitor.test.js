@@ -18,7 +18,7 @@ function runtime({candidates=[],reconcile=async intentId=>({status:"RECONCILED",
 }
 test("runs due Live reconciliations sequentially in a bounded read-only batch",async()=>{
  const f=runtime({candidates:[{intentId:"a",state:"UNKNOWN"},{intentId:"b",state:"ACKNOWLEDGED"}]});
- const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now,batchSize:2});
+ const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now,batchSize:2,beforeReconciliation:async()=>true});
  assert.equal(result.status,"RECONCILED");
  assert.equal(result.mode,"live");
  assert.equal(result.readOnly,true);
@@ -42,12 +42,12 @@ test("continues later candidates after a DO reconciliation exception and rethrow
   candidates:[{intentId:"a"},{intentId:"b"}],
   reconcile:async id=>{if(id==="a")throw failure;return {status:"RECONCILED",intentId:id};}
  });
- await assert.rejects(()=>runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now}),e=>e===failure);
+ await assert.rejects(()=>runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now,beforeReconciliation:async()=>true}),e=>e===failure);
  assert.deepEqual(f.calls,[["list",{now,limit:5,submissionTimeoutMs:15000}],["record",{intentId:"a"}],["freeze",{intentId:"a",reason:"RECONCILIATION_FAILED"}],["record",{intentId:"b"}]]);
 });
 test("reports attention returned by the trusted DO verifier",async()=>{
  const f=runtime({candidates:[{intentId:"a"}],reconcile:async intentId=>({status:"ATTENTION_REQUIRED",intentId})});
- const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now});
+ const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now,beforeReconciliation:async()=>true});
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.results[0].status,"ATTENTION_REQUIRED");
 });
@@ -55,7 +55,7 @@ test("surfaces deferred fill-history reconciliation as attention, not a healthy 
  const f=runtime({candidates:[{intentId:"a"}],reconcile:async intentId=>({
   status:"FILL_HISTORY_PENDING",intentId,reason:"ORDER_FILL_HISTORY_REFRESHED"
  })});
- const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now});
+ const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now,beforeReconciliation:async()=>true});
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.results[0].status,"FILL_HISTORY_PENDING");
  assert.equal(result.results[0].reason,"ORDER_FILL_HISTORY_REFRESHED");
@@ -66,7 +66,7 @@ test("surfaces unresolved order lookup as attention, not a healthy batch",async(
  const f=runtime({candidates:[{intentId:"a"}],reconcile:async intentId=>({
   status:"ORDER_NOT_FOUND_UNRESOLVED",intentId
  })});
- const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now});
+ const result=await runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now,beforeReconciliation:async()=>true});
  assert.equal(result.status,"ATTENTION_REQUIRED");
  assert.equal(result.results[0].status,"ORDER_NOT_FOUND_UNRESOLVED");
 });
@@ -89,7 +89,7 @@ test("fails closed with a distinct error when the execution scope cannot be latc
   freeze:async()=>{throw new Error("freeze transport failure");}
  });
  await assert.rejects(
-  ()=>runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now}),
+  ()=>runOkxLiveExecutionMonitor({mode:"live",runtime:f.value,clock:()=>now,beforeReconciliation:async()=>true}),
   /LIVE_EXECUTION_SCOPE_FREEZE_FAILED/
  );
  assert.deepEqual(f.calls,[

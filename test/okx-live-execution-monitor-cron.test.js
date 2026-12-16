@@ -108,7 +108,7 @@ test("cron refuses reconciliation until the isolated ledger has a complete PnL h
     publicClientFactory: () => ({}),
     runtimeFactory: () => ({
       mode: "live", writeEnabled: false,
-      ledger: { getStrategyImportStreams: async () => [], listReconciliationCandidates: async () => { monitorCalled = true; return []; } },
+      ledger: { getStrategyImportStreams: async () => [], listReconciliationCandidates: async () => [{ intentId: "intent-incomplete-history" }], recordReconciliation: async () => { monitorCalled = true; return { status: "RECONCILED" }; } },
       syncEquitySnapshot: async () => ({ appended: true }),
       syncPnlHistory: async () => ({ mode: "live", readOnly: true, orderExecution: false, complete: false }),
       syncPnlHistoryIncremental: async () => { throw new Error("INCREMENTAL_IMPORT_MUST_NOT_RUN"); },
@@ -212,7 +212,7 @@ test("deferred equal-timestamp fill refresh propagates through monitor, Cron aut
   };
   const handler = createOkxLiveExecutionMonitorCronAuthHandler({
     runCron: async () => runOkxLiveExecutionMonitor({
-      mode: "live", runtime, clock
+      mode: "live", runtime, clock, beforeReconciliation: async () => true
     })
   });
   const schedulerEnv = {

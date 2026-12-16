@@ -11,7 +11,7 @@ function parseJsonc(path) {
 const config = parseJsonc("../wrangler.live-execution-monitor-preview.jsonc");
 const sharedPreviewConfig = parseJsonc("../wrangler.jsonc");
 
-test("Live Monitor Preview keeps its stable endpoint disabled and avoids PR Preview DO allocation", () => {
+test("Live Monitor Preview binds to the shared Preview Worker's reviewer ledger", () => {
   assert.equal(config.name, "okx-ai-agent-live-monitor-sandbox");
   assert.equal(config.main, "src/okx-live-execution-monitor-preview.js");
   assert.equal(config.workers_dev, false);
@@ -19,8 +19,10 @@ test("Live Monitor Preview keeps its stable endpoint disabled and avoids PR Prev
   assert.equal(config.previews.durable_objects, undefined);
   assert.equal(config.durable_objects.bindings[0].name, "OKX_LIVE_REVIEWER_LEDGER");
   assert.equal(config.durable_objects.bindings[0].class_name, "OkxLiveReviewerLedger");
-  assert.equal(config.exports.OkxLiveReviewerLedger.storage, "sqlite");
-
+  assert.equal(config.durable_objects.bindings[0].script_name, "okx-ai-agent-preview");
+  assert.equal(config.exports, undefined);
+  assert.equal(config.vars.OKX_LIVE_REVIEWER_SCOPE_ID, "okx-live-reviewer-preview-v1");
+  assert.equal(config.previews.vars.OKX_LIVE_REVIEWER_SCOPE_ID, "okx-live-reviewer-preview-v1");
 });
 
 test("Shared Preview preserves existing Demo backtest and Live accounting refresh", () => {
