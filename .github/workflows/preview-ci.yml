@@ -64,6 +64,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: okx-ai-agent-preview-bundle-${{ github.sha }}
-          path: dist/worker-bundle/
+          path: |
+            dist/worker-bundle/
+            dist/monitor-preview-bundle/
           if-no-files-found: error
           retention-days: 3
