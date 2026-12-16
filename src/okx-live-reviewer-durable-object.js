@@ -104,16 +104,15 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       this.executionLedgerReady = null;
     }
 
-    async #ensureReviewerSchema() {
-      if (!this.#reviewerSchemaReady) {
-        this.#reviewerSchemaReady = this.ctx.blockConcurrencyWhile(() => {
-          const sql = this.ctx.storage.sql;
-          sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_transactions (state_hash TEXT PRIMARY KEY,cookie_hash TEXT NOT NULL,nonce TEXT NOT NULL,code_verifier TEXT NOT NULL,redirect_uri TEXT NOT NULL,expires_at INTEGER NOT NULL)");
-          sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_admission (bucket TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,request_count INTEGER NOT NULL)");
-          sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
-        });
-      }
-      await this.#reviewerSchemaReady;
+    #ensureReviewerSchema() {
+      if (this.#reviewerSchemaReady) return;
+      // SQLite exec is synchronous; the DO input gate prevents interleaving here.
+      // Do not use blockConcurrencyWhile for per-request initialization.
+      const sql = this.ctx.storage.sql;
+      sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_transactions (state_hash TEXT PRIMARY KEY,cookie_hash TEXT NOT NULL,nonce TEXT NOT NULL,code_verifier TEXT NOT NULL,redirect_uri TEXT NOT NULL,expires_at INTEGER NOT NULL)");
+      sql.exec("CREATE TABLE IF NOT EXISTS okx_live_oauth_admission (bucket TEXT PRIMARY KEY,window_started_at INTEGER NOT NULL,request_count INTEGER NOT NULL)");
+      sql.exec("CREATE TABLE IF NOT EXISTS okx_live_reviewer_sessions (session_hash TEXT PRIMARY KEY,subject TEXT NOT NULL,created_at INTEGER NOT NULL,absolute_expires_at INTEGER NOT NULL,idle_expires_at INTEGER NOT NULL,revoked_at INTEGER)");
+      this.#reviewerSchemaReady = true;
     }
 
     #transaction(callback, now = this.operationClock()) {
@@ -128,7 +127,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async admitOAuthStart({ now, bucket } = {}) {
-      await this.#ensureReviewerSchema();
+      this.#ensureReviewerSchema();
       if (!Number.isSafeInteger(now) || now <= 0 || !validHash(bucket)) fail("INVALID_LIVE_OAUTH_ADMISSION");
       return this.#transaction(sql => {
         const windowMs = 10 * 60 * 1000, limit = 5, maxActiveBuckets = 1000;
@@ -149,7 +148,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async createOAuthTransaction(input = {}) {
-      await this.#ensureReviewerSchema();
+      this.#ensureReviewerSchema();
       const { stateHash, cookieHash, nonce, codeVerifier, redirectUri, now, expiresAt } = input;
       if (!validHash(stateHash) || !validHash(cookieHash) ||
           typeof nonce !== "string" || !/^[A-Za-z0-9._~-]{16,256}$/.test(nonce) ||
@@ -167,7 +166,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async consumeOAuthTransaction({ stateHash, cookieHash, now } = {}) {
-      await this.#ensureReviewerSchema();
+      this.#ensureReviewerSchema();
       if (!validHash(stateHash) || !validHash(cookieHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_OAUTH_TRANSACTION_LOOKUP");
       return this.#transaction(sql => {
         const row = sql.exec("SELECT cookie_hash,nonce,code_verifier,redirect_uri,expires_at FROM okx_live_oauth_transactions WHERE state_hash = ?", stateHash).toArray()[0];
@@ -179,7 +178,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async createReviewerSession({ sessionHash, subject, createdAt, now, absoluteExpiresAt, idleExpiresAt } = {}) {
-      await this.#ensureReviewerSchema();
+      this.#ensureReviewerSchema();
       if (!validHash(sessionHash) || typeof subject !== "string" || !subject.trim() || subject.length > 256 ||
           !this.allowedSubjects.has(subject) || !Number.isSafeInteger(now) || createdAt !== now ||
           !Number.isSafeInteger(absoluteExpiresAt) || absoluteExpiresAt <= now || absoluteExpiresAt - now > 12 * 60 * 60 * 1000 ||
@@ -194,7 +193,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async resolveReviewerSession({ sessionHash, now } = {}) {
-      await this.#ensureReviewerSchema();
+      this.#ensureReviewerSchema();
       if (!validHash(sessionHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_REVIEWER_SESSION_LOOKUP");
       return this.#transaction(sql => {
         const row = sql.exec("SELECT subject,created_at,absolute_expires_at,idle_expires_at,revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
@@ -205,7 +204,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async touchReviewerSession({ sessionHash } = {}) {
-      await this.#ensureReviewerSchema();
+      this.#ensureReviewerSchema();
       if (!validHash(sessionHash)) fail("INVALID_LIVE_REVIEWER_SESSION_TOUCH");
       const now = this.operationClock();
       if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_LIVE_REVIEWER_CLOCK");
@@ -219,7 +218,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async revokeReviewerSession({ sessionHash, now } = {}) {
-      await this.#ensureReviewerSchema();
+      this.#ensureReviewerSchema();
       if (!validHash(sessionHash) || !Number.isSafeInteger(now)) fail("INVALID_LIVE_REVIEWER_SESSION_REVOCATION");
       return this.#transaction(sql => {
         const row = sql.exec("SELECT revoked_at FROM okx_live_reviewer_sessions WHERE session_hash = ?", sessionHash).toArray()[0];
