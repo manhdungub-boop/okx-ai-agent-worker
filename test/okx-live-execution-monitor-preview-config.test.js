@@ -21,7 +21,9 @@ test("Live Monitor Preview binds to the shared Preview Worker's reviewer ledger"
   assert.equal(config.durable_objects.bindings[0].name, "OKX_LIVE_REVIEWER_LEDGER");
   assert.equal(config.durable_objects.bindings[0].class_name, "OkxLiveReviewerLedger");
   assert.equal(config.durable_objects.bindings[0].script_name, "okx-ai-agent-preview");
-  assert.equal(config.exports.OkxLiveReviewerLedger.storage, "sqlite");
+  assert.equal(config.exports, undefined);
+  assert.equal(sharedPreviewConfig.exports.OkxLiveReviewerLedger.storage, "sqlite");
+  assert.doesNotMatch(previewEntrypoint, /export\s*\{\s*OkxLiveReviewerLedger/);
   assert.equal(config.vars.OKX_LIVE_REVIEWER_SCOPE_ID, "okx-live-reviewer-preview-v1");
   assert.equal(config.previews.vars.OKX_LIVE_REVIEWER_SCOPE_ID, "okx-live-reviewer-preview-v1");
 });
