@@ -63,6 +63,7 @@ test("shared Preview deploy config reuses only the three existing stable DO name
     sharedPreviewDeployConfig.durable_objects.bindings.map(binding => binding.class_name).sort(),
     ["OkxDemoExecutionLedger", "OkxDemoSnapshotLedger", "OkxLiveReviewerLedger"].sort()
   );
+  assert.equal(sharedPreviewDeployConfig.vars.OKX_LIVE_ACCOUNTING_CRON_ENABLED, "false");
   assert.equal(sharedPreviewDeployConfig.vars.OKX_LIVE_EXECUTION_SCOPE_ID, "okx-live-execution-preview-v1");
   assert.equal(sharedPreviewDeployConfig.vars.OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED, "false");
   const policy = JSON.parse(sharedPreviewDeployConfig.vars.OKX_LIVE_RISK_POLICY_JSON);
