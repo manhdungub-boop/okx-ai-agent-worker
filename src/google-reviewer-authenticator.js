@@ -87,9 +87,18 @@ function createGoogleReviewerAuthenticator({
     if (cachedJwks && now < cachedUntil) return cachedJwks;
     return fetchJwks(now);
   }
+  let unknownKidCooldownRetryUsed = false;
   async function refreshJwksForUnknownKid(now) {
     if (jwksFetchPromise) return jwksFetchPromise;
-    if (now - lastUnknownKidRefreshAt < unknownKidRefreshCooldownMs) return cachedJwks;
+    if (now - lastUnknownKidRefreshAt < unknownKidRefreshCooldownMs) {
+      // Permit one bounded second fetch during the cooldown. Google may have
+      // published the rotated key just after the first refresh returned its
+      // previous JWKS document; a callback retry must be able to observe it.
+      if (unknownKidCooldownRetryUsed) return cachedJwks;
+      unknownKidCooldownRetryUsed = true;
+    } else {
+      unknownKidCooldownRetryUsed = false;
+    }
     lastUnknownKidRefreshAt = now;
     return fetchJwks(now);
   }
