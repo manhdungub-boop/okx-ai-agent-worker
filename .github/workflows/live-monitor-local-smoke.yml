@@ -1,0 +1,94 @@
+name: Live Monitor Local Smoke
+
+on:
+  push:
+    branches:
+      - feat/live-readonly-reconciliation-cron-v1-20261214
+    paths:
+      - "src/**"
+      - "test/**"
+      - "wrangler.jsonc"
+      - ".github/workflows/live-monitor-local-smoke.yml"
+  pull_request:
+    branches:
+      - feat/live-readonly-reconciliation-monitor-v1-20261214
+    paths:
+      - "src/**"
+      - "test/**"
+      - "wrangler.jsonc"
+      - ".github/workflows/live-monitor-local-smoke.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-monitor-local-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-readonly-worker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Configure dummy read-only Preview smoke credentials
+        shell: bash
+        run: |
+          cat > .dev.vars <<'EOF'
+          OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED=true
+          OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN=local-smoke-token-0123456789abcdef0123456789abcdef
+          OKX_LIVE_EXECUTION_SCOPE_ID=okx-live-execution-preview-v1
+          OKX_LIVE_READONLY_API_KEY=local-smoke-only
+          OKX_LIVE_READONLY_SECRET_KEY=local-smoke-only-secret
+          OKX_LIVE_READONLY_PASSPHRASE=local-smoke-only-passphrase
+          OKX_LIVE_RISK_POLICY_JSON='{"schemaVersion":1,"status":"APPROVED_FOR_PREVIEW_VALIDATION","enabled":false,"approved":true,"approvalRequired":false,"notForExecution":true,"scope":"okx-live-execution-preview-v1","accountingCurrency":"USDT","calendar":{"timezone":"Asia/Ho_Chi_Minh"},"approval":{"approvedBy":"operator_chat_confirmation","approvedAt":"2026-12-10T16:45:00Z"},"policy":{"capitalUsdt":100,"maxLossPerTradeUsdt":0.25,"dailyLossLimitUsdt":1,"weeklyLossLimitUsdt":2.5,"maxDrawdownUsdt":2.5,"maxConcurrentPositions":1,"maxPositionNotionalUsdt":25,"maxAggregateExposureUsdt":25,"allowedInstruments":["BTC-USDT-SWAP","ETH-USDT-SWAP"],"allowedSides":["long","short"],"allowedOrderTypes":["limit"],"allowedMarginModes":["isolated"],"maxLeverage":2,"minRewardRisk":1.5,"maxMarketDataAgeMs":30000,"minLiquidationBufferPct":0.02,"roundTripFeeReserveRate":0.001,"fundingReserveRate":0.001}}'
+          EOF
+
+      - name: Run Worker locally with emulated Durable Objects (no Cloudflare deploy)
+        shell: bash
+        run: |
+          (exec npx --yes wrangler@4.173.0 dev --local --ip 127.0.0.1 --port 8787 --persist-to .wrangler/local-smoke --log-level error) > /tmp/wrangler-local-smoke.log 2>&1 &
+          WRANGLER_PID=$!
+          cleanup() {
+            kill "$WRANGLER_PID" 2>/dev/null || true
+            rm -f .dev.vars
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for attempt in $(seq 1 40); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/ || true)"
+            if [ "$code" != "000" ]; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "true" ]; then
+            cat /tmp/wrangler-local-smoke.log
+            exit 1
+          fi
+
+          response="$(curl -sS --fail-with-body -X POST \
+            -H 'authorization: Bearer local-smoke-token-0123456789abcdef0123456789abcdef' \
+            -H 'content-type: application/json' \
+            http://127.0.0.1:8787/api/internal/live/execution/reconcile/cron)"
+          printf '%s' "$response" | node --input-type=module -e '
+            let body = "";
+            for await (const chunk of process.stdin) body += chunk;
+            const result = JSON.parse(body);
+            if (result.status !== "NOT_DUE" || result.mode !== "live" ||
+                result.readOnly !== true || result.exchangeOrderWrites !== false ||
+                result.checked !== 0 || result.attentionRequired !== false) {
+              console.error("Unexpected local monitor response:", result);
+              process.exit(1);
+            }
+            console.log("LOCAL_READONLY_MONITOR_SMOKE_OK", JSON.stringify(result));
+          '
