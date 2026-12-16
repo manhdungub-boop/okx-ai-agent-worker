@@ -65,6 +65,12 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
       return {
         mode: "live", writeEnabled: false,
         ledger: {
+          getStrategyImportStreams: async () => [
+            { streamKey: "okx_live_fills:BTC-USDT-SWAP", complete: true },
+            { streamKey: "okx_live_fills:ETH-USDT-SWAP", complete: true },
+            { streamKey: "okx_live_funding:BTC-USDT-SWAP", complete: true },
+            { streamKey: "okx_live_funding:ETH-USDT-SWAP", complete: true }
+          ],
           listReconciliationCandidates: async input => {
             assert.equal(input.limit, 5);
             return [{ intentId: "intent-1" }];
@@ -74,6 +80,9 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
             return { status: "RECONCILED", intentId: input.intentId };
           }
         },
+        syncEquitySnapshot: async () => { calls.push(["equity-sync"]); return { appended: true }; },
+        syncPnlHistory: async () => { calls.push(["initial-pnl-sync"]); return { mode: "live", readOnly: true, orderExecution: false, complete: true }; },
+        syncPnlHistoryIncremental: async () => { calls.push(["incremental-pnl-sync"]); return { mode: "live", readOnly: true, orderExecution: false, complete: true }; },
         reconciler: { mode: "live", readOnly: true, reconcileIntent: async id => ({ status: "RECONCILED", intentId: id }) }
       };
     }
@@ -82,11 +91,34 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
     ["signer", "live", true, "test-readonly-key", "test-readonly-secret", "test-readonly-passphrase"],
     ["account-client", "live", true],
     ["runtime", false, true, true],
+    ["equity-sync"],
+    ["incremental-pnl-sync"],
     ["record", { intentId: "intent-1" }]
   ]);
   assert.equal(result.status, "RECONCILED");
   assert.equal(result.checked, 1);
   assert.equal(result.exchangeOrderWrites, false);
+});
+
+test("cron refuses reconciliation until the isolated ledger has a complete PnL history baseline", async () => {
+  let monitorCalled = false;
+  const result = await runOkxLiveExecutionMonitorCron(env, clock, {}, {
+    signerFactory: () => ({ mode: "live", readOnly: true, signGet: async () => ({}) }),
+    clientFactory: () => ({ mode: "live", readOnly: true }),
+    publicClientFactory: () => ({}),
+    runtimeFactory: () => ({
+      mode: "live", writeEnabled: false,
+      ledger: { getStrategyImportStreams: async () => [], listReconciliationCandidates: async () => { monitorCalled = true; return []; } },
+      syncEquitySnapshot: async () => ({ appended: true }),
+      syncPnlHistory: async () => ({ mode: "live", readOnly: true, orderExecution: false, complete: false }),
+      syncPnlHistoryIncremental: async () => { throw new Error("INCREMENTAL_IMPORT_MUST_NOT_RUN"); },
+      reconciler: { mode: "live", readOnly: true }
+    })
+  });
+  assert.equal(result.status, "ATTENTION_REQUIRED");
+  assert.equal(result.checked, 0);
+  assert.equal(result.exchangeOrderWrites, false);
+  assert.equal(monitorCalled, false);
 });
 
 test("cron fails closed when dedicated read-only credentials are missing", async () => {

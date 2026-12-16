@@ -48,30 +48,53 @@ function createGoogleReviewerAuthenticator({
   }
   let cachedJwks = null;
   let cachedUntil = 0;
+  let lastUnknownKidRefreshAt = Number.NEGATIVE_INFINITY;
+  let jwksFetchPromise = null;
+  const unknownKidRefreshCooldownMs = 30000;
+
+  async function fetchJwks(now) {
+    if (jwksFetchPromise) return jwksFetchPromise;
+    const pending = (async () => {
+      let response;
+      try {
+        response = await fetchImpl(GOOGLE_OIDC_JWKS_URI, {
+          method: "GET",
+          redirect: "manual",
+          headers: { accept: "application/json" }
+        });
+      } catch {
+        fail5("GOOGLE_JWKS_UNAVAILABLE");
+      }
+      if (!response || response.status !== 200 || response.ok !== true) fail5("GOOGLE_JWKS_UNAVAILABLE");
+      const contentType = response.headers?.get?.("content-type") ?? "";
+      if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) fail5("GOOGLE_JWKS_CONTENT_TYPE_INVALID");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!bytes.length || bytes.byteLength > MAX_JWKS_BYTES) fail5("GOOGLE_JWKS_SIZE_INVALID");
+      const parsed = parseObject(bytes);
+      if (!parsed || !Array.isArray(parsed.keys) || !parsed.keys.length) fail5("GOOGLE_JWKS_INVALID");
+      cachedJwks = parsed;
+      cachedUntil = now + jwksCacheTtlMs;
+      return cachedJwks;
+    })();
+    jwksFetchPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (jwksFetchPromise === pending) jwksFetchPromise = null;
+    }
+  }
   async function getJwks(now) {
     if (cachedJwks && now < cachedUntil) return cachedJwks;
-    let response;
-    try {
-      response = await fetchImpl(GOOGLE_OIDC_JWKS_URI, {
-        method: "GET",
-        redirect: "manual",
-        headers: { accept: "application/json" }
-      });
-    } catch {
-      fail5("GOOGLE_JWKS_UNAVAILABLE");
-    }
-    if (!response || response.status !== 200 || response.ok !== true) fail5("GOOGLE_JWKS_UNAVAILABLE");
-    const contentType = response.headers?.get?.("content-type") ?? "";
-    if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) fail5("GOOGLE_JWKS_CONTENT_TYPE_INVALID");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.byteLength > MAX_JWKS_BYTES) fail5("GOOGLE_JWKS_SIZE_INVALID");
-    const parsed = parseObject(bytes);
-    if (!parsed || !Array.isArray(parsed.keys) || !parsed.keys.length) fail5("GOOGLE_JWKS_INVALID");
-    cachedJwks = parsed;
-    cachedUntil = now + jwksCacheTtlMs;
-    return cachedJwks;
+    return fetchJwks(now);
+  }
+  async function refreshJwksForUnknownKid(now) {
+    if (jwksFetchPromise) return jwksFetchPromise;
+    if (now - lastUnknownKidRefreshAt < unknownKidRefreshCooldownMs) return cachedJwks;
+    lastUnknownKidRefreshAt = now;
+    return fetchJwks(now);
   }
   __name(getJwks, "getJwks");
+  __name(refreshJwksForUnknownKid, "refreshJwksForUnknownKid");
   return /* @__PURE__ */ __name(async function authenticateGoogleReviewer(request, { expectedNonce, diagnosticEmail } = {}) {
     if (expectedNonce !== void 0 && (typeof expectedNonce !== "string" || !/^[A-Za-z0-9._~-]{16,256}$/.test(expectedNonce))) return null;
     const authorization = request?.headers?.get?.("Authorization");
@@ -91,8 +114,15 @@ function createGoogleReviewerAuthenticator({
     const nowMs = clock();
     if (!Number.isFinite(nowMs) || nowMs <= 0) fail5("INVALID_GOOGLE_OIDC_CLOCK");
     const now = Math.floor(nowMs / 1e3);
-    const jwks = await getJwks(nowMs);
-    const matching = jwks.keys.filter((key) => key?.kid === header.kid);
+    let jwks = await getJwks(nowMs);
+    let matching = jwks.keys.filter((key) => key?.kid === header.kid);
+    if (matching.length === 0) {
+      const refreshed = await refreshJwksForUnknownKid(nowMs);
+      if (refreshed) {
+        jwks = refreshed;
+        matching = jwks.keys.filter((key) => key?.kid === header.kid);
+      }
+    }
     if (matching.length !== 1 || !validJwk(matching[0], header.kid)) return null;
     let publicKey;
     try {
