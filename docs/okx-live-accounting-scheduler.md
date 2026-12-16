@@ -13,10 +13,10 @@
 
 ## Schedule and cost controls
 
-- Cron: `*/2 * * * *` (every 2 minutes; Cloudflare Cron uses UTC).
+- Intended Cron: `*/2 * * * *` (every 2 minutes; Cloudflare Cron uses UTC). The Wrangler source declares this schedule, but a runtime check on 2026-12-16 found no installed Cron Trigger on `okx-live-accounting-scheduler`, `okx-ai-agent-preview`, or `okx-ai-agent-live-monitor-sandbox`. Do not describe the scheduler as active until the trigger is installed and verified in Cloudflare.
 - This consumes one of the five Cron Trigger slots available on Workers Free. The two-minute cadence is 720 scheduled invocations per day; it remains within the Workers Free daily request allowance under normal operation. No paid plan or paid third-party service is required.
 - The Live risk ledger rejects PnL streams older than five minutes (`maxPnlAgeMs=300000`). A two-minute cadence leaves a three-minute margin for scheduling and execution delays. If repeated failures let a stream exceed the five-minute freshness limit, risk metrics fail closed; stale PnL is never accepted.
-- The existing `okx-ai-agent-preview` Worker has no Cron trigger. No Cron was attached to Production.
+- The shared Preview Worker has no local Cron trigger. The dedicated external scheduler is the intended accounting refresh mechanism; it is separate from the monitor Cron flag. No Cron was attached to Production.
 - Wrangler source of truth: `wrangler.live-accounting-scheduler.jsonc`; the secret is provisioned separately with `wrangler secret put CRON_TOKEN` if redeployed through Wrangler.
 
 ## Validation
