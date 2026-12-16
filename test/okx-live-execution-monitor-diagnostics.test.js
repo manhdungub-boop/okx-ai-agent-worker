@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createOkxLiveExecutionMonitorDiagnosticsHandler } from "../src/okx-live-execution-monitor-diagnostics.js";
 
-const token = "preview-diagnostic-token-".padEnd(48, "x");
+const token = "dedicated-preview-diagnostics-token".padEnd(48, "x");
+const cronToken = "different-cron-token-must-never-authenticate".padEnd(48, "y");
 const env = {
-  OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token,
+  OKX_LIVE_EXECUTION_MONITOR_DIAGNOSTICS_TOKEN: token,
+  OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: cronToken,
   OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
   OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED: "false"
 };
@@ -22,6 +24,16 @@ test("read-only ledger diagnostics reject unauthenticated requests", async () =>
   const response = await handle(request("GET", ""), env, {});
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "NOT_FOUND" });
+  assert.equal(called, false);
+});
+
+test("Cron credential cannot authenticate the diagnostics route", async () => {
+  let called = false;
+  const handle = createOkxLiveExecutionMonitorDiagnosticsHandler({
+    getLedger: () => { called = true; return {}; }
+  });
+  const response = await handle(request("GET", "Bearer " + cronToken), env, {});
+  assert.equal(response.status, 404);
   assert.equal(called, false);
 });
 

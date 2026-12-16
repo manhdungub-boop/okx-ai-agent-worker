@@ -26,6 +26,7 @@ const REQUIRED_STREAMS = Object.freeze([
 
 /**
  * Authenticated diagnostic for the isolated Preview ledger.
+ * Uses a dedicated diagnostics credential, never the Cron credential.
  * Calls SELECT-only ledger getters; it never runs reconciliation, imports PnL,
  * changes a checkpoint, or enables the monitor Cron.
  */
@@ -35,7 +36,7 @@ export function createOkxLiveExecutionMonitorDiagnosticsHandler({ getLedger } = 
   return async function handleDiagnostics(request, env, context) {
     if (request?.method !== "GET") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
 
-    const expected = env?.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN;
+    const expected = env?.OKX_LIVE_EXECUTION_MONITOR_DIAGNOSTICS_TOKEN;
     const authorization = request.headers?.get?.("authorization") ?? "";
     const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
     if (typeof expected !== "string" || expected.length < 40 || !constantTimeEqual(supplied, expected)) {
