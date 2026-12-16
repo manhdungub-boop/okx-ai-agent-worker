@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
+import schedulerWorker, { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
 
 const token = "t".repeat(64);
 const now = 1800000000000;
@@ -152,6 +152,55 @@ test("scheduler rejects missing, stale, future, or unconfirmed equity snapshots"
     equitySnapshotDuplicate: true
   })), () => now);
   assert.equal(duplicate.equitySnapshotDuplicate, true);
+});
+
+test("scheduled handler logs only a sanitized HTTP failure code and status", async () => {
+  const messages = [];
+  const originalError = console.error;
+  console.error = (...args) => messages.push(args);
+  try {
+    await assert.rejects(
+      schedulerWorker.scheduled({}, envWith(async () => new Response(
+        JSON.stringify({ status: "NOT_FOUND" }),
+        { status: 404, headers: { "content-type": "application/json" } }
+      ))),
+      /LIVE_ACCOUNTING_CRON_UNHEALTHY/
+    );
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0][0], "LIVE_ACCOUNTING_CRON_FAILED");
+  assert.deepEqual(messages[0][1], {
+    code: "LIVE_ACCOUNTING_CRON_UNHEALTHY",
+    upstreamStatus: 404,
+    upstreamContentType: "application/json"
+  });
+  assert.equal(JSON.stringify(messages).includes(token), false);
+  assert.equal(JSON.stringify(messages).includes("NOT_FOUND"), false);
+});
+
+test("scheduled handler sanitizes service binding transport failures", async () => {
+  const messages = [];
+  const originalError = console.error;
+  console.error = (...args) => messages.push(args);
+  try {
+    await assert.rejects(
+      schedulerWorker.scheduled({}, envWith(async () => {
+        throw new Error("sensitive transport details");
+      })),
+      /LIVE_ACCOUNTING_CRON_SERVICE_FETCH_FAILED/
+    );
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0], [
+    "LIVE_ACCOUNTING_CRON_FAILED",
+    { code: "LIVE_ACCOUNTING_CRON_SERVICE_FETCH_FAILED" }
+  ]);
+  assert.equal(JSON.stringify(messages).includes(token), false);
+  assert.equal(JSON.stringify(messages).includes("sensitive transport details"), false);
 });
 
 test("dedicated scheduler cadence remains inside the Live ledger five-minute PnL freshness limit", async () => {

@@ -1,7 +1,12 @@
 const PREVIEW_ACCOUNTING_PATH = "/api/internal/live/accounting/cron";
 const PREVIEW_ACCOUNTING_ORIGIN = "https://okx-ai-agent-preview.internal";
 
-function fail(code) { throw new Error(code); }
+function fail(code, metadata = {}) {
+  const error = new Error(code);
+  error.code = code;
+  Object.assign(error, metadata);
+  throw error;
+}
 
 /**
  * The dedicated scheduler has no OKX credentials or exchange-order capability.
@@ -26,19 +31,39 @@ export async function runOkxLiveAccountingCronWorker(env, clock = () => Date.now
     body: "{}",
     redirect: "manual"
   });
-  const response = await service.fetch(request);
+
+  let response;
+  try {
+    response = await service.fetch(request);
+  } catch {
+    fail("LIVE_ACCOUNTING_CRON_SERVICE_FETCH_FAILED");
+  }
+
+  const upstreamContentType = response?.headers?.get("content-type") || undefined;
   if ([301, 302, 303, 307, 308].includes(response?.status)) {
-    fail("LIVE_ACCOUNTING_CRON_REDIRECT_REJECTED");
+    fail("LIVE_ACCOUNTING_CRON_REDIRECT_REJECTED", {
+      upstreamStatus: response.status,
+      upstreamContentType
+    });
   }
 
   let body;
-  try { body = await response.json(); }
-  catch { fail("LIVE_ACCOUNTING_CRON_RESPONSE_INVALID"); }
+  try {
+    body = await response.json();
+  } catch {
+    fail("LIVE_ACCOUNTING_CRON_RESPONSE_INVALID", {
+      upstreamStatus: response?.status,
+      upstreamContentType
+    });
+  }
 
   if (!response.ok || body?.status !== "OK" || body?.mode !== "live" ||
       body?.readOnly !== true || body?.exchangeOrderWrites !== false ||
       body?.completedPnlStreams !== 4) {
-    fail("LIVE_ACCOUNTING_CRON_UNHEALTHY");
+    fail("LIVE_ACCOUNTING_CRON_UNHEALTHY", {
+      upstreamStatus: response?.status,
+      upstreamContentType
+    });
   }
 
   const now = clock();
@@ -64,14 +89,32 @@ export async function runOkxLiveAccountingCronWorker(env, clock = () => Date.now
 
 export default {
   async scheduled(controller, env) {
-    const result = await runOkxLiveAccountingCronWorker(env);
-    console.log("LIVE_ACCOUNTING_CRON_OK", {
-      completedPnlStreams: result.completedPnlStreams,
-      equitySnapshotRecorded: result.equitySnapshotRecorded,
-      equitySnapshotDuplicate: result.equitySnapshotDuplicate,
-      latestEquitySnapshotAt: result.latestEquitySnapshotAt,
-      equitySnapshotAgeMs: result.equitySnapshotAgeMs
-    });
-    return result;
+    try {
+      const result = await runOkxLiveAccountingCronWorker(env);
+      console.log("LIVE_ACCOUNTING_CRON_OK", {
+        completedPnlStreams: result.completedPnlStreams,
+        equitySnapshotRecorded: result.equitySnapshotRecorded,
+        equitySnapshotDuplicate: result.equitySnapshotDuplicate,
+        latestEquitySnapshotAt: result.latestEquitySnapshotAt,
+        equitySnapshotAgeMs: result.equitySnapshotAgeMs
+      });
+      return result;
+    } catch (error) {
+      const code = typeof error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(error.code)
+        ? error.code
+        : "LIVE_ACCOUNTING_CRON_UNEXPECTED_FAILURE";
+      const upstreamStatus = Number.isInteger(error?.upstreamStatus)
+        ? error.upstreamStatus
+        : undefined;
+      const upstreamContentType = typeof error?.upstreamContentType === "string"
+        ? error.upstreamContentType.slice(0, 80)
+        : undefined;
+      console.error("LIVE_ACCOUNTING_CRON_FAILED", {
+        code,
+        ...(upstreamStatus === undefined ? {} : { upstreamStatus }),
+        ...(upstreamContentType === undefined ? {} : { upstreamContentType })
+      });
+      throw error;
+    }
   }
 };
