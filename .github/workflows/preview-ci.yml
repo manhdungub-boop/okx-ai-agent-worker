@@ -1,26 +1,33 @@
 name: Preview Worker CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "src/**"
       - "test/**"
       - "package.json"
       - "wrangler.jsonc"
+      - "wrangler.live-execution-monitor-scheduler.jsonc"
+      - "wrangler.live-execution-monitor-preview.jsonc"
       - ".github/workflows/preview-ci.yml"
   pull_request:
     branches:
       - "main"
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "src/**"
       - "test/**"
       - "package.json"
       - "wrangler.jsonc"
+      - "wrangler.live-execution-monitor-scheduler.jsonc"
+      - "wrangler.live-execution-monitor-preview.jsonc"
       - ".github/workflows/preview-ci.yml"
 
 permissions:
@@ -37,6 +44,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -47,10 +56,16 @@ jobs:
         run: npm test
       - name: Build complete Wrangler bundle (dry-run only)
         run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/worker-bundle --config wrangler.jsonc
+      - name: Validate isolated reconciliation scheduler bundle (dry-run only)
+        run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/scheduler-bundle --config wrangler.live-execution-monitor-scheduler.jsonc
+      - name: Validate isolated monitor Preview Worker bundle (dry-run only)
+        run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/monitor-preview-bundle --config wrangler.live-execution-monitor-preview.jsonc
       - name: Upload Preview bundle artifact
         uses: actions/upload-artifact@v4
         with:
           name: okx-ai-agent-preview-bundle-${{ github.sha }}
-          path: dist/worker-bundle/
+          path: |
+            dist/worker-bundle/
+            dist/monitor-preview-bundle/
           if-no-files-found: error
           retention-days: 3

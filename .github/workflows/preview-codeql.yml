@@ -5,6 +5,7 @@ on:
     branches:
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "**/*.js"
       - "**/*.mjs"
@@ -20,6 +21,7 @@ on:
       - "main"
       - "preview/**"
       - "fix/**"
+      - "feat/**"
     paths:
       - "**/*.js"
       - "**/*.mjs"
@@ -46,6 +48,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:

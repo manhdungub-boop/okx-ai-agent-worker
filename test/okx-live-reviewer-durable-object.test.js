@@ -33,8 +33,27 @@ test("Live reviewer Durable Object exposes only OAuth and session RPC methods", 
   ]) assert.equal(typeof instance[method], "function");
   for (const method of [
     "createIntent", "approveIntent", "claimSubmission", "recordSubmissionOutcome",
-    "claimCancellation", "freezeScope", "alarm", "fetch"
+    "claimCancellation", "claimExecutionCancellation", "recordExecutionCancellationOutcome",
+    "recordExecutionCancellationVerification", "freezeScope", "alarm", "fetch"
   ]) assert.equal(method in instance, false);
+});
+
+test("Live reconciliation deferral requires the internal monitor credential", async () => {
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: "s".repeat(48),
+    GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
+  });
+  await assert.rejects(
+    instance.deferExecutionReconciliation({intentId:"intent-1",now:9999999999999,retryAfterMs:15000}),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+  await assert.rejects(
+    instance.deferExecutionReconciliation({intentId:"intent-1",internalRpcSecret:"wrong".repeat(10),now:9999999999999,retryAfterMs:15000}),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
 });
 
 test("Live reviewer Durable Object rejects a Demo or malformed scope", () => {
@@ -60,4 +79,42 @@ test("Live reviewer ledger does not accept a subject listed only for Demo", asyn
     absoluteExpiresAt: 1000 + 3600000,
     idleExpiresAt: 1000 + 1800000
   }), /INVALID_LIVE_REVIEWER_SESSION/);
+});
+ 
+test("Live reconciliation coalesces concurrent requests per intent but permits different intents", async () => {
+  const token = "s".repeat(48);
+  const calls = [];
+  const releases = new Map();
+  const trustedFactory = () => ({
+    mode: "live",
+    readOnly: true,
+    async reconcileIntent(intentId) {
+      calls.push(intentId);
+      await new Promise(resolve => releases.set(intentId, resolve));
+      return { status: "RECONCILED", intentId };
+    }
+  });
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => 1000, trustedFactory);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token
+  });
+  instance.executionLedgerReady = Promise.resolve({ freezeScope: async () => ({ frozen: true }) });
+  const reconcile = intentId => instance.recordExecutionReconciliation({
+    intentId,
+    internalRpcSecret: token
+  });
+
+  const first = reconcile("intent-1");
+  const duplicate = reconcile("intent-1");
+  const independent = reconcile("intent-2");
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(calls.slice().sort(), ["intent-1", "intent-2"]);
+  releases.get("intent-1")();
+  releases.get("intent-2")();
+  const [firstResult, duplicateResult, independentResult] = await Promise.all([first, duplicate, independent]);
+  assert.deepEqual(firstResult, duplicateResult);
+  assert.equal(firstResult.intentId, "intent-1");
+  assert.equal(independentResult.intentId, "intent-2");
 });

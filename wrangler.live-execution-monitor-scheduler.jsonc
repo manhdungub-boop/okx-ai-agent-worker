@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "okx-live-execution-monitor-scheduler",
+  "main": "src/okx-live-execution-monitor-scheduler.js",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "PREVIEW_URL": "https://fix-final-integrated-live-rea-okx-ai-agent-live-monitor-sandbox.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron"
+  }
+}

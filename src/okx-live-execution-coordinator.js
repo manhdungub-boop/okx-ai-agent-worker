@@ -95,7 +95,7 @@ export function createOkxLiveExecutionCoordinator({
   async function submitApproved(input={}) {
     if(writeEnabled!==true) fail("LIVE_ORDER_WRITES_DISABLED");
     const freeze=await ledger.getFreeze();
-    if(!freeze || freeze.frozen===true) fail("LIVE_ACCOUNT_FROZEN");
+    if(!freeze || freeze.frozen!==false) fail("LIVE_ACCOUNT_FROZEN");
     if(typeof input.intentId!=="string"||!input.intentId.trim()||
         typeof input.fingerprint!=="string"||! /^[a-f0-9]{64}$/.test(input.fingerprint)) {
       fail("INVALID_SUBMISSION_REQUEST");

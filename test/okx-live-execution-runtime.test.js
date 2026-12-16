@@ -5,16 +5,30 @@ import { EXAMPLE_LIVE_FUTURES_POLICY } from "../src/okx-live-futures-risk-engine
 
 const names=["createExecutionIntent","approveExecutionIntent","rejectExecutionIntent","claimExecutionSubmission","recordExecutionSubmissionOutcome","recordExecutionReconciliation","freezeExecutionScope","deferExecutionReconciliation","recoverAbandonedExecutionSubmissions","listExecutionReconciliationCandidates","getExecutionIntent","getExecutionEvents","getExecutionReconciliations","getExecutionFreeze","activateExecutionOperatorKillSwitch","getExecutionRiskMetrics","getExecutionInitialEquityBaseline","recordExecutionInitialEquityBaseline","appendExecutionEquitySnapshot","getExecutionLatestEquitySnapshotAt","getExecutionNextReconciliationAt","getExecutionImportCheckpoint","commitExecutionPnlImportPage","backfillExecutionImportBaselineHighWater","getExecutionImportBaselineBackfillAudit","getExecutionStrategyImportStreams","getExecutionIncrementalRefreshState","beginExecutionIncrementalRefresh","commitExecutionIncrementalPnlRefreshPage"];
 function fixture({writeEnabled=false,freeze={frozen:false},getRiskWindow,timezone="Asia/Ho_Chi_Minh"}={}) {
- const stub={}; for(const name of names) stub[name]=async()=> name==="getExecutionFreeze"?freeze: name==="getExecutionStrategyImportStreams"?[]:null;
+ const stub={}; for(const name of names) stub[name]=async(...args)=> name==="getExecutionFreeze"?freeze: name==="getExecutionStrategyImportStreams"?[]: name==="recordExecutionReconciliation"?{status:"RPC_RECONCILED",intentId:args[0]?.intentId??"intent-1",observation:{source:"durable-object"}}:null;
  const accountClient={getAccountPositionRisk:async()=>({}),getPositions:async()=>({}),getAccountConfig:async()=>({}),getLeverageInfo:async()=>({}),getPendingOrders:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[]}),getOrderByClientId:async()=>({}),getOrderById:async()=>({}),getAlgoOrderByClientId:async()=>({}),getFillsHistory:async()=>[],getFundingBillsHistory:async()=>[]};
  const publicClient={getInstrument:async()=>({}),getMarketSnapshot:async()=>({}),getPositionTiers:async()=>({})};
- return createOkxLiveExecutionRuntime({mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:stub,accountClient,publicClient,policy:EXAMPLE_LIVE_FUTURES_POLICY,getRiskWindow,timezone,writeEnabled,clock:()=>1800000000000});
+ return createOkxLiveExecutionRuntime({mode:"live",accountScopeId:"okx-live-execution-preview-v1",reviewerLedgerStub:stub,internalRpcSecret:"A".repeat(43),accountClient,publicClient,policy:EXAMPLE_LIVE_FUTURES_POLICY,getRiskWindow,timezone,writeEnabled,clock:()=>1800000000000});
 }
 
 test("Live runtime assembles isolated read-only components and defaults to no order writes", async()=>{
  const runtime=fixture(); assert.equal(runtime.mode,"live"); assert.equal(runtime.writeEnabled,false);
  const status=await runtime.getStatus(); assert.equal(status.writeEnabled,false); assert.equal(status.orderRoutesEnabled,false); assert.equal(status.frozen,false);
  await assert.rejects(runtime.submitApproved({intentId:"i",fingerprint:"a".repeat(64)}),/LIVE_ORDER_WRITES_DISABLED/);
+});
+
+test("Live runtime delegates both reconciliation entry points to the authenticated Durable Object RPC", async()=>{
+ const runtime=fixture();
+ assert.equal(runtime.reconciler.mode,"live");
+ assert.equal(runtime.reconciler.readOnly,true);
+ const result=await runtime.reconcile("intent-1");
+ assert.equal(result.status,"RPC_RECONCILED");
+ assert.equal(result.intentId,"intent-1");
+ assert.deepEqual(result.observation,{source:"durable-object"});
+ const nestedResult=await runtime.reconciler.reconcileIntent("intent-2");
+ assert.equal(nestedResult.status,"RPC_RECONCILED");
+ assert.equal(nestedResult.intentId,"intent-2");
+ assert.deepEqual(nestedResult.observation,{source:"durable-object"});
 });
 
 test("Live runtime supplies a trusted Vietnam timezone risk window by default", async()=>{

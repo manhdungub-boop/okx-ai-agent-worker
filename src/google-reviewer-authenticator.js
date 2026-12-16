@@ -48,30 +48,61 @@ function createGoogleReviewerAuthenticator({
   }
   let cachedJwks = null;
   let cachedUntil = 0;
+  let jwksFetchPromise = null;
+  const unknownKidRefreshCooldownMs = 30000;
+  const maxUnknownKidRefreshEntries = 128;
+  const unknownKidRefreshAt = new Map();
+
+  async function fetchJwks(now) {
+    if (jwksFetchPromise) return jwksFetchPromise;
+    const pending = (async () => {
+      let response;
+      try {
+        response = await fetchImpl(GOOGLE_OIDC_JWKS_URI, {
+          method: "GET",
+          redirect: "manual",
+          headers: { accept: "application/json" }
+        });
+      } catch {
+        fail5("GOOGLE_JWKS_UNAVAILABLE");
+      }
+      if (!response || response.status !== 200 || response.ok !== true) fail5("GOOGLE_JWKS_UNAVAILABLE");
+      const contentType = response.headers?.get?.("content-type") ?? "";
+      if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) fail5("GOOGLE_JWKS_CONTENT_TYPE_INVALID");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!bytes.length || bytes.byteLength > MAX_JWKS_BYTES) fail5("GOOGLE_JWKS_SIZE_INVALID");
+      const parsed = parseObject(bytes);
+      if (!parsed || !Array.isArray(parsed.keys) || !parsed.keys.length) fail5("GOOGLE_JWKS_INVALID");
+      cachedJwks = parsed;
+      cachedUntil = now + jwksCacheTtlMs;
+      return cachedJwks;
+    })();
+    jwksFetchPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (jwksFetchPromise === pending) jwksFetchPromise = null;
+    }
+  }
   async function getJwks(now) {
     if (cachedJwks && now < cachedUntil) return cachedJwks;
-    let response;
-    try {
-      response = await fetchImpl(GOOGLE_OIDC_JWKS_URI, {
-        method: "GET",
-        redirect: "manual",
-        headers: { accept: "application/json" }
-      });
-    } catch {
-      fail5("GOOGLE_JWKS_UNAVAILABLE");
+    return fetchJwks(now);
+  }
+  async function refreshJwksForUnknownKid(now, kid) {
+    if (jwksFetchPromise) return jwksFetchPromise;
+    const lastRefreshAt = unknownKidRefreshAt.get(kid);
+    if (lastRefreshAt !== undefined && now - lastRefreshAt < unknownKidRefreshCooldownMs) {
+      return cachedJwks;
     }
-    if (!response || response.status !== 200 || response.ok !== true) fail5("GOOGLE_JWKS_UNAVAILABLE");
-    const contentType = response.headers?.get?.("content-type") ?? "";
-    if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) fail5("GOOGLE_JWKS_CONTENT_TYPE_INVALID");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.byteLength > MAX_JWKS_BYTES) fail5("GOOGLE_JWKS_SIZE_INVALID");
-    const parsed = parseObject(bytes);
-    if (!parsed || !Array.isArray(parsed.keys) || !parsed.keys.length) fail5("GOOGLE_JWKS_INVALID");
-    cachedJwks = parsed;
-    cachedUntil = now + jwksCacheTtlMs;
-    return cachedJwks;
+    unknownKidRefreshAt.delete(kid);
+    unknownKidRefreshAt.set(kid, now);
+    while (unknownKidRefreshAt.size > maxUnknownKidRefreshEntries) {
+      unknownKidRefreshAt.delete(unknownKidRefreshAt.keys().next().value);
+    }
+    return fetchJwks(now);
   }
   __name(getJwks, "getJwks");
+  __name(refreshJwksForUnknownKid, "refreshJwksForUnknownKid");
   return /* @__PURE__ */ __name(async function authenticateGoogleReviewer(request, { expectedNonce, diagnosticEmail } = {}) {
     if (expectedNonce !== void 0 && (typeof expectedNonce !== "string" || !/^[A-Za-z0-9._~-]{16,256}$/.test(expectedNonce))) return null;
     const authorization = request?.headers?.get?.("Authorization");
@@ -87,12 +118,19 @@ function createGoogleReviewerAuthenticator({
     if (!headerBytes || !claimsBytes || !signature) return null;
     const header = parseObject(headerBytes);
     const claims = parseObject(claimsBytes);
-    if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid || header.typ !== void 0 && header.typ !== "JWT" || Object.keys(header).some((key) => !["alg", "kid", "typ"].includes(key))) return null;
+    if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(header.kid) || header.typ !== void 0 && header.typ !== "JWT" || Object.keys(header).some((key) => !["alg", "kid", "typ"].includes(key))) return null;
     const nowMs = clock();
     if (!Number.isFinite(nowMs) || nowMs <= 0) fail5("INVALID_GOOGLE_OIDC_CLOCK");
     const now = Math.floor(nowMs / 1e3);
-    const jwks = await getJwks(nowMs);
-    const matching = jwks.keys.filter((key) => key?.kid === header.kid);
+    let jwks = await getJwks(nowMs);
+    let matching = jwks.keys.filter((key) => key?.kid === header.kid);
+    if (matching.length === 0) {
+      const refreshed = await refreshJwksForUnknownKid(nowMs, header.kid);
+      if (refreshed) {
+        jwks = refreshed;
+        matching = jwks.keys.filter((key) => key?.kid === header.kid);
+      }
+    }
     if (matching.length !== 1 || !validJwk(matching[0], header.kid)) return null;
     let publicKey;
     try {

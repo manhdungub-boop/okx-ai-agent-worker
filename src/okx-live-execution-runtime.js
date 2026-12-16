@@ -3,7 +3,6 @@ import { syncOkxLiveEquitySnapshot } from "./okx-live-equity-snapshot.js";
 import { syncOkxLivePnlHistory, syncOkxLivePnlHistoryIncremental } from "./okx-live-history-importer.js";
 import { createOkxLiveRiskStateProvider } from "./okx-live-risk-state-provider.js";
 import { createStrategyRiskMetricsProvider } from "./strategy-risk-metrics-provider.js";
-import { createOkxLiveOrderReconciler } from "./okx-live-order-reconciler.js";
 import { createOkxLiveExecutionCoordinator } from "./okx-live-execution-coordinator.js";
 import { createOkxLiveExecutionClient } from "./okx-live-execution-client.js";
 import { createOkxLiveRiskWindowProvider } from "./okx-live-risk-window-provider.js";
@@ -17,7 +16,7 @@ function fail(code) { throw new Error(code); }
  * writeEnabled=true, an approved policy, a Live signer and its authority.
  */
 export function createOkxLiveExecutionRuntime({
-  mode, accountScopeId, reviewerLedgerStub, accountClient, publicClient,
+  mode, accountScopeId, reviewerLedgerStub, internalRpcSecret, accountClient, publicClient,
   policy, getRiskWindow, timezone = "Asia/Ho_Chi_Minh",
   writeEnabled = false, signer, signerAuthority,
   fetchImpl = globalThis.fetch, cryptoProvider = globalThis.crypto,
@@ -40,7 +39,7 @@ export function createOkxLiveExecutionRuntime({
   const trustedRiskWindow = typeof getRiskWindow === "function"
     ? getRiskWindow
     : createOkxLiveRiskWindowProvider({ timezone, clock, maxSnapshotAgeMs });
-  const ledger = createOkxLiveExecutionLedgerAdapter(reviewerLedgerStub);
+  const ledger = createOkxLiveExecutionLedgerAdapter(reviewerLedgerStub, { internalRpcSecret });
   const getRiskMetrics = createStrategyRiskMetricsProvider({
     ledger,
     getRiskWindow: trustedRiskWindow,
@@ -58,8 +57,10 @@ export function createOkxLiveExecutionRuntime({
     syncEquitySnapshot: syncRiskStateEquitySnapshot,
     clock, maxAccountSnapshotAgeMs, maxMarketDataAgeMs, maxLeverage
   });
-  const reconciler = createOkxLiveOrderReconciler({
-    mode: "live", accountClient, ledger, getRiskState, clock
+  const reconciler = Object.freeze({
+    mode: "live",
+    readOnly: true,
+    reconcileIntent: intentId => ledger.recordReconciliation({ intentId })
   });
   const executionClient = writeEnabled === true ? createOkxLiveExecutionClient({
     mode: "live", writeEnabled: true, signer, signerAuthority, ledger,
@@ -109,6 +110,8 @@ export function createOkxLiveExecutionRuntime({
     approve: coordinator.approve,
     reject: coordinator.reject,
     submitApproved: coordinator.submitApproved,
-    reconcile: coordinator.reconcile
+    // The Durable Object owns the trusted reconciler and returns its complete
+    // result. Do not run a second Worker-side OKX read or overwrite its evidence.
+    reconcile: reconciler.reconcileIntent
   });
 }

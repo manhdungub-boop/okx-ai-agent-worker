@@ -121,7 +121,8 @@ test("requires both independent write flags and exact string values", () => {
   }), true);
 });
 
-test("rejects sparse holes in every approval allowlist", () => {
+
+test("rejects sparse holes in every Live approval allowlist", () => {
   for (const patch of [
     { allowedInstruments: Array(2) },
     { allowedMarginModes: Array(1) },

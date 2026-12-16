@@ -16,11 +16,11 @@ const riskState={mode:"live",source:"OKX_LIVE_RECONCILIATION",readOnly:true,reco
 const proposal={instrumentId:"BTC-USDT-SWAP",direction:"long",contracts:"1",entryPrice:"60000",
  markPrice:"1",stopLossPrice:"59000",takeProfitPrice:"63000",liquidationPrice:"57000",
  leverage:2,marketDataTimestamp:now-60000,marginMode:"isolated",orderType:"limit"};
-function fixture({marketSnapshot=market}={}){
+function fixture({marketSnapshot=market,freezeState={frozen:false}}={}){
  let counter=0;
  const cryptoProvider={randomUUID(){counter++;return "00000000-0000-4000-8000-"+String(counter).padStart(12,"0");}};
  const calls={ledger:[],approval:[],execution:[],reconcile:[]};
- const ledger={async getFreeze(){return {frozen:false};},async createIntent(input){calls.ledger.push(input);return {intentId:input.intentId,fingerprint:"a".repeat(64),state:"AWAITING_APPROVAL",expiresAt:input.expiresAt};}};
+ const ledger={async getFreeze(){return freezeState;},async createIntent(input){calls.ledger.push(input);return {intentId:input.intentId,fingerprint:"a".repeat(64),state:"AWAITING_APPROVAL",expiresAt:input.expiresAt};}};
  const coordinator=createOkxLiveExecutionCoordinator({
   mode:"live",accountScopeId:"live-scope",getRiskState:async()=>riskState,
   publicClient:{async getInstrument(){return instrument;},async getMarketSnapshot(){return marketSnapshot;},async getPositionTiers(){return positionTiers;}},
@@ -81,4 +81,13 @@ test("Live coordinator keeps writes disabled by default and blocks when ledger f
   await assert.rejects(disabled.submitApproved({intentId:"i",fingerprint:"a".repeat(64)}),/LIVE_ORDER_WRITES_DISABLED/);
   const frozen=createOkxLiveExecutionCoordinator({mode:"live",accountScopeId:"live-scope",getRiskState:async()=>riskState,publicClient:{getInstrument:async()=>instrument,getMarketSnapshot:async()=>market,getPositionTiers:async()=>positionTiers},getLeverageInfo:async()=>({mode:"live",readOnly:true,source:"OKX_LIVE_PRIVATE_READ",data:[{instId:"BTC-USDT-SWAP",mgnMode:"isolated",posSide:"net",lever:"2"}]}),ledger:{createIntent:async()=>({}),getFreeze:async()=>({frozen:true})},approvalGate:{approve:async()=>({}),reject:async()=>({})},executionClient:{submitApprovedIntent:async()=>({submitted:true})},reconciler:{reconcileIntent:async()=>({})},policy:EXAMPLE_LIVE_FUTURES_POLICY,writeEnabled:true,cryptoProvider:{randomUUID:()=>"00000000-0000-4000-8000-000000000001"},clock:()=>now});
   await assert.rejects(frozen.submitApproved({intentId:"i",fingerprint:"a".repeat(64)}),/LIVE_ACCOUNT_FROZEN/);
+});
+ 
+test("coordinator fails closed when the ledger freeze state is missing or ambiguous", async()=>{
+ const {coordinator,calls}=fixture({freezeState:{}});
+ await assert.rejects(
+  coordinator.submitApproved({intentId:"intent-1",fingerprint:"a".repeat(64)}),
+  /LIVE_ACCOUNT_FROZEN/
+ );
+ assert.equal(calls.execution.length,0);
 });
