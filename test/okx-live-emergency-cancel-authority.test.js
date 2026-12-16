@@ -26,7 +26,7 @@ test("Live reviewer Durable Object exposes no caller-snapshot cancellation RPCs 
     OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
     GOOGLE_LIVE_REVIEWER_SUBJECTS: "reviewer-subject"
   });
-  await instance.executionLedgerReady;
+  await instance.getExecutionFreeze();
   assert.ok(instance.executionLedger);
   for (const method of [
     "claimExecutionCancellation",
