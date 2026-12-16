@@ -8,7 +8,10 @@
   "triggers": {
     "crons": ["*/2 * * * *"]
   },
-  "vars": {
-    "PREVIEW_URL": "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/accounting/cron"
-  }
+  "services": [
+    {
+      "binding": "LIVE_ACCOUNTING_PREVIEW",
+      "service": "okx-ai-agent-preview"
+    }
+  ]
 }
