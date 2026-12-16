@@ -95,3 +95,11 @@ test("dedicated scheduler cadence stays inside the Live ledger five-minute PnL f
   assert.equal(config.preview_urls, false);
   assert.ok(2 * 60 * 1000 < 5 * 60 * 1000);
 });
+
+
+test("scheduler Wrangler source targets the stable shared Preview hostname", async () => {
+  const rawConfig = await readFile(new URL("../wrangler.live-accounting-scheduler.jsonc", import.meta.url), "utf8");
+  const config = JSON.parse(rawConfig);
+  assert.equal(config.vars?.PREVIEW_URL, canonicalUrl);
+  assert.equal(new URL(config.vars.PREVIEW_URL).hostname, "okx-ai-agent-preview.okx-ai-agent-preview.workers.dev");
+});
