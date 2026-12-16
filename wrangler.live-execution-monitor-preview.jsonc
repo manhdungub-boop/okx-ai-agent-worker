@@ -22,6 +22,12 @@
       }
     ]
   },
+  "exports": {
+    "OkxLiveReviewerLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
   "previews": {
     "vars": {
       "OKX_LIVE_REVIEWER_SCOPE_ID": "okx-live-reviewer-preview-v1",
