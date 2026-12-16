@@ -74,6 +74,7 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     #env;
     #trustedReconcilerFactory;
     #trustedReconcilerPromise;
+    #executionReconciliationInFlight = new Map();
 
     constructor(ctx, env) {
       super(ctx, env);
@@ -299,19 +300,33 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       if (typeof input?.intentId !== "string" || !input.intentId.trim() || input.intentId.length > 128) {
         fail("INVALID_INTENT_ID");
       }
-      const ledger = await this.#getExecutionLedger();
-      let reconciler;
+      const intentId = input.intentId;
+      const inFlight = this.#executionReconciliationInFlight.get(intentId);
+      if (inFlight) return inFlight;
+
+      const reconciliation = (async () => {
+        const ledger = await this.#getExecutionLedger();
+        let reconciler;
+        try {
+          reconciler = await this.#getTrustedExecutionReconciler();
+        } catch {
+          await ledger.freezeScope({ intentId, reason: "TRUSTED_RECONCILIATION_UNAVAILABLE", now: this.operationClock() });
+          fail("LIVE_TRUSTED_RECONCILIATION_UNAVAILABLE");
+        }
+        if (reconciler?.mode !== "live" || reconciler?.readOnly !== true || typeof reconciler.reconcileIntent !== "function") {
+          await ledger.freezeScope({ intentId, reason: "TRUSTED_RECONCILIATION_UNAVAILABLE", now: this.operationClock() });
+          fail("LIVE_TRUSTED_RECONCILER_REQUIRED");
+        }
+        return reconciler.reconcileIntent(intentId);
+      })();
+      this.#executionReconciliationInFlight.set(intentId, reconciliation);
       try {
-        reconciler = await this.#getTrustedExecutionReconciler();
-      } catch {
-        await ledger.freezeScope({ intentId: input.intentId, reason: "TRUSTED_RECONCILIATION_UNAVAILABLE", now: this.operationClock() });
-        fail("LIVE_TRUSTED_RECONCILIATION_UNAVAILABLE");
+        return await reconciliation;
+      } finally {
+        if (this.#executionReconciliationInFlight.get(intentId) === reconciliation) {
+          this.#executionReconciliationInFlight.delete(intentId);
+        }
       }
-      if (reconciler?.mode !== "live" || reconciler?.readOnly !== true || typeof reconciler.reconcileIntent !== "function") {
-        await ledger.freezeScope({ intentId: input.intentId, reason: "TRUSTED_RECONCILIATION_UNAVAILABLE", now: this.operationClock() });
-        fail("LIVE_TRUSTED_RECONCILER_REQUIRED");
-      }
-      return reconciler.reconcileIntent(input.intentId);
     }
     async freezeExecutionScope(input) { return (await this.#getExecutionLedger()).freezeScope(input); }
     async deferExecutionReconciliation(input = {}) {
