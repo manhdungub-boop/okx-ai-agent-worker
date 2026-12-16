@@ -40,15 +40,17 @@ test("Cron credential cannot authenticate the diagnostics route", async () => {
 test("diagnostics read only ledger getters while Cron remains disabled", async () => {
   const calls = [];
   const ledger = {
-    async getExecutionFreeze() { calls.push("freeze"); return { frozen: false, reason: null }; },
-    async getExecutionInitialEquityBaseline() { calls.push("baseline"); return null; },
-    async getExecutionNextReconciliationAt() { calls.push("next"); return null; },
-    async getExecutionStrategyImportStreams() {
-      calls.push("streams");
-      return [
-        { streamKey: "okx_live_fills:BTC-USDT-SWAP", complete: true },
-        { streamKey: "okx_live_fills:ETH-USDT-SWAP", complete: false }
-      ];
+    async getExecutionDiagnosticsSnapshot() {
+      calls.push("snapshot");
+      return {
+        freeze: { frozen: false, reason: null },
+        baseline: null,
+        nextReconciliationAt: null,
+        streams: [
+          { streamKey: "okx_live_fills:BTC-USDT-SWAP", complete: true },
+          { streamKey: "okx_live_fills:ETH-USDT-SWAP", complete: false }
+        ]
+      };
     }
   };
   const handle = createOkxLiveExecutionMonitorDiagnosticsHandler({
@@ -71,7 +73,7 @@ test("diagnostics read only ledger getters while Cron remains disabled", async (
       completedPnlStreams: 1
     }
   });
-  assert.deepEqual(calls.sort(), ["baseline", "freeze", "next", "streams"]);
+  assert.deepEqual(calls, ["snapshot"]);
 });
 
 test("diagnostics reject non-GET methods and never call the ledger", async () => {

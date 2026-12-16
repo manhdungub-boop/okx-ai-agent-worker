@@ -100,21 +100,8 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
       });
       this.executionApprovalAuthority = Object.freeze({ capability: "okx-live-execution-reviewer-boundary" });
       this.#executionCancellationAuthority = Object.freeze({ capability: "okx-live-emergency-cancellation-boundary" });
-      this.executionLedgerReady = this.ready.then(() => {
-        const executionScopeId = env?.OKX_LIVE_EXECUTION_SCOPE_ID;
-        if (executionScopeId === undefined || executionScopeId === null || executionScopeId === "") return null;
-        if (typeof executionScopeId !== "string" || !/^okx-live-execution-[a-z0-9-]{1,96}$/.test(executionScopeId)) {
-          fail("INVALID_LIVE_EXECUTION_SCOPE");
-        }
-        this.executionLedger = new OkxLiveExecutionLedger(ctx, {
-          scopeId: executionScopeId,
-          cryptoProvider: globalThis.crypto,
-          clock: operationClock,
-          approvalAuthority: this.executionApprovalAuthority,
-          cancellationAuthority: this.#executionCancellationAuthority
-        });
-        return this.executionLedger;
-      });
+      // Execution ledger initialization is lazy: diagnostics must not run DDL or migrations on cold start.
+      this.executionLedgerReady = null;
     }
 
     #transaction(callback, now = this.operationClock()) {
@@ -248,6 +235,23 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     }
 
     async #getExecutionLedger() {
+      if (!this.executionLedgerReady) {
+        this.executionLedgerReady = this.ready.then(() => {
+          const executionScopeId = this.#env?.OKX_LIVE_EXECUTION_SCOPE_ID;
+          if (executionScopeId === undefined || executionScopeId === null || executionScopeId === "") return null;
+          if (typeof executionScopeId !== "string" || !/^okx-live-execution-[a-z0-9-]{1,96}$/.test(executionScopeId)) {
+            fail("INVALID_LIVE_EXECUTION_SCOPE");
+          }
+          this.executionLedger = new OkxLiveExecutionLedger(this.ctx, {
+            scopeId: executionScopeId,
+            cryptoProvider: globalThis.crypto,
+            clock: this.operationClock,
+            approvalAuthority: this.executionApprovalAuthority,
+            cancellationAuthority: this.#executionCancellationAuthority
+          });
+          return this.executionLedger;
+        });
+      }
       const ledger = await this.executionLedgerReady;
       if (!ledger) fail("LIVE_EXECUTION_LEDGER_NOT_CONFIGURED");
       return ledger;
@@ -270,21 +274,21 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     async createExecutionIntent(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
       const { sessionSecret, ...safeInput } = input;
-      const ledger = await this.executionLedgerReady;
+      const ledger = await this.#getExecutionLedger();
       return ledger.createIntent({ ...safeInput, createdBy: reviewer });
     }
 
     async approveExecutionIntent(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
       const { sessionSecret, ...safeInput } = input;
-      const ledger = await this.executionLedgerReady;
+      const ledger = await this.#getExecutionLedger();
       return ledger.approveIntent({ ...safeInput, reviewer, authority: this.executionApprovalAuthority });
     }
 
     async rejectExecutionIntent(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);
       const { sessionSecret, ...safeInput } = input;
-      const ledger = await this.executionLedgerReady;
+      const ledger = await this.#getExecutionLedger();
       return ledger.rejectIntent({ ...safeInput, reviewer, authority: this.executionApprovalAuthority });
     }
 
@@ -349,6 +353,45 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
     async getExecutionIntent(intentId) { return (await this.#getExecutionLedger()).getIntent(intentId); }
     async getExecutionEvents(intentId) { return (await this.#getExecutionLedger()).getEvents(intentId); }
     async getExecutionReconciliations(intentId) { return (await this.#getExecutionLedger()).getReconciliations(intentId); }
+    getExecutionDiagnosticsSnapshot() {
+      const scopeId = this.#env?.OKX_LIVE_EXECUTION_SCOPE_ID;
+      if (scopeId !== "okx-live-execution-preview-v1") fail("INVALID_LIVE_EXECUTION_SCOPE");
+      const sql = this.ctx.storage.sql;
+      const now = this.operationClock();
+      if (!Number.isSafeInteger(now) || now <= 0) fail("INVALID_LEDGER_CLOCK");
+      const operatorStop = sql.exec(
+        "SELECT reason FROM okx_live_operator_kill_switch WHERE scope_id=?", scopeId
+      ).toArray()[0];
+      const freezeRow = sql.exec(
+        "SELECT frozen,reason FROM okx_live_execution_freeze WHERE scope_id=?", scopeId
+      ).toArray()[0];
+      const freeze = operatorStop
+        ? { frozen: true, reason: operatorStop.reason }
+        : { frozen: freezeRow?.frozen === 1, reason: freezeRow?.reason ?? null };
+      const baselineRow = sql.exec(
+        "SELECT baseline_id,occurred_at,equity_usdt,source,source_ref FROM okx_live_strategy_equity_baseline WHERE scope_id=?",
+        scopeId
+      ).toArray()[0];
+      const nextRow = sql.exec(
+        "SELECT MIN(CASE WHEN next_reconcile_at IS NULL THEN ? ELSE next_reconcile_at END) AS next_at FROM okx_live_execution_intents WHERE scope_id=? AND state IN (?,?,?,?,?,?,?,?,?) AND (state NOT IN (?,?,?) OR reserved_notional_usdt>0 OR COALESCE((SELECT json_extract(r.observation_json,'$.positionNotionalUsdt') FROM okx_live_execution_reconciliations r WHERE r.scope_id=okx_live_execution_intents.scope_id AND r.intent_id=okx_live_execution_intents.intent_id ORDER BY r.observed_at DESC,r.observation_id DESC LIMIT 1),0)>0 OR COALESCE((SELECT f.frozen FROM okx_live_execution_freeze f WHERE f.scope_id=okx_live_execution_intents.scope_id),0)=1 OR EXISTS(SELECT 1 FROM okx_live_execution_freeze_owners o WHERE o.scope_id=okx_live_execution_intents.scope_id AND o.intent_id=okx_live_execution_intents.intent_id)) AND (next_reconcile_at IS NOT NULL OR state<>?)",
+        now,scopeId,"SUBMITTING","UNKNOWN","ACKNOWLEDGED","PARTIALLY_FILLED","PARTIALLY_FILLED_UNPROTECTED",
+        "PROTECTION_FAILED","FILLED","CANCELED","REJECTED","FILLED","CANCELED","REJECTED","SUBMITTING"
+      ).toArray()[0];
+      const streams = sql.exec(
+        "SELECT stream_key,cursor_bill_id,complete,updated_at,pages_committed,rows_committed FROM okx_live_strategy_import_streams WHERE scope_id=? ORDER BY stream_key",
+        scopeId
+      ).toArray().map(row => ({
+        streamKey: row.stream_key, cursorBillId: row.cursor_bill_id, complete: row.complete === 1,
+        updatedAt: row.updated_at, pagesCommitted: row.pages_committed, rowsCommitted: row.rows_committed
+      }));
+      return {
+        freeze,
+        baseline: baselineRow ? { baselineId: baselineRow.baseline_id, occurredAt: baselineRow.occurred_at,
+          equityUsdt: baselineRow.equity_usdt, source: baselineRow.source, sourceRef: baselineRow.source_ref } : null,
+        nextReconciliationAt: nextRow?.next_at ?? null,
+        streams
+      };
+    }
     async getExecutionFreeze() { return (await this.#getExecutionLedger()).getFreeze(); }
     async activateExecutionOperatorKillSwitch(input = {}) {
       const reviewer = await this.#verifiedExecutionReviewer(input.sessionSecret);

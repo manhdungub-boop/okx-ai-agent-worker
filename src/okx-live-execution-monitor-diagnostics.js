@@ -49,22 +49,12 @@ export function createOkxLiveExecutionMonitorDiagnosticsHandler({ getLedger } = 
 
     try {
       const ledger = getLedger(env, context);
-      const requiredMethods = [
-        "getExecutionFreeze",
-        "getExecutionInitialEquityBaseline",
-        "getExecutionNextReconciliationAt",
-        "getExecutionStrategyImportStreams"
-      ];
-      if (!ledger || requiredMethods.some(name => typeof ledger[name] !== "function")) {
+      if (!ledger || typeof ledger.getExecutionDiagnosticsSnapshot !== "function") {
         throw new Error("LIVE_EXECUTION_LEDGER_READ_METHODS_REQUIRED");
       }
 
-      const [freeze, baseline, nextReconciliationAt, streams] = await Promise.all([
-        ledger.getExecutionFreeze(),
-        ledger.getExecutionInitialEquityBaseline(),
-        ledger.getExecutionNextReconciliationAt(),
-        ledger.getExecutionStrategyImportStreams()
-      ]);
+      const snapshot = await ledger.getExecutionDiagnosticsSnapshot();
+      const { freeze, baseline, nextReconciliationAt, streams } = snapshot ?? {};
       if (!freeze || typeof freeze.frozen !== "boolean" || !Array.isArray(streams)) {
         throw new Error("LIVE_EXECUTION_LEDGER_DIAGNOSTIC_SHAPE_INVALID");
       }

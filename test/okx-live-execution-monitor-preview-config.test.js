@@ -10,6 +10,7 @@ function parseJsonc(path) {
 
 const config = parseJsonc("../wrangler.live-execution-monitor-preview.jsonc");
 const sharedPreviewConfig = parseJsonc("../wrangler.jsonc");
+const previewEntrypoint = readFileSync(new URL("../src/okx-live-execution-monitor-preview.js", import.meta.url), "utf8");
 
 test("Live Monitor Preview binds to the shared Preview Worker's reviewer ledger", () => {
   assert.equal(config.name, "okx-ai-agent-live-monitor-sandbox");
@@ -38,4 +39,10 @@ test("Live Monitor Preview cannot run Cron or execute the approved risk policy",
   assert.equal(policy.notForExecution, true);
   assert.equal(policy.policy.maxConcurrentPositions, 1);
   assert.equal(policy.policy.maxLossPerTradeUsdt, 0.25);
+});
+
+test("actual Preview entrypoint dispatches authenticated read-only diagnostics", () => {
+  assert.match(previewEntrypoint, /createOkxLiveExecutionMonitorDiagnosticsHandler/);
+  assert.match(previewEntrypoint, /handleDiagnostics/);
+  assert.match(previewEntrypoint, /api\/internal\/live\/execution\/diagnostics/);
 });
