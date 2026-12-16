@@ -14,16 +14,16 @@
 ## Schedule and cost controls
 
 - Intended Cron: `*/2 * * * *` (every 2 minutes; Cloudflare Cron uses UTC). The Wrangler source declares this schedule, but a runtime check on 2026-12-16 found no installed Cron Trigger on `okx-live-accounting-scheduler`, `okx-ai-agent-preview`, or `okx-ai-agent-live-monitor-sandbox`. Do not describe the scheduler as active until the trigger is installed and verified in Cloudflare.
-- This consumes one of the five Cron Trigger slots available on Workers Free. The two-minute cadence is 720 scheduled invocations per day; it remains within the Workers Free daily request allowance under normal operation. No paid plan or paid third-party service is required.
-- The Live risk ledger rejects PnL streams older than five minutes (`maxPnlAgeMs=300000`). A two-minute cadence leaves a three-minute margin for scheduling and execution delays. If repeated failures let a stream exceed the five-minute freshness limit, risk metrics fail closed; stale PnL is never accepted.
+- This would consume one of the five Cron Trigger slots available on Workers Free. The two-minute cadence would be 720 scheduled invocations per day; it remains within the Workers Free daily request allowance under normal operation. No paid plan or paid third-party service is required.
+- The Live risk ledger rejects PnL streams older than five minutes (`maxPnlAgeMs=300000`). A two-minute cadence would leave a three-minute margin for scheduling and execution delays. If repeated failures let a stream exceed the five-minute freshness limit, risk metrics fail closed; stale PnL is never accepted.
 - The shared Preview Worker has no local Cron trigger. The dedicated external scheduler is the intended accounting refresh mechanism; it is separate from the monitor Cron flag. No Cron was attached to Production.
 - Wrangler source of truth: `wrangler.live-accounting-scheduler.jsonc`; the secret is provisioned separately with `wrangler secret put CRON_TOKEN` if redeployed through Wrangler.
 
 ## Validation
 
-- Internal Preview endpoint was invoked with the secret and returned HTTP 200, `status=OK`, `mode=live`, `readOnly=true`, `exchangeOrderWrites=false`, `completedPnlStreams=4`.
-- Missing bearer token returned HTTP 404.
-- The dedicated scheduler Worker has one `*/2 * * * *` schedule, one secret binding named `CRON_TOKEN`, and workers.dev/Preview URLs disabled.
+- Historical manual validation (date not represented in the current runtime snapshot) recorded an authenticated Preview endpoint response of HTTP 200, `status=OK`, `mode=live`, `readOnly=true`, `exchangeOrderWrites=false`, and `completedPnlStreams=4`. This proves only that a manual authenticated invocation succeeded at that time; it does not prove scheduled invocations are running now.
+- Historical validation recorded a missing bearer token returning HTTP 404.
+- Runtime inspection on 2026-12-16 confirmed that the dedicated scheduler Worker exists and has a `scheduled` handler plus a `CRON_TOKEN` secret binding, but its actual Cloudflare Cron Trigger list was empty. The shared Preview and monitor sandbox Cron Trigger lists were also empty. The Wrangler declaration is not evidence of an installed schedule.
 - Scheduler code contains no OKX credentials or exchange order calls.
 
 ## Explicit non-goals
