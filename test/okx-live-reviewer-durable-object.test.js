@@ -80,3 +80,41 @@ test("Live reviewer ledger does not accept a subject listed only for Demo", asyn
     idleExpiresAt: 1000 + 1800000
   }), /INVALID_LIVE_REVIEWER_SESSION/);
 });
+ 
+test("Live reconciliation coalesces concurrent requests per intent but permits different intents", async () => {
+  const token = "s".repeat(48);
+  const calls = [];
+  const releases = new Map();
+  const trustedFactory = () => ({
+    mode: "live",
+    readOnly: true,
+    async reconcileIntent(intentId) {
+      calls.push(intentId);
+      await new Promise(resolve => releases.set(intentId, resolve));
+      return { status: "RECONCILED", intentId };
+    }
+  });
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => 1000, trustedFactory);
+  const instance = new LiveLedger(contextFixture(), {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token
+  });
+  instance.executionLedgerReady = Promise.resolve({ freezeScope: async () => ({ frozen: true }) });
+  const reconcile = intentId => instance.recordExecutionReconciliation({
+    intentId,
+    internalRpcSecret: token
+  });
+
+  const first = reconcile("intent-1");
+  const duplicate = reconcile("intent-1");
+  const independent = reconcile("intent-2");
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(calls.slice().sort(), ["intent-1", "intent-2"]);
+  releases.get("intent-1")();
+  releases.get("intent-2")();
+  const [firstResult, duplicateResult, independentResult] = await Promise.all([first, duplicate, independent]);
+  assert.deepEqual(firstResult, duplicateResult);
+  assert.equal(firstResult.intentId, "intent-1");
+  assert.equal(independentResult.intentId, "intent-2");
+});
