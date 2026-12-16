@@ -48,9 +48,10 @@ function createGoogleReviewerAuthenticator({
   }
   let cachedJwks = null;
   let cachedUntil = 0;
-  let lastUnknownKidRefreshAt = Number.NEGATIVE_INFINITY;
   let jwksFetchPromise = null;
   const unknownKidRefreshCooldownMs = 30000;
+  const maxUnknownKidRefreshEntries = 128;
+  const unknownKidRefreshAt = new Map();
 
   async function fetchJwks(now) {
     if (jwksFetchPromise) return jwksFetchPromise;
@@ -87,19 +88,17 @@ function createGoogleReviewerAuthenticator({
     if (cachedJwks && now < cachedUntil) return cachedJwks;
     return fetchJwks(now);
   }
-  let unknownKidCooldownRetryUsed = false;
-  async function refreshJwksForUnknownKid(now) {
+  async function refreshJwksForUnknownKid(now, kid) {
     if (jwksFetchPromise) return jwksFetchPromise;
-    if (now - lastUnknownKidRefreshAt < unknownKidRefreshCooldownMs) {
-      // Permit one bounded second fetch during the cooldown. Google may have
-      // published the rotated key just after the first refresh returned its
-      // previous JWKS document; a callback retry must be able to observe it.
-      if (unknownKidCooldownRetryUsed) return cachedJwks;
-      unknownKidCooldownRetryUsed = true;
-    } else {
-      unknownKidCooldownRetryUsed = false;
+    const lastRefreshAt = unknownKidRefreshAt.get(kid);
+    if (lastRefreshAt !== undefined && now - lastRefreshAt < unknownKidRefreshCooldownMs) {
+      return cachedJwks;
     }
-    lastUnknownKidRefreshAt = now;
+    unknownKidRefreshAt.delete(kid);
+    unknownKidRefreshAt.set(kid, now);
+    while (unknownKidRefreshAt.size > maxUnknownKidRefreshEntries) {
+      unknownKidRefreshAt.delete(unknownKidRefreshAt.keys().next().value);
+    }
     return fetchJwks(now);
   }
   __name(getJwks, "getJwks");
@@ -119,14 +118,14 @@ function createGoogleReviewerAuthenticator({
     if (!headerBytes || !claimsBytes || !signature) return null;
     const header = parseObject(headerBytes);
     const claims = parseObject(claimsBytes);
-    if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid || header.typ !== void 0 && header.typ !== "JWT" || Object.keys(header).some((key) => !["alg", "kid", "typ"].includes(key))) return null;
+    if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(header.kid) || header.typ !== void 0 && header.typ !== "JWT" || Object.keys(header).some((key) => !["alg", "kid", "typ"].includes(key))) return null;
     const nowMs = clock();
     if (!Number.isFinite(nowMs) || nowMs <= 0) fail5("INVALID_GOOGLE_OIDC_CLOCK");
     const now = Math.floor(nowMs / 1e3);
     let jwks = await getJwks(nowMs);
     let matching = jwks.keys.filter((key) => key?.kid === header.kid);
     if (matching.length === 0) {
-      const refreshed = await refreshJwksForUnknownKid(nowMs);
+      const refreshed = await refreshJwksForUnknownKid(nowMs, header.kid);
       if (refreshed) {
         jwks = refreshed;
         matching = jwks.keys.filter((key) => key?.kid === header.kid);
