@@ -112,9 +112,20 @@ export async function runOkxLiveExecutionMonitorCron(
       const initialHistoryComplete = requiredStreams.every(streamKey =>
         existingStreams.some(item => item?.streamKey === streamKey && item.complete === true)
       );
-      const pnlResult = initialHistoryComplete
-        ? await runtime.syncPnlHistoryIncremental()
-        : await runtime.syncPnlHistory();
+      let pnlResult;
+      if (initialHistoryComplete) {
+        pnlResult = await runtime.syncPnlHistoryIncremental();
+      } else {
+        // A completed initial import establishes the high-water marks, but
+        // does not create the incremental-refresh records required by risk
+        // metrics. Run one bounded incremental pass before reconciliation.
+        const initialResult = await runtime.syncPnlHistory();
+        const initialComplete = Boolean(initialResult && initialResult.mode === "live" &&
+          initialResult.readOnly === true && initialResult.orderExecution === false &&
+          initialResult.complete === true);
+        if (!initialComplete) return false;
+        pnlResult = await runtime.syncPnlHistoryIncremental();
+      }
       return Boolean(pnlResult && pnlResult.mode === "live" && pnlResult.readOnly === true &&
         pnlResult.orderExecution === false && pnlResult.complete === true);
     }
