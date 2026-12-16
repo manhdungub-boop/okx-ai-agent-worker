@@ -164,27 +164,52 @@ test("verified Google subject passes human approval gate and forwards ID token f
  assert.equal(calls[0].idToken,jwt);
 });
 
-test("refreshes cached Google JWKS once for a rotated key id and rate-limits unknown-key refreshes",async()=>{
- const previous=await keys();
- const rotated=await keys();
- rotated.jwk.kid="google-preview-rotated-key";
- let currentJwks={keys:[previous.jwk]};
- const calls=[];
- const auth=createGoogleReviewerAuthenticator({
-  clientId,allowedSubjects:["google-reviewer-subject"],
-  fetchImpl:async(url,options)=>{calls.push({url,options});return response(currentJwks);},
-  cryptoProvider,clock:()=>now
- });
- assert.deepEqual(await auth(request(await token(previous.pair))),{
-  subject:"google-reviewer-subject",roles:["reviewer"]
- });
- currentJwks={keys:[rotated.jwk]};
- assert.deepEqual(await auth(request(await token(rotated.pair,{}, {kid:rotated.jwk.kid}))),{
-  subject:"google-reviewer-subject",roles:["reviewer"]
- });
- assert.equal(calls.length,2);
- const unknown=await keys();
- unknown.jwk.kid="google-preview-unknown-key";
- assert.equal(await auth(request(await token(unknown.pair,{}, {kid:unknown.jwk.kid}))),null);
- assert.equal(calls.length,2);
+test("refreshes cached Google JWKS for rotated keys and bounds cooldown retries",async()=>{
+  const previous=await keys();
+  const rotated=await keys();
+  rotated.jwk.kid="google-preview-rotated-key";
+  let currentJwks={keys:[previous.jwk]};
+  const calls=[];
+  const auth=createGoogleReviewerAuthenticator({
+   clientId,allowedSubjects:["google-reviewer-subject"],
+   fetchImpl:async(url,options)=>{calls.push({url,options});return response(currentJwks);},
+   cryptoProvider,clock:()=>now
+  });
+  assert.deepEqual(await auth(request(await token(previous.pair))),{
+   subject:"google-reviewer-subject",roles:["reviewer"]
+  });
+  currentJwks={keys:[rotated.jwk]};
+  assert.deepEqual(await auth(request(await token(rotated.pair,{}, {kid:rotated.jwk.kid}))),{
+   subject:"google-reviewer-subject",roles:["reviewer"]
+  });
+  assert.equal(calls.length,2);
+  const unknown=await keys();
+  unknown.jwk.kid="google-preview-unknown-key";
+  assert.equal(await auth(request(await token(unknown.pair,{}, {kid:unknown.jwk.kid}))),null);
+  assert.equal(calls.length,3);
+  const anotherUnknown=await keys();
+  anotherUnknown.jwk.kid="google-preview-another-unknown-key";
+  assert.equal(await auth(request(await token(anotherUnknown.pair,{}, {kid:anotherUnknown.jwk.kid}))),null);
+  assert.equal(calls.length,3);
+});
+
+test("retries a rotated Google key once when the first refresh races key publication",async()=>{
+  const previous=await keys();
+  const rotated=await keys();
+  rotated.jwk.kid="google-preview-raced-rotation";
+  let fetchCount=0;
+  const auth=createGoogleReviewerAuthenticator({
+   clientId,allowedSubjects:["google-reviewer-subject"],
+   fetchImpl:async()=>{
+    fetchCount++;
+    return response({keys:fetchCount<=2?[previous.jwk]:[rotated.jwk]});
+   },
+   cryptoProvider,clock:()=>now
+  });
+  const rotatedToken=await token(rotated.pair,{}, {kid:rotated.jwk.kid});
+  assert.equal(await auth(request(rotatedToken)),null);
+  assert.deepEqual(await auth(request(rotatedToken)),{
+   subject:"google-reviewer-subject",roles:["reviewer"]
+  });
+  assert.equal(fetchCount,3);
 });
