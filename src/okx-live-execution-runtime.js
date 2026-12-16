@@ -3,7 +3,6 @@ import { syncOkxLiveEquitySnapshot } from "./okx-live-equity-snapshot.js";
 import { syncOkxLivePnlHistory, syncOkxLivePnlHistoryIncremental } from "./okx-live-history-importer.js";
 import { createOkxLiveRiskStateProvider } from "./okx-live-risk-state-provider.js";
 import { createStrategyRiskMetricsProvider } from "./strategy-risk-metrics-provider.js";
-import { createOkxLiveOrderReconciler } from "./okx-live-order-reconciler.js";
 import { createOkxLiveExecutionCoordinator } from "./okx-live-execution-coordinator.js";
 import { createOkxLiveExecutionClient } from "./okx-live-execution-client.js";
 import { createOkxLiveRiskWindowProvider } from "./okx-live-risk-window-provider.js";
@@ -58,8 +57,10 @@ export function createOkxLiveExecutionRuntime({
     syncEquitySnapshot: syncRiskStateEquitySnapshot,
     clock, maxAccountSnapshotAgeMs, maxMarketDataAgeMs, maxLeverage
   });
-  const reconciler = createOkxLiveOrderReconciler({
-    mode: "live", accountClient, ledger, getRiskState, clock
+  const reconciler = Object.freeze({
+    mode: "live",
+    readOnly: true,
+    reconcileIntent: intentId => ledger.recordReconciliation({ intentId })
   });
   const executionClient = writeEnabled === true ? createOkxLiveExecutionClient({
     mode: "live", writeEnabled: true, signer, signerAuthority, ledger,
@@ -111,6 +112,6 @@ export function createOkxLiveExecutionRuntime({
     submitApproved: coordinator.submitApproved,
     // The Durable Object owns the trusted reconciler and returns its complete
     // result. Do not run a second Worker-side OKX read or overwrite its evidence.
-    reconcile: intentId => ledger.recordReconciliation({ intentId })
+    reconcile: reconciler.reconcileIntent
   });
 }
