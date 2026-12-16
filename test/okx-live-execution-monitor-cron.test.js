@@ -100,6 +100,40 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
   assert.equal(result.exchangeOrderWrites, false);
 });
 
+test("fresh isolated ledger completes initial history and incremental refresh before reconciliation", async () => {
+  const calls = [];
+  const result = await runOkxLiveExecutionMonitorCron(env, clock, {}, {
+    signerFactory: () => ({ mode: "live", readOnly: true, signGet: async () => ({}) }),
+    clientFactory: () => ({ mode: "live", readOnly: true }),
+    publicClientFactory: () => ({}),
+    runtimeFactory: () => ({
+      mode: "live", writeEnabled: false,
+      ledger: {
+        getStrategyImportStreams: async () => [],
+        listReconciliationCandidates: async () => [{ intentId: "intent-fresh-ledger" }],
+        recordReconciliation: async input => { calls.push(["record", input]); return { status: "RECONCILED" }; }
+      },
+      syncEquitySnapshot: async () => { calls.push(["equity-sync"]); return { appended: true }; },
+      syncPnlHistory: async () => {
+        calls.push(["initial-pnl-sync"]);
+        return { mode: "live", readOnly: true, orderExecution: false, complete: true };
+      },
+      syncPnlHistoryIncremental: async () => {
+        calls.push(["incremental-pnl-sync"]);
+        return { mode: "live", readOnly: true, orderExecution: false, complete: true };
+      },
+      reconciler: { mode: "live", readOnly: true }
+    })
+  });
+  assert.deepEqual(calls, [
+    ["equity-sync"], ["initial-pnl-sync"], ["incremental-pnl-sync"],
+    ["record", { intentId: "intent-fresh-ledger" }]
+  ]);
+  assert.equal(result.status, "RECONCILED");
+  assert.equal(result.checked, 1);
+  assert.equal(result.exchangeOrderWrites, false);
+});
+
 test("cron refuses reconciliation until the isolated ledger has a complete PnL history baseline", async () => {
   let monitorCalled = false;
   const result = await runOkxLiveExecutionMonitorCron(env, clock, {}, {
