@@ -98,11 +98,13 @@ test("fails closed on unsupported/cross-margin pending orders or an unpaginated 
 });
 
 test("validates account and market timestamps after all remote reads complete",async()=>{
- const c=clients({publicClient:{getMarketSnapshot:async id=>({
-  instrumentId:id,markPrice:61000,marketDataTimestamp:now+100
- })}});
+ let currentTime=now;
+ const c=clients({publicClient:{getMarketSnapshot:async id=>{
+  currentTime=now+200;
+  return {instrumentId:id,markPrice:61000,marketDataTimestamp:now+100};
+ }}});
  const state=await createOkxLiveRiskStateProvider({
-  mode:"live",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>now+200
+  mode:"live",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>currentTime
  })();
  assert.equal(state.reconciled,true);
  assert.equal(state.accountSnapshotTimestamp,now-1000);
@@ -116,13 +118,17 @@ test("rejects an account snapshot that becomes stale while market reads are in f
  await assert.rejects(()=>provider(),/ACCOUNT_POSITION_SNAPSHOT_STALE/);
 });
 test("validates pending-order market timestamps against the post-read clock",async()=>{
+ let currentTime=now;
  const order={instType:"SWAP",instId:"ETH-USDT-SWAP",tdMode:"isolated",posSide:"long",side:"buy",sz:"2",accFillSz:"0.5",px:"3000",lever:"2",ordType:"limit",state:"live",reduceOnly:"false",clOrdId:"pending-fresh-market"};
  const c=clients({
   accountClient:{getPendingOrders:async()=>({...pendingOrders,data:[order]})},
-  publicClient:{getMarketSnapshot:async id=>({instrumentId:id,markPrice:61000,marketDataTimestamp:now+100})}
+  publicClient:{getMarketSnapshot:async id=>{
+   currentTime=now+200;
+   return {instrumentId:id,markPrice:61000,marketDataTimestamp:now+100};
+  }}
  });
  const state=await createOkxLiveRiskStateProvider({
-  mode:"live",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>now+200
+  mode:"live",...c,getStrategyRiskMetrics:async()=>metrics,clock:()=>currentTime
  })();
  assert.equal(state.openOrders.length,1);
  assert.ok(Math.abs(state.openOrders[0].notionalUsdt-450)<1e-8);
