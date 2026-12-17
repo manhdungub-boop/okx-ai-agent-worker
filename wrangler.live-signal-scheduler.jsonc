@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "okx-live-signal-scheduler",
+  "main": "src/okx-live-signal-scheduler.js",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": ["*/2 * * * *"]
+  },
+  "services": [
+    {
+      "binding": "SIGNAL_PREVIEW",
+      "service": "okx-ai-agent-preview"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OKX_LIVE_SIGNAL_DEDUPE",
+      "id": "ed39f0f17844446795d34f06542472ef"
+    }
+  ],
+  "vars": {
+    "OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED": "false"
+  }
+}
