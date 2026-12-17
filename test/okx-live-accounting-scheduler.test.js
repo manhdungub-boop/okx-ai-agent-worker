@@ -47,12 +47,13 @@ test("scheduler fails closed without the private service binding or a strong tok
     runOkxLiveAccountingCronWorker({ CRON_TOKEN: token }, () => now),
     /LIVE_ACCOUNTING_CRON_CONFIG_INVALID/
   );
+  const directEnv = { CRON_TOKEN: token, LIVE_ACCOUNTING_PREVIEW: { fetch } };
   await assert.rejects(
-    runOkxLiveAccountingCronWorker(envWith(fetch), () => now, 0),
+    runOkxLiveAccountingCronWorker(directEnv, () => now, 0),
     /LIVE_ACCOUNTING_CRON_CONFIG_INVALID/
   );
   await assert.rejects(
-    runOkxLiveAccountingCronWorker({ ...envWith(fetch), CRON_TOKEN: "short" }, () => now),
+    runOkxLiveAccountingCronWorker({ ...directEnv, CRON_TOKEN: "short" }, () => now),
     /LIVE_ACCOUNTING_CRON_CONFIG_INVALID/
   );
   assert.equal(calls, 0);
