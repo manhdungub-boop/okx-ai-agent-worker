@@ -219,6 +219,14 @@ test("expired pending lease can be reclaimed, but the previous owner loses every
   }));
   assert.deepEqual(await claimResponse.json(), { claimed: true, state: "pending", claimId: newId });
 
+  const staleRelease = await coordinator.fetch(new Request("https://dedupe.internal/release", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "release", key, claimId: oldId })
+  }));
+  assert.equal((await staleRelease.json()).released, false);
+  assert.equal(data.get(key).state, "pending");
+  assert.equal(data.get(key).claimId, newId);
+
   const staleBegin = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ action: "begin_send", key, claimId: oldId, marketDataTimestamp: Date.now() })
@@ -235,10 +243,10 @@ test("expired pending lease can be reclaimed, but the previous owner loses every
   assert.equal(data.get(key).state, "sending");
   assert.equal(data.get(key).claimId, newId);
 
-  for (const action of ["sent", "uncertain"]) {
+  for (const action of ["sent", "uncertain", "rejected"]) {
     const response = await coordinator.fetch(new Request("https://dedupe.internal/" + action, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action, key, claimId: oldId })
+      body: JSON.stringify({ action, key, claimId: oldId, ...(action === "rejected" ? { retryAfterSeconds: 0 } : {}) })
     }));
     assert.equal((await response.json()).updated, false);
     assert.equal(data.get(key).state, "sending");
@@ -359,11 +367,11 @@ test("signal scheduler preserves an uncertain claim when Telegram delivery fails
   assert.equal([...fixture.data.values()][0].state, "uncertain");
 });
 
-test("Telegram server errors remain uncertain because non-delivery is not proven", async () => {
+test("Telegram gateway responses without a definitive API result remain uncertain", async () => {
   const fixture = envWith({
     telegramResponse: new Response(JSON.stringify({
-      ok: false, error_code: 500
-    }), { status: 500, headers: { "content-type": "application/json" } })
+      error: "Bad Gateway"
+    }), { status: 502, headers: { "content-type": "application/json" } })
   });
   await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
