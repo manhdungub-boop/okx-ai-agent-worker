@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runOkxLiveExecutionMonitorCron } from "../src/okx-live-execution-monitor-cron.js";
 import { createOkxLiveExecutionMonitorCronAuthHandler } from "../src/okx-live-execution-monitor-cron-auth.js";
+import { runOkxLiveExecutionMonitor } from "../src/okx-live-execution-monitor.js";
+import { runOkxLiveExecutionMonitorScheduler } from "../src/okx-live-execution-monitor-scheduler.js";
 
 const policy = {
   status: "APPROVED_FOR_PREVIEW_VALIDATION", enabled: false, approved: true,
@@ -23,6 +25,7 @@ const policy = {
 const env = {
   OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED: "true",
   OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+  OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: "T".repeat(48),
   OKX_LIVE_RISK_POLICY_JSON: JSON.stringify(policy),
   OKX_LIVE_READONLY_API_KEY: "test-readonly-key",
   OKX_LIVE_READONLY_SECRET_KEY: "test-readonly-secret",
@@ -58,13 +61,19 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
     },
     publicClientFactory: () => ({ marker: "public-read-only" }),
     runtimeFactory: options => {
-      calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger]);
+      calls.push(["runtime", options.writeEnabled, options.reviewerLedgerStub === ledger, options.internalRpcSecret === env.OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN]);
       return {
         mode: "live", writeEnabled: false,
-        ledger: { listReconciliationCandidates: async input => {
-          assert.equal(input.limit, 5);
-          return [{ intentId: "intent-1" }];
-        } },
+        ledger: {
+          listReconciliationCandidates: async input => {
+            assert.equal(input.limit, 5);
+            return [{ intentId: "intent-1" }];
+          },
+          recordReconciliation: async input => {
+            calls.push(["record", input]);
+            return { status: "RECONCILED", intentId: input.intentId };
+          }
+        },
         reconciler: { mode: "live", readOnly: true, reconcileIntent: async id => ({ status: "RECONCILED", intentId: id }) }
       };
     }
@@ -72,7 +81,8 @@ test("cron uses dedicated read-only credentials and processes bounded monitor", 
   assert.deepEqual(calls, [
     ["signer", "live", true, "test-readonly-key", "test-readonly-secret", "test-readonly-passphrase"],
     ["account-client", "live", true],
-    ["runtime", false, true]
+    ["runtime", false, true, true],
+    ["record", { intentId: "intent-1" }]
   ]);
   assert.equal(result.status, "RECONCILED");
   assert.equal(result.checked, 1);
@@ -146,6 +156,49 @@ test("cron auth fails closed when runner throws", async () => {
   const body = await response.json();
   assert.equal(body.error, "LIVE_EXECUTION_MONITOR_CRON_FAILED");
   assert.equal(JSON.stringify(body).includes("SECRET_VALUE"), false);
+});
+
+test("deferred equal-timestamp fill refresh propagates through monitor, Cron auth, and scheduler as unhealthy", async () => {
+  const secret = "q".repeat(48);
+  const runtime = {
+    mode: "live", writeEnabled: false,
+    ledger: {
+      listReconciliationCandidates: async () => [{ intentId: "intent-equal-uTime" }],
+      recordReconciliation: async ({ intentId }) => ({
+        status: "FILL_HISTORY_PENDING", intentId,
+        reason: "ORDER_FILL_HISTORY_REFRESHED"
+      }),
+      freezeScope: async () => ({ frozen: true })
+    }
+  };
+  const handler = createOkxLiveExecutionMonitorCronAuthHandler({
+    runCron: async () => runOkxLiveExecutionMonitor({
+      mode: "live", runtime, clock
+    })
+  });
+  const schedulerEnv = {
+    PREVIEW_URL: "https://okx-ai-agent-preview.okx-ai-agent-preview.workers.dev/api/internal/live/execution/reconcile/cron",
+    CRON_TOKEN: secret
+  };
+  await assert.rejects(
+    runOkxLiveExecutionMonitorScheduler(schedulerEnv, async (url, init) => {
+      const response = await handler(new Request(url, init), {
+        OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: secret,
+        OKX_LIVE_EXECUTION_MONITOR_CRON_ENABLED: "true",
+        OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1"
+      });
+      assert.equal(response.status, 503);
+      const body = await response.json();
+      assert.deepEqual(body, {
+        status: "ATTENTION_REQUIRED", mode: "live", readOnly: true,
+        exchangeOrderWrites: false, checked: 1, attentionRequired: true
+      });
+      return new Response(JSON.stringify(body), {
+        status: response.status, headers: { "content-type": "application/json" }
+      });
+    }),
+    /LIVE_EXECUTION_MONITOR_SCHEDULER_UNHEALTHY/
+  );
 });
 
 test("cron auth surfaces attention-required reconciliation as non-success", async () => {

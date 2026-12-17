@@ -12,8 +12,7 @@ export async function runOkxLiveExecutionMonitor({
  if(mode!=="live")fail("LIVE_MODE_REQUIRED");
  if(!runtime||runtime.mode!=="live"||runtime.writeEnabled!==false||
     !runtime.ledger||typeof runtime.ledger.listReconciliationCandidates!=="function"||
-    !runtime.reconciler||runtime.reconciler.mode!=="live"||runtime.reconciler.readOnly!==true||
-    typeof runtime.reconciler.reconcileIntent!=="function"||
+    typeof runtime.ledger.recordReconciliation!=="function"||
     typeof clock!=="function"||!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>10||
     !Number.isSafeInteger(submissionTimeoutMs)||submissionTimeoutMs<1000||submissionTimeoutMs>60000){
   fail("INVALID_LIVE_EXECUTION_MONITOR");
@@ -32,14 +31,24 @@ export async function runOkxLiveExecutionMonitor({
    continue;
   }
   try{
-   results.push(await runtime.reconciler.reconcileIntent(candidate.intentId));
+   results.push(await runtime.ledger.recordReconciliation({intentId:candidate.intentId}));
   }catch(error){
    if(firstFailure===null)firstFailure=error;
+   try{
+    // A failed or unauthenticated reconciliation must latch the execution scope.
+    // Freeze is intentionally one-way and uses the Durable Object's own clock.
+    await runtime.ledger.freezeScope({intentId:candidate.intentId,reason:"RECONCILIATION_FAILED"});
+   }catch(freezeError){
+    if(firstFailure===null)firstFailure=freezeError;
+   }
    results.push({status:"ATTENTION_REQUIRED",intentId:candidate.intentId,reason:"RECONCILIATION_EXCEPTION"});
   }
  }
  if(firstFailure!==null)throw firstFailure;
- const attention=results.some(result=>result?.status==="ATTENTION_REQUIRED");
+ // Only a completed, trusted reconciliation is healthy. Deferred or unresolved
+ // outcomes must surface as non-success so the authenticated Cron endpoint
+ // cannot report a healthy run while fills or order state remain unverified.
+ const attention=results.some(result=>result?.status!=="RECONCILED");
  return Object.freeze({
   status:attention?"ATTENTION_REQUIRED":results.length?"RECONCILED":"NOT_DUE",
   mode:"live",readOnly:true,exchangeOrderWrites:false,

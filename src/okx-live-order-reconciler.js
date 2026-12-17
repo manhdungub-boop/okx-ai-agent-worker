@@ -85,6 +85,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
   }
   if(!Number.isSafeInteger(cache.coverageStart)||cache.coverageStart>createdAt) fail("ORDER_FILL_HISTORY_COVERAGE_INCOMPLETE");
   let total="0";
+  let latestParentFillTimestamp=0;
   let parentFillAfterSnapshot=false;
   const relatedFills=[];
   for(const row of cache.rows) {
@@ -111,6 +112,7 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
       if(row.side!==order.side||row.posSide!==order.posSide||
           (row.clOrdId!==undefined&&row.clOrdId!==(order.clOrdId||proposal.clientOrderId))) fail("ORDER_FILL_HISTORY_IDENTITY_MISMATCH");
       total=addDecimal(total,row.fillSz);
+      latestParentFillTimestamp=Math.max(latestParentFillTimestamp,timestamp);
       if(timestamp>now||(Number.isSafeInteger(positionSnapshotTimestamp)&&timestamp>=positionSnapshotTimestamp)) {
         // Finish summing every identity-valid fill before reporting the race.
         // The refreshed order can then be compared with the complete history total.
@@ -121,11 +123,13 @@ async function verifyCumulativeFills({accountClient,order,proposal,now,historyCa
   if(parentFillAfterSnapshot) {
     const error=new Error("ORDER_FILL_HISTORY_FROM_FUTURE");
     error.historyFilledSize=total;
+    error.historyLatestFillTimestamp=latestParentFillTimestamp;
     throw error;
   }
   if(compareDecimal(total,order.accFillSz)!==0) {
     const error=new Error("ORDER_FILL_TOTAL_MISMATCH");
     error.historyFilledSize=total;
+    error.historyLatestFillTimestamp=latestParentFillTimestamp;
     throw error;
   }
   return Object.freeze({verified:true,filledSize:total,pages:cache.pages,relatedFills:Object.freeze(relatedFills)});
@@ -306,6 +310,36 @@ function protectionMatches(algo,proposal,positionContracts) {
 }
 
 /**
+ * Re-read a still-live attached OCO immediately before committing protection
+ * evidence. The original algo snapshot predates the fill-history scan and may
+ * no longer describe the protection attached to the current position.
+ */
+async function recheckLiveOcoProtectionBeforeCommit({
+  accountClient, initialAlgo, proposal, positionContracts,
+  riskSnapshotTimestamp, now
+}) {
+  const result=await accountClient.getAlgoOrderByClientId(proposal.algoClientOrderId);
+  if(!trusted(result,"OKX_LIVE_PRIVATE_READ")||result.data.length!==1) {
+    fail("OCO_PROTECTION_REFRESH_UNRESOLVED");
+  }
+  const current=result.data[0];
+  const initialCreatedAt=Number(initialAlgo?.cTime);
+  const initialUpdatedAt=Number(initialAlgo?.uTime);
+  const createdAt=Number(current?.cTime);
+  const updatedAt=Number(current?.uTime);
+  if(!current || !Number.isSafeInteger(initialCreatedAt)||initialCreatedAt<=0||
+      !Number.isSafeInteger(initialUpdatedAt)||initialUpdatedAt<initialCreatedAt||
+      !Number.isSafeInteger(createdAt)||createdAt!==initialCreatedAt||
+      !Number.isSafeInteger(updatedAt)||updatedAt<initialUpdatedAt||
+      updatedAt>=riskSnapshotTimestamp||updatedAt>now||
+      (initialAlgo?.algoId!==undefined&&current.algoId!==initialAlgo.algoId)||
+      !protectionMatches(current,proposal,positionContracts)) {
+    fail("OCO_PROTECTION_CHANGED_DURING_RECONCILIATION");
+  }
+  return Object.freeze({updatedAt});
+}
+
+/**
  * Read-only order lifecycle reconciler. It never places, cancels, amends, or
  * hedges orders. Missing/ambiguous observations retain reservations; failures
  * freeze the whole account scope. A flat position after fills is NOT treated
@@ -411,7 +445,7 @@ export function createOkxLiveOrderReconciler({
             const refreshed=refreshedResult.data[0];
             const refreshedCreatedAt=Number(refreshed.cTime),refreshedUpdatedAt=Number(refreshed.uTime);
             if(!Number.isSafeInteger(refreshedCreatedAt)||!Number.isSafeInteger(refreshedUpdatedAt)||
-                refreshedCreatedAt!==orderCreatedAt||refreshedUpdatedAt<=orderUpdatedAt||
+                refreshedCreatedAt!==orderCreatedAt||refreshedUpdatedAt<orderUpdatedAt||
                 refreshedUpdatedAt>clock()||refreshed.ordId!==order.ordId||
                 refreshed.clOrdId!==proposal.clientOrderId||refreshed.instId!==proposal.instrumentId||
                 refreshed.side!==order.side||refreshed.posSide!==order.posSide||
@@ -420,6 +454,10 @@ export function createOkxLiveOrderReconciler({
                 compareDecimal(refreshed.sz,order.sz)!==0||compareDecimal(refreshed.px,order.px)!==0||
                 compareDecimal(refreshed.accFillSz,order.accFillSz)<0) {
               fail("ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+            }
+            if(!Number.isSafeInteger(error?.historyLatestFillTimestamp)||
+                refreshedUpdatedAt<error.historyLatestFillTimestamp) {
+              fail("ORDER_FILL_REFRESH_PRECEDES_HISTORY");
             }
             mapOrderState(refreshed.state);
             const refreshedFilled=parseDecimal(refreshed.accFillSz,"EXCHANGE_FILL_SIZE_INVALID");
@@ -520,6 +558,12 @@ export function createOkxLiveOrderReconciler({
             compareDecimal(ocoChildren.activeRemaining,ocoChildren.residualContracts)===0
           : protectionMatches(algo,proposal,positionContracts)
       );
+      if(protectionVerified && !ocoChildren) {
+        await recheckLiveOcoProtectionBeforeCommit({
+          accountClient,initialAlgo:algo,proposal,positionContracts,
+          riskSnapshotTimestamp:riskState.accountSnapshotTimestamp,now:clock()
+        });
+      }
       const observation={
         verified:true,state,clOrdId:proposal.clientOrderId,observedAt:now,exchangeOrderUpdatedAt:orderUpdatedAt,accountSnapshotAt:riskState.accountSnapshotTimestamp,
         filledSize, ...(ocoChildren ? {ocoChildAttribution:ocoChildren} : {}),
@@ -531,7 +575,9 @@ export function createOkxLiveOrderReconciler({
       if(ocoChildren) {
         await recheckOcoChildrenBeforeCommit({accountClient,ocoChildren,algo,proposal,parentOrder:order,
           riskSnapshotTimestamp:riskState.accountSnapshotTimestamp,now:clock()});
-        // The final child reads may take long enough to age the position snapshot.
+      }
+      if(ocoChildren || protectionVerified) {
+        // Final OCO reads can take long enough to age the position snapshot.
         // Revalidate at commit time so the ledger cannot accept stale evidence.
         commitNow=clock();
         if(!Number.isSafeInteger(commitNow)||commitNow<now||

@@ -763,6 +763,39 @@ test("preserves an existing account freeze when a refresh does not explain the f
  assert.equal(calls.frozen.length,1);
 });
 
+test("accepts a same-millisecond refreshed order timestamp when cumulative fills and fill timestamp independently match",async()=>{
+ const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-1500)};
+ const refreshed={...initial,accFillSz:"0.5"};
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-tied",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.5",fillPx:"50000",ts:String(now-1500)}];
+ const {reconciler,calls}=setup({order:initial,orderRows:[[initial],[refreshed]],algo:[liveAlgo],fillsHistory:fills,
+  state:riskState({accountSnapshotTimestamp:now-1000})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"FILL_HISTORY_PENDING");
+ assert.equal(result.reason,"ORDER_FILL_HISTORY_REFRESHED");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,1);
+ assert.equal(calls.frozen.length,0);
+});
+
+test("rejects a refreshed order timestamp that predates the latest matching fill",async()=>{
+ const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-2000)};
+ const refreshed={...initial,accFillSz:"0.5",uTime:String(now-1000)};
+ const fills=[{instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"trade-later",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",
+  fillSz:"0.5",fillPx:"50000",ts:String(now-500)}];
+ const {reconciler,calls}=setup({order:initial,orderRows:[[initial],[refreshed]],algo:[liveAlgo],fillsHistory:fills,
+  state:riskState({accountSnapshotTimestamp:now-400})});
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
+ assert.equal(calls.orderLookups,2);
+ assert.equal(calls.deferred.length,0);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
 test("defers only when refreshed cumulative fills exactly match the newer history total",async()=>{
  const initial={...filledOrder,state:"partially_filled",accFillSz:"0.4",uTime:String(now-1500)};
  const refreshed={...initial,accFillSz:"0.5",uTime:String(now-500)};
@@ -835,7 +868,7 @@ test("freezes when a stale order still disagrees with independently fetched fill
  const {reconciler,calls}=setup({order:staleOrder,algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
  assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.recorded.length,0);
@@ -850,7 +883,7 @@ test("freezes a future-dated fill when the refreshed cumulative quantity does no
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[refreshedOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_PRECEDES_HISTORY");
  assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.frozen.length,1);
@@ -863,7 +896,7 @@ test("freezes a recent fill-history mismatch when the second parent-order read h
  const {reconciler,calls}=setup({order:filledOrder,orderRows:[[filledOrder],[filledOrder]],algo:[liveAlgo],fillsHistory:fills});
  const result=await reconciler.reconcileIntent("intent-1");
  assert.equal(result.status,"ATTENTION_REQUIRED");
- assert.equal(result.reason,"ORDER_FILL_REFRESH_IDENTITY_MISMATCH");
+ assert.equal(result.reason,"ORDER_FILL_REFRESH_DOES_NOT_EXPLAIN_MISMATCH");
  assert.equal(calls.orderLookups,2);
  assert.equal(calls.deferred.length,0);
  assert.equal(calls.frozen.length,1);
@@ -928,3 +961,42 @@ test("fails closed when the fill-history pagination budget is exhausted before r
  assert.equal(calls.recorded.length,0);
  assert.equal(calls.frozen.length,1);
 });
+
+
+test("freezes when unrelated same-side close and reopen fills preserve the expected residual quantity",async()=>{
+ const parent={instType:"SWAP",instId:proposal.instrumentId,billId:"9000",tradeId:"approved-parent-fill",
+  ordId:"123456",clOrdId:proposal.clientOrderId,side:"buy",posSide:"long",fillSz:"1",fillPx:"50000",ts:String(now-1999)};
+ const unrelatedReopen={instType:"SWAP",instId:proposal.instrumentId,billId:"10002",tradeId:"manual-reopen",
+  ordId:"777778",clOrdId:"manualReopen",side:"buy",posSide:"long",fillSz:"0.6",fillPx:"50000",ts:String(now-700)};
+ const unrelatedClose={instType:"SWAP",instId:proposal.instrumentId,billId:"10001",tradeId:"manual-close",
+  ordId:"777777",clOrdId:"manualClose",side:"sell",posSide:"long",fillSz:"0.6",fillPx:"50000",ts:String(now-750)};
+ const {reconciler,calls}=setup({order:filledOrder,algo:[liveAlgo],
+  fillsHistory:[unrelatedReopen,unrelatedClose,parent],
+  state:riskState({accountSnapshotTimestamp:now-1000,
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]})
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"POSITION_SNAPSHOT_PRECEDES_FILL_HISTORY");
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
+test("rechecks still-live OCO protection after fill history before recording reconciliation",async()=>{
+ const {reconciler,calls}=setup({
+  order:filledOrder,
+  algoReads:[[liveAlgo],[{...liveAlgo,state:"canceled",uTime:String(now)}]],
+  state:riskState({
+   openPositions:[{instrumentId:proposal.instrumentId,notionalUsdt:5,marginUsdt:2.5}],
+   positionRisk:[{instrumentId:proposal.instrumentId,side:"long",contracts:"1"}]
+  })
+ });
+ const result=await reconciler.reconcileIntent("intent-1");
+ assert.equal(result.status,"ATTENTION_REQUIRED");
+ assert.equal(result.reason,"OCO_PROTECTION_CHANGED_DURING_RECONCILIATION");
+ assert.equal(calls.algoLookups,2);
+ assert.equal(calls.recorded.length,0);
+ assert.equal(calls.frozen.length,1);
+});
+
