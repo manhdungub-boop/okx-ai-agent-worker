@@ -45,7 +45,7 @@ function envWith({ scanResponse, telegramResponse } = {}) {
   const sent = [];
   const { data, storage } = createStorage();
   const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
-  const stub = { fetch: request => coordinator.fetch(request) };
+  const stub = { fetch: (input, init) => coordinator.fetch(input instanceof Request ? input : new Request(input, init)) };
   return {
     sent, data, coordinator,
     env: {
