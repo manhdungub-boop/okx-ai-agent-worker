@@ -1,3 +1,5 @@
+export { OkxLiveSignalDedupeCoordinator } from "./okx-live-signal-dedupe.js";
+
 const PREVIEW_ORIGIN = "https://okx-ai-agent-preview.internal";
 const SIGNAL_PATH = "/api/internal/live/market/signals/cron";
 const DEDUPE_WINDOW_MS = 6 * 60 * 60 * 1000;
