@@ -130,6 +130,28 @@ test("Durable Object transaction allows exactly one winner across concurrent cla
 });
 
 
+test("Durable Object permits a fresh claim after a conclusive rejection retry window expires", async () => {
+  const key = "live-signal-v1:ETH-USDT-SWAP:WATCH_LONG_SETUP";
+  for (const retryAt of [Date.now() + 60000, Date.now() - 1]) {
+    const { data, storage } = createStorage();
+    const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+    data.set(key, {
+      state: "rejected", claimId, updatedAt: Date.now() - 120000, retryAt
+    });
+    const response = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "claim", key,
+        claimId: "88888888-8888-4888-8888-888888888888"
+      })
+    }));
+    const result = await response.json();
+    assert.equal(result.claimed, retryAt < Date.now());
+    if (result.claimed) assert.equal(data.get(key).state, "pending");
+    else assert.equal(data.get(key).state, "rejected");
+  }
+});
+
 test("Durable Object uses a rolling six-hour cooldown without epoch-bucket edge duplicates", async () => {
   const { data, storage } = createStorage();
   const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
