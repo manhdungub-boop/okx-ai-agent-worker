@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import signalScheduler, { runOkxLiveSignalCronWorker } from "../src/okx-live-signal-scheduler.js";
+
+const token = "c".repeat(48);
+const now = 1800000000000;
+const plan = {
+  status: "SCENARIO_ONLY", executionEligible: false,
+  entryPrice: 100, stopLoss: 90, takeProfit: 115,
+  contractSize: 0.01, notionalUsdt: 1,
+  estimatedTotalRiskUsdt: 0.12, rewardRisk: 1.5
+};
+const item = {
+  instrumentId: "BTC-USDT-SWAP", alert: "WATCH_LONG_SETUP",
+  riskPlan: plan, execution: { eligible: false, ordersSubmitted: false }
+};
+const payload = {
+  mode: "live", readOnly: true, authenticated: false,
+  ordersSubmitted: false, executionEnabled: false,
+  scannedAt: now, results: [item]
+};
+function envWith({ kv = new Map(), scanResponse, telegramResponse } = {}) {
+  const sent = [];
+  const writes = [];
+  const store = {
+    async get(key) { return kv.get(key) ?? null; },
+    async put(key, value, options) { kv.set(key, value); writes.push({ key, value, options }); }
+  };
+  return {
+    sent, writes, kv,
+    env: {
+      OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED: "true",
+      CRON_TOKEN: token,
+      OKX_LIVE_SIGNAL_TELEGRAM_BOT_TOKEN: "telegram-secret",
+      OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID: "123456",
+      OKX_LIVE_SIGNAL_DEDUPE: store,
+      SIGNAL_PREVIEW: { async fetch(request) {
+        assert.equal(request.method, "POST");
+        assert.equal(request.url, "https://okx-ai-agent-preview.internal/api/internal/live/market/signals/cron");
+        assert.equal(request.headers.get("authorization"), "Bearer " + token);
+        return scanResponse ?? new Response(JSON.stringify(payload), {
+          status: 200, headers: { "content-type": "application/json" }
+        });
+      } }
+    },
+    fetchImpl: async (url, init) => {
+      sent.push({ url, init, body: JSON.parse(init.body) });
+      return telegramResponse ?? new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+  };
+}
+
+test("signal scheduler is inert by default when disabled", async () => {
+  const result = await runOkxLiveSignalCronWorker({ OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED: "false" });
+  assert.deepEqual(result, { status: "DISABLED", alertsSent: 0, ordersSubmitted: false });
+});
+
+test("signal scheduler requires Telegram and KV configuration before scanning", async () => {
+  const fixture = envWith();
+  delete fixture.env.OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID;
+  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  }), /LIVE_SIGNAL_CRON_CONFIG_INVALID/);
+});
+
+test("signal scheduler sends a qualified read-only alert once and stores a six-hour dedupe key", async () => {
+  const fixture = envWith();
+  const result = await runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  });
+  assert.deepEqual(result, {
+    status: "OK", scannedAt: now, alertsSent: 1,
+    alertsSuppressed: 0, ordersSubmitted: false, executionEnabled: false
+  });
+  assert.equal(fixture.sent.length, 1);
+  assert.equal(fixture.sent[0].body.chat_id, "123456");
+  assert.match(fixture.sent[0].body.text, /KHÔNG tự đặt lệnh/);
+  assert.equal(fixture.writes.length, 1);
+  assert.equal(fixture.writes[0].options.expirationTtl, 21600);
+});
+
+test("signal scheduler suppresses an identical alert already present in KV", async () => {
+  const fixture = envWith();
+  const first = await runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  });
+  const second = await runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now + 120000
+  });
+  assert.equal(first.alertsSent, 1);
+  assert.equal(second.alertsSent, 0);
+  assert.equal(second.alertsSuppressed, 1);
+  assert.equal(fixture.sent.length, 1);
+});
+
+test("signal scheduler rejects non-read-only or stale scan responses", async () => {
+  const fixture = envWith({
+    scanResponse: new Response(JSON.stringify({ ...payload, executionEnabled: true }), { status: 200 })
+  });
+  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  }), /LIVE_SIGNAL_PREVIEW_RESPONSE_UNHEALTHY/);
+  const stale = envWith({
+    scanResponse: new Response(JSON.stringify({ ...payload, scannedAt: now - 60001 }), { status: 200 })
+  });
+  await assert.rejects(() => runOkxLiveSignalCronWorker(stale.env, {
+    fetchImpl: stale.fetchImpl, clock: () => now
+  }), /LIVE_SIGNAL_SCAN_TIMESTAMP_INVALID/);
+});
+
+test("signal scheduler rejects Telegram failures without marking the signal as delivered", async () => {
+  const fixture = envWith({
+    telegramResponse: new Response(JSON.stringify({ ok: false }), { status: 400 })
+  });
+  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  }), /LIVE_SIGNAL_TELEGRAM_SEND_FAILED/);
+  assert.equal(fixture.writes.length, 0);
+});
+
+test("signal scheduler configuration keeps its two-minute Cron disabled and Preview-only", async () => {
+  const raw = await readFile(new URL("../wrangler.live-signal-scheduler.jsonc", import.meta.url), "utf8");
+  const config = JSON.parse(raw);
+  assert.deepEqual(config.triggers?.crons, ["*/2 * * * *"]);
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.equal(config.vars?.OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED, "false");
+  assert.deepEqual(config.services, [{ binding: "SIGNAL_PREVIEW", service: "okx-ai-agent-preview" }]);
+  assert.deepEqual(config.kv_namespaces, [{
+    binding: "OKX_LIVE_SIGNAL_DEDUPE",
+    id: "ed39f0f17844446795d34f06542472ef"
+  }]);
+});
+
+test("scheduled handler logs only a sanitized failure code", async () => {
+  const messages = [];
+  const originalError = console.error;
+  console.error = (...args) => messages.push(args);
+  try {
+    await assert.rejects(() => signalScheduler.scheduled({}, {
+      OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED: "true"
+    }), /LIVE_SIGNAL_CRON_CONFIG_INVALID/);
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(messages, [["LIVE_SIGNAL_CRON_FAILED", { code: "LIVE_SIGNAL_CRON_CONFIG_INVALID" }]]);
+  assert.equal(JSON.stringify(messages).includes(token), false);
+});
