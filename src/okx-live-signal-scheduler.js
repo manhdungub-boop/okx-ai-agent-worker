@@ -151,8 +151,9 @@ export async function runOkxLiveSignalCronWorker(env, {
     const initialNow = clock();
     if (!hasFreshMarketData(item, initialNow)) continue;
 
-    const bucket = Math.floor(payload.scannedAt / DEDUPE_WINDOW_MS);
-    const dedupeKey = ["live-signal-v1", item.instrumentId, item.alert, bucket].join(":");
+    // A stable key gives a rolling six-hour cooldown rather than fixed epoch
+    // buckets, which could otherwise permit duplicate alerts at bucket edges.
+    const dedupeKey = ["live-signal-v1", item.instrumentId, item.alert].join(":");
     const claim = await dedupe("claim", dedupeKey, "LIVE_SIGNAL_DEDUPE_CLAIM_FAILED");
     if (claim?.claimed !== true) {
       alertsSuppressed += 1;
