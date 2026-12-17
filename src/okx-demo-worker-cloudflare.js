@@ -18,6 +18,7 @@ import { createOkxLiveExecutionMonitorCronAuthHandler } from "./okx-live-executi
 import { createOkxLiveAccountingCronAuthHandler } from "./okx-live-accounting-cron-auth.js";
 import { createOkxLiveAccountingAuthProbeHandler } from "./okx-live-accounting-auth-probe.js";
 import { createOkxLiveMarketSignalScanHandler } from "./okx-live-market-signal-scan.js";
+import { createOkxLiveMarketSignalCronAuthHandler } from "./okx-live-market-signal-cron-auth.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
@@ -167,6 +168,7 @@ async function handleLiveExecutionPreviewStatus(request, env) {
 
 const handleInternalLiveAccountingCron = createOkxLiveAccountingCronAuthHandler({ runCron: runOkxLiveAccountingCron });
 const handleInternalLiveAccountingAuthProbe = createOkxLiveAccountingAuthProbeHandler();
+const handleInternalLiveMarketSignalCron = createOkxLiveMarketSignalCronAuthHandler();
 const handleInternalLiveExecutionMonitorCron = createOkxLiveExecutionMonitorCronAuthHandler({
   runCron: env => runOkxLiveExecutionMonitorCron(env)
 });
@@ -186,6 +188,7 @@ const wrappedWorker = {
       });
     }
     if (url.pathname === "/api/internal/live/accounting/auth-probe") return handleInternalLiveAccountingAuthProbe(request, env);
+    if (url.pathname === "/api/internal/live/market/signals/cron") return handleInternalLiveMarketSignalCron(request, env);
     if (url.pathname === "/api/internal/live/accounting/cron") return handleInternalLiveAccountingCron(request, env);
     if (url.pathname === "/api/internal/live/execution/reconcile/cron") return handleInternalLiveExecutionMonitorCron(request, env);
     if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
