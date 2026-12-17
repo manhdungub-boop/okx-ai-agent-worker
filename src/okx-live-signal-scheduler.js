@@ -218,7 +218,14 @@ export async function runOkxLiveSignalCronWorker(env, {
       fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
     }
     if (!telegramResponse.ok || telegramBody?.ok !== true) {
-      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
+      // A parsed Telegram API rejection is conclusive: it did not accept the
+      // message. Preserve retry_after (e.g. HTTP 429) without treating it as
+      // an ambiguous delivery. Network/parse failures remain "uncertain".
+      const retryAfterSeconds = Number.isSafeInteger(telegramBody?.parameters?.retry_after)
+        ? Math.min(86400, Math.max(0, telegramBody.parameters.retry_after)) : 0;
+      await dedupe("rejected", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_REJECTION_FAILED", {
+        retryAfterSeconds
+      });
       fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
     }
 
