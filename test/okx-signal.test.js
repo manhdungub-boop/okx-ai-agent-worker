@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeOkxSpotSignal } from "../src/okx-signal.js";
+import { analyzeOkxSpotSignal, analyzeOkxSwapSignal } from "../src/okx-signal.js";
 
 const now = 1_800_000_000_000;
 function candles({ count = 60, interval = 300000, closeFn = i => 100 + i * 0.1, lastTs = now - interval } = {}) {
@@ -51,4 +51,19 @@ test("rejects malformed OHLC values, symbols and candle intervals", () => {
   assert.throws(() => analyzeOkxSpotSignal(malformed, "BTC-USDT", "5m", now), /INVALID_CANDLE_VALUES/);
   assert.throws(() => analyzeOkxSpotSignal(candles(), "BTC-USDT-SWAP", "5m", now), /INVALID_SPOT_INSTRUMENT/);
   assert.throws(() => analyzeOkxSpotSignal(candles(), "BTC-USDT", "7m", now), /INVALID_CANDLE_BAR/);
+});
+
+
+test("ATR(14) includes all 14 true ranges including the oldest range boundary", () => {
+  const input = candles({ count: 30, closeFn: () => 100 });
+  const ascending = input.data.slice().reverse();
+  for (let i = 0; i < ascending.length; i++) {
+    const range = i === ascending.length - 14 ? 160 : 20;
+    ascending[i][1] = "100";
+    ascending[i][2] = String(100 + range / 2);
+    ascending[i][3] = String(100 - range / 2);
+    ascending[i][4] = "100";
+  }
+  const result = analyzeOkxSwapSignal({ code: "0", data: ascending }, "BTC-USDT-SWAP", "5m", now);
+  assert.equal(result.indicators.atr14, 30);
 });
