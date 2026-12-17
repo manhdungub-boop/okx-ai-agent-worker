@@ -1,0 +1,1 @@
+Validation-only fixture for the current read-only scanner tree. No runtime behavior.
