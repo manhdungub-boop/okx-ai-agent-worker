@@ -66,7 +66,7 @@ function formatAlert(item, scannedAt) {
 /**
  * Isolated signal scheduler. No OKX credentials, account API, order routes or signer.
  * It scans through a private Preview service binding and sends Telegram alerts only
- * for fully-qualified read-only scenarios. KV stores alert fingerprints for dedupe.
+ * for fully-qualified read-only scenarios. A Durable Object serializes alert claims atomically.
  */
 export async function runOkxLiveSignalCronWorker(env, {
   fetchImpl = globalThis.fetch,
