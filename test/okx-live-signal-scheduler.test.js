@@ -137,7 +137,7 @@ test("Durable Object uses a rolling six-hour cooldown without epoch-bucket edge 
   data.set(key, { state: "sent", updatedAt: Date.now() - 6 * 60 * 60 * 1000 - 1 });
   const response = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "claim", key })
+    body: JSON.stringify({ action: "claim", key, claimId })
   }));
   const result = await response.json();
   assert.equal(result.claimed, true);
