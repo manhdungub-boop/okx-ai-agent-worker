@@ -1,10 +1,10 @@
 /**
  * Durable Object coordinator for atomic, fail-closed signal-alert deduplication.
- * One named object serializes claims across overlapping scheduler invocations.
- * A six-hour epoch bucket permits a new alert window without expiring an in-flight
- * claim; pending/uncertain states remain blocked rather than risking duplicates.
+ * One stable record per instrument/setup provides a true rolling six-hour window.
+ * Pending and uncertain deliveries never expire automatically.
  */
-const KEY_PATTERN = /^live-signal-v1:(BTC-USDT-SWAP|ETH-USDT-SWAP):WATCH_LONG_SETUP:[0-9]{1,16}$/;
+const KEY_PATTERN = /^live-signal-v1:(BTC-USDT-SWAP|ETH-USDT-SWAP):WATCH_LONG_SETUP$/;
+const DEDUPE_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 export class OkxLiveSignalDedupeCoordinator {
   constructor(ctx) {
@@ -29,22 +29,25 @@ export class OkxLiveSignalDedupeCoordinator {
       return Response.json({ error: "INVALID_DEDUPE_OPERATION" }, { status: 400 });
     }
 
-    // For SQLite-backed Durable Objects, Cloudflare documents direct ctx.storage
-    // operations inside transaction() as participating in that transaction.
-    // The txn argument is obsolete for the SQLite backend.
+    // SQLite-backed Durable Objects include direct ctx.storage operations in
+    // transaction(); the legacy txn argument is obsolete for this backend.
     const result = await this.ctx.storage.transaction(async () => {
       const current = await this.ctx.storage.get(key);
 
       if (action === "claim") {
-        if (current !== undefined) {
+        if (current?.state === "pending" || current?.state === "uncertain") {
           return { claimed: false, state: current.state };
+        }
+        if (current?.state === "sent" &&
+            (!Number.isFinite(current.updatedAt) ||
+             Date.now() - current.updatedAt < DEDUPE_WINDOW_MS)) {
+          return { claimed: false, state: "sent" };
         }
         await this.ctx.storage.put(key, { state: "pending", updatedAt: Date.now() });
         return { claimed: true, state: "pending" };
       }
 
       if (action === "release") {
-        // Only a pending claim may be released, and only when no message was sent.
         if (current?.state === "pending") {
           await this.ctx.storage.delete(key);
           return { released: true };
