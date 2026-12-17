@@ -14,7 +14,10 @@ function candlePayload(instId) {
 }
 function market(instId) {
   return { source: "OKX_PUBLIC_REST", authenticated: false, instrumentId: instId,
-    markPrice: 50500, lastPrice: 50500, bidPrice: 50499, askPrice: 50501, fundingRate: 0.0001,\n    contractValue: instId.startsWith("BTC") ? 0.01 : 0.1,\n    contractValueCurrency: instId.startsWith("BTC") ? "BTC" : "ETH",\n    lotSize: 0.01, minSize: 0.01, tickSize: instId.startsWith("BTC") ? 0.1 : 0.01,
+    markPrice: 50500, lastPrice: 50500, bidPrice: 50499, askPrice: 50501, fundingRate: 0.0001,
+    contractValue: instId.startsWith("BTC") ? 0.01 : 0.1,
+    contractValueCurrency: instId.startsWith("BTC") ? "BTC" : "ETH",
+    lotSize: 0.01, minSize: 0.01, tickSize: instId.startsWith("BTC") ? 0.1 : 0.01,
     marketDataTimestamp: now - 1000 };
 }
 
