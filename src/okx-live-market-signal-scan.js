@@ -18,7 +18,7 @@ export function createOkxLiveMarketSignalScanHandler({
     if (url.pathname !== "/api/live/market/signals") return null;
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
     const auth = await authenticateRequest(request);
-    if (!auth?.authenticated) return new Response(JSON.stringify({ error: "REVIEWER_AUTHENTICATION_REQUIRED" }), {
+    if (!auth || !Array.isArray(auth.roles) || !auth.roles.includes("reviewer")) return new Response(JSON.stringify({ error: "REVIEWER_AUTHENTICATION_REQUIRED" }), {
       status: 401, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
     });
     try {
