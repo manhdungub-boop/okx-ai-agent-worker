@@ -25,9 +25,10 @@ export class OkxLiveSignalDedupeCoordinator {
       return Response.json({ error: "INVALID_JSON" }, { status: 400 });
     }
 
-    const { action, key, claimId, marketDataTimestamp } = body ?? {};
+    const { action, key, claimId, marketDataTimestamp, retryAfterSeconds } = body ?? {};
     if (!KEY_PATTERN.test(key ?? "") ||
-        !["claim", "begin_send", "sent", "uncertain", "release"].includes(action) ||
+        !["claim", "begin_send", "sent", "uncertain", "rejected", "release"].includes(action) ||
+        (action === "rejected" && (!Number.isSafeInteger(retryAfterSeconds) || retryAfterSeconds < 0 || retryAfterSeconds > 86400)) ||
         !CLAIM_ID_PATTERN.test(claimId ?? "")) {
       return Response.json({ error: "INVALID_DEDUPE_OPERATION" }, { status: 400 });
     }
@@ -46,11 +47,17 @@ export class OkxLiveSignalDedupeCoordinator {
           return { claimed: true, state: "pending", claimId };
         }
         if (current?.state === "sent" &&
-            (!Number.isFinite(current.updatedAt) ||
+            (!Number.isFinite(current.updatedAt) || current.updatedAt > now ||
              now - current.updatedAt < DEDUPE_WINDOW_MS)) {
           return { claimed: false, state: "sent" };
         }
-        if (current !== undefined && current.state !== "sent") {
+        if (current?.state === "rejected") {
+          if (!Number.isSafeInteger(current.retryAt) || current.retryAt < 0) {
+            return { claimed: false, state: "rejected" };
+          }
+          if (now < current.retryAt) return { claimed: false, state: "rejected" };
+        }
+        if (current !== undefined && current.state !== "sent" && current.state !== "rejected") {
           return { claimed: false, state: current.state ?? "invalid" };
         }
         await this.ctx.storage.put(key, { state: "pending", claimId, createdAt: now, updatedAt: now });
@@ -83,6 +90,13 @@ export class OkxLiveSignalDedupeCoordinator {
 
       if (current.state !== "sending") {
         return { updated: false, state: current.state };
+      }
+      if (action === "rejected") {
+        const retryDelayMs = Math.max(60000, retryAfterSeconds * 1000);
+        await this.ctx.storage.put(key, {
+          state: "rejected", claimId, updatedAt: now, retryAt: now + retryDelayMs
+        });
+        return { updated: true, state: "rejected", retryAt: now + retryDelayMs };
       }
       await this.ctx.storage.put(key, { ...current, state: action, updatedAt: now });
       return { updated: true, state: action };
