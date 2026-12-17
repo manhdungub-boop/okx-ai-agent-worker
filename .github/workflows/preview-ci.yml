@@ -14,6 +14,7 @@ on:
       - "wrangler.jsonc"
       - "wrangler.live-execution-monitor-scheduler.jsonc"
       - "wrangler.live-accounting-scheduler.jsonc"
+      - "wrangler.live-signal-scheduler.jsonc"
       - "wrangler.live-execution-monitor-preview.jsonc"
       - ".github/workflows/preview-ci.yml"
   pull_request:
@@ -62,6 +63,8 @@ jobs:
         run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/scheduler-bundle --config wrangler.live-execution-monitor-scheduler.jsonc
       - name: Validate isolated Live accounting scheduler bundle (dry-run only)
         run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/live-accounting-scheduler-bundle --config wrangler.live-accounting-scheduler.jsonc
+      - name: Validate isolated Live signal scheduler bundle (dry-run only)
+        run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/live-signal-scheduler-bundle --config wrangler.live-signal-scheduler.jsonc
       - name: Validate isolated monitor Preview Worker bundle (dry-run only)
         run: npx --yes wrangler@4.173.0 deploy --dry-run --outdir dist/monitor-preview-bundle --config wrangler.live-execution-monitor-preview.jsonc
       - name: Upload Preview bundle artifact
@@ -72,6 +75,7 @@ jobs:
             dist/worker-bundle/
             dist/scheduler-bundle/
             dist/live-accounting-scheduler-bundle/
+            dist/live-signal-scheduler-bundle/
             dist/monitor-preview-bundle/
           if-no-files-found: error
           retention-days: 3
