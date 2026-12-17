@@ -173,6 +173,11 @@ test("Durable Object refuses invalid keys and never releases sent or uncertain c
     }));
     assert.equal((await released.json()).released, false);
     assert.equal(data.get(key).state, state);
+    const reclaim = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "claim", key, claimId: "44444444-4444-4444-8444-444444444444" })
+    }));
+    assert.equal((await reclaim.json()).claimed, false);
     await storage.delete(key);
   }
 });
