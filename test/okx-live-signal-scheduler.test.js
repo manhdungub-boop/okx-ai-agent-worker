@@ -117,7 +117,7 @@ test("signal scheduler suppresses an identical alert already present in KV", asy
     results: [{
       ...item,
       riskPlan: {
-        ...plan, entryPrice: 101, stopLoss: 90, takeProfit: 117,
+        ...plan, entryPrice: 101, stopLoss: 90, takeProfit: 118,
         notionalUsdt: 1.01, estimatedTotalRiskUsdt: 0.13
       }
     }]
