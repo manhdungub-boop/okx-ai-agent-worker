@@ -149,7 +149,7 @@ test("Durable Object refuses invalid keys and never releases sent or uncertain c
   const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
   const invalid = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "claim", key: "production:BTC" })
+    body: JSON.stringify({ action: "claim", key: "production:BTC", claimId })
   }));
   assert.equal(invalid.status, 400);
 
@@ -197,15 +197,13 @@ test("expired pending lease can be reclaimed, but the previous owner loses every
   }));
   assert.deepEqual(await claimResponse.json(), { claimed: true, state: "pending", claimId: newId });
 
-  for (const action of ["begin_send", "release", "sent", "uncertain"]) {
-    const response = await coordinator.fetch(new Request("https://dedupe.internal/" + action, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action, key, claimId: oldId })
-    }));
-    const result = await response.json();
-    const changed = action === "release" ? result.released : (action === "begin_send" ? result.started : result.updated);
-    assert.equal(changed, false);
-  }
+  const staleBegin = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "begin_send", key, claimId: oldId, marketDataTimestamp: Date.now() })
+  }));
+  assert.equal((await staleBegin.json()).started, false);
+  assert.equal(data.get(key).state, "pending");
+  assert.equal(data.get(key).claimId, newId);
 
   const started = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
     method: "POST", headers: { "content-type": "application/json" },
@@ -214,6 +212,16 @@ test("expired pending lease can be reclaimed, but the previous owner loses every
   assert.equal((await started.json()).started, true);
   assert.equal(data.get(key).state, "sending");
   assert.equal(data.get(key).claimId, newId);
+
+  for (const action of ["sent", "uncertain"]) {
+    const response = await coordinator.fetch(new Request("https://dedupe.internal/" + action, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, key, claimId: oldId })
+    }));
+    assert.equal((await response.json()).updated, false);
+    assert.equal(data.get(key).state, "sending");
+    assert.equal(data.get(key).claimId, newId);
+  }
 });
 
 test("fresh pending lease is not reclaimable and expired pending cannot begin sending", async () => {
@@ -327,6 +335,21 @@ test("signal scheduler preserves an uncertain claim when Telegram delivery fails
     fetchImpl: fixture.fetchImpl, clock: () => now
   }), /LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN/);
   assert.equal([...fixture.data.values()][0].state, "uncertain");
+});
+
+test("conclusive Telegram rejection is retryable and honors retry_after without marking delivery uncertain", async () => {
+  const fixture = envWith({
+    telegramResponse: new Response(JSON.stringify({
+      ok: false, error_code: 429, parameters: { retry_after: 120 }
+    }), { status: 429, headers: { "content-type": "application/json" } })
+  });
+  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  }), /LIVE_SIGNAL_TELEGRAM_SEND_FAILED/);
+  const record = [...fixture.data.values()][0];
+  assert.equal(record.state, "rejected");
+  assert.equal(record.retryAt, record.updatedAt + 120000);
+  assert.equal(fixture.sent.length, 1);
 });
 
 test("signal scheduler rejects non-read-only or stale scan responses", async () => {
