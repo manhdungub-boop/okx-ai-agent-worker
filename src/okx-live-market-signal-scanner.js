@@ -112,10 +112,6 @@ export function createOkxLiveMarketSignalScanner({
       fail("TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED");
     }
     const signal = analyzeOkxSwapSignal(candles, instrumentId, bar, now);
-    const alert = signal.signal === "BULLISH_SETUP" ? "WATCH_LONG_SETUP" :
-      signal.signal === "BEARISH_RISK" ? "DOWNTREND_RISK" :
-      signal.signal === "OVERBOUGHT_RISK" ? "OVERBOUGHT_WARNING" :
-      signal.signal === "OVERSOLD_WATCH" ? "OVERSOLD_WATCH" : "NO_SETUP";
     const riskPlan = signal.signal === "BULLISH_SETUP"
       ? buildOkxPreviewLongRiskPlan({
           entryPrice: market.askPrice, atr14: signal.indicators.atr14,
@@ -123,12 +119,17 @@ export function createOkxLiveMarketSignalScanner({
           minSize: market.minSize, tickSize: market.tickSize
         })
       : Object.freeze({ status: "NOT_APPLICABLE", code: "NO_CONFIRMED_BULLISH_SETUP" });
+    const alert = signal.signal === "BULLISH_SETUP"
+      ? (riskPlan.status === "SCENARIO_ONLY" ? "WATCH_LONG_SETUP" : "RISK_LIMIT_BLOCKED")
+      : signal.signal === "BEARISH_RISK" ? "DOWNTREND_RISK"
+      : signal.signal === "OVERBOUGHT_RISK" ? "OVERBOUGHT_WARNING"
+      : signal.signal === "OVERSOLD_WATCH" ? "OVERSOLD_WATCH" : "NO_SETUP";
     return Object.freeze({
       instrumentId, alert, signal, riskPlan,
       market: Object.freeze({
         markPrice: market.markPrice, lastPrice: market.lastPrice,
         bidPrice: market.bidPrice, askPrice: market.askPrice,
-        fundingRate: market.fundingRate, marketDataTimestamp: market.marketDataTimestamp,
+        fundingRate: market.fundingRate, marketDataTimestamp: market.marketDataTimestamp,\n        marketDataAgeMs: now - market.marketDataTimestamp,
         contractValue: market.contractValue, contractValueCurrency: market.contractValueCurrency,
         lotSize: market.lotSize, minSize: market.minSize, tickSize: market.tickSize
       }),
