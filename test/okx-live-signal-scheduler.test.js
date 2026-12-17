@@ -209,7 +209,7 @@ test("expired pending lease can be reclaimed, but the previous owner loses every
 
   const started = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "begin_send", key, claimId: newId })
+    body: JSON.stringify({ action: "begin_send", key, claimId: newId, marketDataTimestamp: Date.now() })
   }));
   assert.equal((await started.json()).started, true);
   assert.equal(data.get(key).state, "sending");
@@ -230,7 +230,7 @@ test("fresh pending lease is not reclaimable and expired pending cannot begin se
   data.set(key, { state: "pending", claimId, createdAt: Date.now() - 120000, updatedAt: Date.now() - 120000 });
   const expired = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "begin_send", key, claimId })
+    body: JSON.stringify({ action: "begin_send", key, claimId, marketDataTimestamp: Date.now() })
   }));
   assert.equal((await expired.json()).started, false);
   assert.equal(data.get(key).state, "pending");
