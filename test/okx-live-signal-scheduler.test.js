@@ -6,13 +6,15 @@ import signalScheduler, { runOkxLiveSignalCronWorker } from "../src/okx-live-sig
 const token = "c".repeat(48);
 const now = 1800000000000;
 const plan = {
-  status: "SCENARIO_ONLY", executionEligible: false,
+  status: "SCENARIO_ONLY", side: "long", entryType: "limit_reference",
+  executionEligible: false, marginMode: "isolated", leverageCap: 2,
   entryPrice: 100, stopLoss: 90, takeProfit: 115,
   contractSize: 0.01, notionalUsdt: 1,
   estimatedTotalRiskUsdt: 0.12, rewardRisk: 1.5
 };
 const item = {
   instrumentId: "BTC-USDT-SWAP", alert: "WATCH_LONG_SETUP",
+  signal: { signal: "BULLISH_SETUP" }, market: { marketDataAgeMs: 1000 },
   riskPlan: plan, execution: { eligible: false, ordersSubmitted: false }
 };
 const payload = {
@@ -80,6 +82,29 @@ test("signal scheduler sends a qualified read-only alert once and stores a six-h
   assert.match(fixture.sent[0].body.text, /KHÔNG tự đặt lệnh/);
   assert.equal(fixture.writes.length, 1);
   assert.equal(fixture.writes[0].options.expirationTtl, 21600);
+});
+
+test("signal scheduler refuses an alert if any approved instrument or risk cap is violated", async () => {
+  for (const changed of [
+    { instrumentId: "DOGE-USDT-SWAP" },
+    { riskPlan: { ...plan, notionalUsdt: 25.01 } },
+    { riskPlan: { ...plan, estimatedTotalRiskUsdt: 0.251 } },
+    { riskPlan: { ...plan, rewardRisk: 1.49 } },
+    { riskPlan: { ...plan, marginMode: "cross" } },
+    { signal: { signal: "BEARISH_RISK" } },
+    { market: { marketDataAgeMs: 30001 } }
+  ]) {
+    const fixture = envWith();
+    fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
+      ...payload, results: [{ ...item, ...changed }]
+    }), { status: 200 });
+    const result = await runOkxLiveSignalCronWorker(fixture.env, {
+      fetchImpl: fixture.fetchImpl, clock: () => now
+    });
+    assert.equal(result.alertsSent, 0);
+    assert.equal(fixture.sent.length, 0);
+    assert.equal(fixture.writes.length, 0);
+  }
 });
 
 test("signal scheduler suppresses an identical alert already present in KV", async () => {
