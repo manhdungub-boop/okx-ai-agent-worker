@@ -1,0 +1,1 @@
+Temporary validation-only file. This branch exists solely to trigger CI against the current Live signal scanner head. It does not change Worker behavior.
