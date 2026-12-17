@@ -58,9 +58,9 @@ export class OkxLiveSignalDedupeCoordinator {
       }
 
       if (!current || current.claimId !== claimId) {
-        return action === "release"
-          ? { released: false, state: current?.state ?? "missing" }
-          : { updated: false, state: current?.state ?? "missing" };
+        if (action === "release") return { released: false, state: current?.state ?? "missing" };
+        if (action === "begin_send") return { started: false, state: current?.state ?? "missing" };
+        return { updated: false, state: current?.state ?? "missing" };
       }
 
       if (action === "release") {
