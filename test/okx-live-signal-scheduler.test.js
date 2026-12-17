@@ -5,7 +5,7 @@ import signalScheduler, { runOkxLiveSignalCronWorker } from "../src/okx-live-sig
 import { OkxLiveSignalDedupeCoordinator } from "../src/okx-live-signal-dedupe.js";
 
 const token = "c".repeat(48);
-const now = 1800000000000;
+const now = Date.now();
 const claimId = "11111111-1111-4111-8111-111111111111";
 const plan = {
   status: "SCENARIO_ONLY", side: "long", entryType: "limit_reference",
@@ -161,7 +161,7 @@ test("Durable Object refuses invalid keys and never releases sent or uncertain c
     }));
     await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "begin_send", key, claimId })
+      body: JSON.stringify({ action: "begin_send", key, claimId, marketDataTimestamp: Date.now() })
     }));
     await coordinator.fetch(new Request("https://dedupe.internal/" + state, {
       method: "POST", headers: { "content-type": "application/json" },
@@ -231,6 +231,29 @@ test("fresh pending lease is not reclaimable and expired pending cannot begin se
   const expired = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ action: "begin_send", key, claimId })
+  }));
+  assert.equal((await expired.json()).started, false);
+  assert.equal(data.get(key).state, "pending");
+});
+
+
+test("Durable Object refuses begin_send when market data expired during the coordinator round trip", async () => {
+  const { data, storage } = createStorage();
+  const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+  const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP";
+  const currentClaimId = "55555555-5555-4555-8555-555555555555";
+  const claim = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "claim", key, claimId: currentClaimId })
+  }));
+  assert.equal((await claim.json()).claimed, true);
+
+  const expired = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      action: "begin_send", key, claimId: currentClaimId,
+      marketDataTimestamp: Date.now() - 30001
+    })
   }));
   assert.equal((await expired.json()).started, false);
   assert.equal(data.get(key).state, "pending");
