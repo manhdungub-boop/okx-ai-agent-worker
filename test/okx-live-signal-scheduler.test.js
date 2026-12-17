@@ -158,6 +158,8 @@ test("signal scheduler suppresses an identical alert already present in KV", asy
   const first = await runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
   });
+  // Simulate expiry of the short pending reservation; the six-hour sent marker must still suppress.
+  fixture.kv.delete("live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP:pending");
   fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
     ...payload,
     results: [{
