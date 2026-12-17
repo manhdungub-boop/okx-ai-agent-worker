@@ -14,15 +14,20 @@ function isFinitePositive(value) {
 
 function isQualifyingSignal(item) {
   const plan = item?.riskPlan;
-  return item?.alert === "WATCH_LONG_SETUP" &&
+  return ["BTC-USDT-SWAP", "ETH-USDT-SWAP"].includes(item?.instrumentId) &&
+    item?.alert === "WATCH_LONG_SETUP" &&
+    item?.signal?.signal === "BULLISH_SETUP" &&
+    item?.market?.marketDataAgeMs >= 0 && item.market.marketDataAgeMs <= 30000 &&
     plan?.status === "SCENARIO_ONLY" &&
+    plan?.side === "long" && plan?.entryType === "limit_reference" &&
     plan?.executionEligible === false &&
+    plan?.marginMode === "isolated" && plan?.leverageCap === 2 &&
     isFinitePositive(plan.entryPrice) &&
     isFinitePositive(plan.stopLoss) &&
     isFinitePositive(plan.takeProfit) &&
     isFinitePositive(plan.contractSize) &&
-    isFinitePositive(plan.notionalUsdt) &&
-    isFinitePositive(plan.estimatedTotalRiskUsdt) &&
+    isFinitePositive(plan.notionalUsdt) && plan.notionalUsdt <= 25 &&
+    isFinitePositive(plan.estimatedTotalRiskUsdt) && plan.estimatedTotalRiskUsdt <= 0.25 &&
     typeof plan.rewardRisk === "number" && Number.isFinite(plan.rewardRisk) &&
     plan.rewardRisk >= 1.5 &&
     item?.execution?.eligible === false &&
