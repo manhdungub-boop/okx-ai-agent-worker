@@ -59,11 +59,12 @@ test("scheduler fails closed without the private service binding or a strong tok
 });
 
 test("scheduler stops before accounting when the side-effect-free token probe fails", async () => {
-  let accountingCalls = 0;
+  let calls = 0;
   const env = {
     CRON_TOKEN: token,
     LIVE_ACCOUNTING_PREVIEW: {
       fetch: async request => {
+        calls++;
         assert.equal(request.url, "https://okx-ai-agent-preview.internal/api/internal/live/accounting/auth-probe");
         return new Response(null, { status: 404 });
       }
@@ -73,7 +74,7 @@ test("scheduler stops before accounting when the side-effect-free token probe fa
     runOkxLiveAccountingCronWorker(env, () => now),
     /LIVE_ACCOUNTING_CRON_AUTH_PROBE_FAILED/
   );
-  assert.equal(accountingCalls, 0);
+  assert.equal(calls, 1);
 });
 
 test("scheduler sends only a token-authenticated POST through the private Preview service binding", async () => {
