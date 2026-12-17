@@ -19,13 +19,15 @@ are independently satisfied.
   The message may or may not have been delivered.
 - `sent`: Telegram returned a successful response and the six-hour cooldown
   was committed.
+- `rejected`: Telegram returned an explicit Bot API rejection (`ok: false`)
+  with an HTTP 4xx status, proving the request was rejected. A fresh claim may
+  be made only after `retryAt`; the delay is at least 60 seconds and honors
+  Telegram `retry_after` up to 24 hours. This is the only automatic retry
+  exception. HTTP 5xx, proxy errors, malformed/contradictory responses, network
+  failures, and post-send state-update failures are not conclusive rejections.
 - `uncertain`: delivery could not be determined, or a post-send state update
-  failed. A duplicate must not be sent automatically.
-- `rejected`: Telegram returned a parsed, explicit API rejection. This proves
-  the message was not accepted; `retry_after` is honored up to 24 hours, with
-  a minimum 60-second delay. Once `retryAt` expires, the next scheduled
-  invocation may create a new owner-checked claim. This state is distinct from
-  `uncertain`, which remains blocked indefinitely.
+  failed. A duplicate must not be sent automatically; this state remains
+  blocked indefinitely in V1.
 
 ## Mandatory operator response
 
@@ -43,12 +45,12 @@ are independently satisfied.
    the state merely to make the scheduler run again.
 5. If the alert is not visible, but delivery cannot be conclusively disproved,
    leave `sending`/`uncertain` blocked. Absence from a partial chat view is
-   not proof of non-delivery.
-6. A `rejected` record is retried automatically only after its validated
-   `retryAt` deadline. Do not shorten that delay or manually alter the record.
-   Do not edit Durable Object storage directly, delete the object, change its
-   key, or invent a replacement claim. V1 has no operator reset endpoint and
-   no automated recovery for `sending` or `uncertain`.
+   not proof of non-delivery. Do not manually convert these states to
+   `rejected`; that state is reserved for a parsed Telegram Bot API `ok: false`
+   response paired with an HTTP 4xx status.
+6. Do not edit Durable Object storage directly, delete the object, change its
+   key, or invent a replacement claim. V1 has no supported operator reset
+   endpoint and no automated recovery for `sending` or `uncertain`.
 7. Any future recovery mechanism must be a separately reviewed change with
    authenticated operator authorization, immutable audit evidence, ownership
    checks, and tests proving that stale claimants cannot send or finalize. It
@@ -57,13 +59,11 @@ are independently satisfied.
 
 ## Release gate
 
-V1 recovery is deliberately fail-closed. Explicit, parsed Telegram API
-rejections are retryable only after their bounded `retryAt` deadline;
-ambiguous `sending`/`uncertain` states have no supported reset path and
-remain blocked indefinitely. This limitation must be accepted explicitly in
-the release review before any scheduler deployment. If the operational owner
-requires operator reset or automatic recovery for ambiguous delivery, do not
-release V1; design and independently review that capability first.
+V1 recovery is deliberately fail-closed and manual. Because there is no safe,
+supported reset path for `sending`/`uncertain`, this limitation must be
+accepted explicitly in the release review before any scheduler deployment.
+If the operational owner requires automatic recovery or automatic retry, do
+not release V1; design and independently review that capability first.
 
 ## Explicit prohibitions
 
