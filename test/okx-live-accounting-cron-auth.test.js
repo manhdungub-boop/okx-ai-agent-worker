@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createOkxLiveAccountingCronAuthHandler } from "../src/okx-live-accounting-cron-auth.js";
+import { createOkxLiveAccountingAuthProbeHandler } from "../src/okx-live-accounting-auth-probe.js";
 import { runOkxLiveAccountingCronWorker } from "../src/okx-live-accounting-scheduler.js";
 
 const token = "a".repeat(48);
@@ -127,10 +128,20 @@ test("scheduler accepts the authenticated Cron wrapper's allowlisted fresh snaps
       accountPayload: { private: true }
     })
   });
+  const authProbeHandler = createOkxLiveAccountingAuthProbeHandler();
   const schedulerEnv = {
     CRON_TOKEN: token,
     LIVE_ACCOUNTING_PREVIEW: {
-      fetch: async internalRequest => authHandler(internalRequest, env)
+      fetch: async internalRequest => {
+        const path = new URL(internalRequest.url).pathname;
+        if (path === "/api/internal/live/accounting/auth-probe") {
+          return authProbeHandler(internalRequest, env);
+        }
+        if (path === "/api/internal/live/accounting/cron") {
+          return authHandler(internalRequest, env);
+        }
+        return new Response(null, { status: 404 });
+      }
     }
   };
   const result = await runOkxLiveAccountingCronWorker(schedulerEnv, () => now);

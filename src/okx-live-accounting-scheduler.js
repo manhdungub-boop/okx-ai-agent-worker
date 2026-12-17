@@ -1,3 +1,4 @@
+const PREVIEW_AUTH_PROBE_PATH = "/api/internal/live/accounting/auth-probe";
 const PREVIEW_ACCOUNTING_PATH = "/api/internal/live/accounting/cron";
 const PREVIEW_ACCOUNTING_ORIGIN = "https://okx-ai-agent-preview.internal";
 
@@ -20,6 +21,25 @@ export async function runOkxLiveAccountingCronWorker(env, clock = () => Date.now
       typeof clock !== "function" ||
       !Number.isSafeInteger(maxEquitySnapshotAgeMs) || maxEquitySnapshotAgeMs < 1) {
     fail("LIVE_ACCOUNTING_CRON_CONFIG_INVALID");
+  }
+
+  const authProbeRequest = new Request(PREVIEW_ACCOUNTING_ORIGIN + PREVIEW_AUTH_PROBE_PATH, {
+    method: "POST",
+    headers: { authorization: "Bearer " + env.CRON_TOKEN },
+    redirect: "manual"
+  });
+
+  let authProbeResponse;
+  try {
+    authProbeResponse = await service.fetch(authProbeRequest);
+  } catch {
+    fail("LIVE_ACCOUNTING_CRON_AUTH_PROBE_FETCH_FAILED");
+  }
+  if (authProbeResponse?.status !== 204) {
+    fail("LIVE_ACCOUNTING_CRON_AUTH_PROBE_FAILED", {
+      upstreamStatus: authProbeResponse?.status,
+      upstreamContentType: authProbeResponse?.headers?.get("content-type") || undefined
+    });
   }
 
   const request = new Request(PREVIEW_ACCOUNTING_ORIGIN + PREVIEW_ACCOUNTING_PATH, {
