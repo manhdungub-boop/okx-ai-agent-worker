@@ -112,6 +112,16 @@ test("signal scheduler suppresses an identical alert already present in KV", asy
   const first = await runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
   });
+  fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
+    ...payload,
+    results: [{
+      ...item,
+      riskPlan: {
+        ...plan, entryPrice: 101, stopLoss: 90, takeProfit: 117,
+        notionalUsdt: 1.01, estimatedTotalRiskUsdt: 0.13
+      }
+    }]
+  }), { status: 200 });
   const second = await runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
   });
