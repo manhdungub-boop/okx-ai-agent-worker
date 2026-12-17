@@ -6,6 +6,7 @@ import { OkxLiveSignalDedupeCoordinator } from "../src/okx-live-signal-dedupe.js
 
 const token = "c".repeat(48);
 const now = 1800000000000;
+const claimId = "11111111-1111-4111-8111-111111111111";
 const plan = {
   status: "SCENARIO_ONLY", side: "long", entryType: "limit_reference",
   executionEligible: false, marginMode: "isolated", leverageCap: 2,
@@ -117,11 +118,11 @@ test("Durable Object transaction allows exactly one winner across concurrent cla
   const { data, storage } = createStorage();
   const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
   const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP";
-  const request = () => coordinator.fetch(new Request("https://dedupe.internal/claim", {
+  const request = index => coordinator.fetch(new Request("https://dedupe.internal/claim", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "claim", key })
+    body: JSON.stringify({ action: "claim", key, claimId: "11111111-1111-4111-8111-" + String(index + 1).padStart(12, "0") })
   }));
-  const results = await Promise.all(Array.from({ length: 20 }, request));
+  const results = await Promise.all(Array.from({ length: 20 }, (_, index) => request(index)));
   const bodies = await Promise.all(results.map(response => response.json()));
   assert.equal(bodies.filter(body => body.claimed === true).length, 1);
   assert.equal(bodies.filter(body => body.claimed === false).length, 19);
@@ -158,18 +159,98 @@ test("Durable Object refuses invalid keys and never releases sent or uncertain c
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "claim", key })
     }));
+    await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "begin_send", key, claimId })
+    }));
     await coordinator.fetch(new Request("https://dedupe.internal/" + state, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: state, key })
+      body: JSON.stringify({ action: state, key, claimId })
     }));
     const released = await coordinator.fetch(new Request("https://dedupe.internal/release", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "release", key })
+      body: JSON.stringify({ action: "release", key, claimId })
     }));
     assert.equal((await released.json()).released, false);
     assert.equal(data.get(key).state, state);
     await storage.delete(key);
   }
+});
+
+
+test("expired pending lease can be reclaimed, but the previous owner loses every transition", async () => {
+  const { data, storage } = createStorage();
+  const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+  const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP";
+  const oldId = claimId;
+  const newId = "22222222-2222-4222-8222-222222222222";
+  data.set(key, { state: "pending", claimId: oldId, createdAt: Date.now() - 120001, updatedAt: Date.now() - 120001 });
+
+  const claimResponse = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "claim", key, claimId: newId })
+  }));
+  assert.deepEqual(await claimResponse.json(), { claimed: true, state: "pending", claimId: newId });
+
+  for (const action of ["begin_send", "release", "sent", "uncertain"]) {
+    const response = await coordinator.fetch(new Request("https://dedupe.internal/" + action, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, key, claimId: oldId })
+    }));
+    const result = await response.json();
+    const changed = action === "release" ? result.released : (action === "begin_send" ? result.started : result.updated);
+    assert.equal(changed, false);
+  }
+
+  const started = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "begin_send", key, claimId: newId })
+  }));
+  assert.equal((await started.json()).started, true);
+  assert.equal(data.get(key).state, "sending");
+  assert.equal(data.get(key).claimId, newId);
+});
+
+test("fresh pending lease is not reclaimable and expired pending cannot begin sending", async () => {
+  const { data, storage } = createStorage();
+  const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+  const key = "live-signal-v1:ETH-USDT-SWAP:WATCH_LONG_SETUP";
+  data.set(key, { state: "pending", claimId, createdAt: Date.now(), updatedAt: Date.now() });
+  const blocked = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "claim", key, claimId: "33333333-3333-4333-8333-333333333333" })
+  }));
+  assert.equal((await blocked.json()).claimed, false);
+
+  data.set(key, { state: "pending", claimId, createdAt: Date.now() - 120000, updatedAt: Date.now() - 120000 });
+  const expired = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "begin_send", key, claimId })
+  }));
+  assert.equal((await expired.json()).started, false);
+  assert.equal(data.get(key).state, "pending");
+});
+
+test("scheduler never calls Telegram when atomic begin_send is denied", async () => {
+  const fixture = envWith();
+  const originalGet = fixture.env.SIGNAL_DEDUPE_LOCK.get;
+  fixture.env.SIGNAL_DEDUPE_LOCK.get = id => {
+    const original = originalGet(id);
+    return {
+      fetch: async (input, init) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const body = await request.clone().json();
+        if (body.action === "begin_send") return Response.json({ started: false, state: "pending" });
+        return original.fetch(request);
+      }
+    };
+  };
+  const result = await runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  });
+  assert.equal(result.alertsSent, 0);
+  assert.equal(fixture.sent.length, 0);
+  assert.equal([...fixture.data.values()][0].state, "pending");
 });
 
 test("signal scheduler refuses an alert if an instrument or risk cap is violated", async () => {
