@@ -41,7 +41,7 @@ test("Live scanner reads only fresh public candles and snapshots for BTC and ETH
   assert.equal(calls.length, 4);
 });
 
-test("Live scanner rejects stale, authenticated, or wrong-instrument market data", async () => {
+test("Live scanner rejects stale and authenticated market data", async () => {
   const stale = createOkxLiveMarketSignalScanner({
     clock: () => now,
     publicClient: {
@@ -58,6 +58,26 @@ test("Live scanner rejects stale, authenticated, or wrong-instrument market data
     }
   });
   await assert.rejects(() => authenticated.scanInstrument("ETH-USDT-SWAP"), /TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED/);
+});
+
+test("Live scanner rejects mismatched instrument identities in candles and market snapshots", async () => {
+  const wrongCandles = createOkxLiveMarketSignalScanner({
+    clock: () => now,
+    publicClient: {
+      async getCandles() { return candlePayload("ETH-USDT-SWAP"); },
+      async getMarketSnapshot(instId) { return market(instId); }
+    }
+  });
+  await assert.rejects(() => wrongCandles.scanInstrument("BTC-USDT-SWAP"), /TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED/);
+
+  const wrongMarket = createOkxLiveMarketSignalScanner({
+    clock: () => now,
+    publicClient: {
+      async getCandles(instId) { return candlePayload(instId); },
+      async getMarketSnapshot() { return market("BTC-USDT-SWAP"); }
+    }
+  });
+  await assert.rejects(() => wrongMarket.scanInstrument("ETH-USDT-SWAP"), /TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED/);
 });
 
 test("Live scanner allowlists only BTC and ETH linear USDT swaps and exposes no execution methods", async () => {
@@ -79,6 +99,8 @@ test("Preview risk sizing uses contract value and enforces 0.25 USDT risk and 25
   assert.ok(plan.notionalUsdt <= 25);
   assert.ok(plan.estimatedTotalRiskUsdt <= 0.25);
   assert.ok(plan.rewardRisk >= 1.5);
+  assert.ok((plan.takeProfit - plan.entryPrice) * 0.01 >=
+    ((plan.entryPrice - plan.stopLoss) * 0.01 + plan.entryPrice * 0.01 * 0.002) * 1.5);
   assert.equal(plan.executionEligible, false);
 });
 
