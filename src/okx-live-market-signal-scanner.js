@@ -1,4 +1,4 @@
-import { analyzeOkxSwapSignal } from "./okx-signal.js";
+// CI validation copy of the isolated, read-only scanner branch.\nimport { analyzeOkxSwapSignal } from "./okx-signal.js";
 
 const INSTRUMENTS = Object.freeze(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
 const PREVIEW_RISK = Object.freeze({
