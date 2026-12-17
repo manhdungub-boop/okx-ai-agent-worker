@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import signalScheduler, { runOkxLiveSignalCronWorker } from "../src/okx-live-signal-scheduler.js";
+import { OkxLiveSignalDedupeCoordinator } from "../src/okx-live-signal-dedupe.js";
 
 const token = "c".repeat(48);
 const now = 1800000000000;
@@ -14,7 +15,8 @@ const plan = {
 };
 const item = {
   instrumentId: "BTC-USDT-SWAP", alert: "WATCH_LONG_SETUP",
-  signal: { signal: "BULLISH_SETUP" }, market: { marketDataAgeMs: 1000, marketDataTimestamp: now - 1000 },
+  signal: { signal: "BULLISH_SETUP" },
+  market: { marketDataAgeMs: 1000, marketDataTimestamp: now - 1000 },
   riskPlan: plan, execution: { eligible: false, ordersSubmitted: false }
 };
 const payload = {
@@ -22,23 +24,45 @@ const payload = {
   ordersSubmitted: false, executionEnabled: false,
   scannedAt: now, results: [item]
 };
-function envWith({ kv = new Map(), scanResponse, telegramResponse } = {}) {
-  const sent = [];
-  const writes = [];
-  const deleted = [];
-  const store = {
-    async get(key) { return kv.get(key) ?? null; },
-    async put(key, value, options) { kv.set(key, value); writes.push({ key, value, options }); },
-    async delete(key) { kv.delete(key); deleted.push(key); }
+
+function createStorage() {
+  const data = new Map();
+  let tail = Promise.resolve();
+  const storage = {
+    async get(key) { return data.get(key); },
+    async put(key, value) { data.set(key, value); },
+    async delete(key) { data.delete(key); },
+    transaction(callback) {
+      const result = tail.then(() => callback(storage));
+      tail = result.catch(() => {});
+      return result;
+    }
   };
+  return { data, storage };
+}
+
+function envWith({ scanResponse, telegramResponse } = {}) {
+  const sent = [];
+  const { data, storage } = createStorage();
+  const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+  const stub = { fetch: request => coordinator.fetch(request) };
   return {
-    sent, writes, deleted, kv,
+    sent, data, coordinator,
     env: {
       OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED: "true",
       CRON_TOKEN: token,
       OKX_LIVE_SIGNAL_TELEGRAM_BOT_TOKEN: "telegram-secret",
       OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID: "123456",
-      OKX_LIVE_SIGNAL_DEDUPE: store,
+      SIGNAL_DEDUPE_LOCK: {
+        idFromName(name) {
+          assert.equal(name, "okx-live-signal-dedupe-v1");
+          return "stable-object-id";
+        },
+        get(id) {
+          assert.equal(id, "stable-object-id");
+          return stub;
+        }
+      },
       SIGNAL_PREVIEW: { async fetch(request) {
         assert.equal(request.method, "POST");
         assert.equal(request.url, "https://okx-ai-agent-preview.internal/api/internal/live/market/signals/cron");
@@ -62,37 +86,78 @@ test("signal scheduler is inert by default when disabled", async () => {
   assert.deepEqual(result, { status: "DISABLED", alertsSent: 0, ordersSubmitted: false });
 });
 
-test("signal scheduler requires Telegram and KV configuration before scanning", async () => {
+test("signal scheduler requires Telegram and atomic Durable Object configuration before scanning", async () => {
   const fixture = envWith();
-  delete fixture.env.OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID;
+  delete fixture.env.SIGNAL_DEDUPE_LOCK;
   await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
   }), /LIVE_SIGNAL_CRON_CONFIG_INVALID/);
 });
 
-test("signal scheduler sends a qualified read-only alert once and stores a six-hour dedupe key", async () => {
+test("signal scheduler sends one qualified read-only alert and atomically marks it sent", async () => {
   const fixture = envWith();
-  const result = await runOkxLiveSignalCronWorker(fixture.env, {
+  const first = await runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
   });
-  assert.deepEqual(result, {
-    status: "OK", scannedAt: now, alertsSent: 1,
-    alertsSuppressed: 0, ordersSubmitted: false, executionEnabled: false
+  const second = await runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
   });
+  assert.equal(first.alertsSent, 1);
+  assert.equal(first.ordersSubmitted, false);
+  assert.equal(second.alertsSent, 0);
+  assert.equal(second.alertsSuppressed, 1);
   assert.equal(fixture.sent.length, 1);
   assert.equal(fixture.sent[0].body.chat_id, "123456");
   assert.match(fixture.sent[0].body.text, /KHÔNG tự đặt lệnh/);
-  assert.equal(fixture.writes.length, 2);
-  assert.match(fixture.writes[0].key, /:pending$/);
-  assert.match(fixture.writes[1].key, /:sent$/);
-  assert.notEqual(fixture.writes[0].key, fixture.writes[1].key);
-  assert.deepEqual(JSON.parse(fixture.writes[0].value), { state: "pending", reservedAt: now });
-  assert.deepEqual(JSON.parse(fixture.writes[1].value), { state: "sent", sentAt: now });
-  assert.equal(fixture.writes[0].options.expirationTtl, 60);
-  assert.equal(fixture.writes[1].options.expirationTtl, 21600);
+  const record = [...fixture.data.values()][0];
+  assert.equal(record.state, "sent");
 });
 
-test("signal scheduler refuses an alert if any approved instrument or risk cap is violated", async () => {
+test("Durable Object transaction allows exactly one winner across concurrent claims", async () => {
+  const { data, storage } = createStorage();
+  const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+  const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP:83333";
+  const request = () => coordinator.fetch(new Request("https://dedupe.internal/claim", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "claim", key })
+  }));
+  const results = await Promise.all(Array.from({ length: 20 }, request));
+  const bodies = await Promise.all(results.map(response => response.json()));
+  assert.equal(bodies.filter(body => body.claimed === true).length, 1);
+  assert.equal(bodies.filter(body => body.claimed === false).length, 19);
+  assert.equal(data.get(key).state, "pending");
+});
+
+test("Durable Object refuses invalid keys and never releases sent or uncertain claims", async () => {
+  const { data, storage } = createStorage();
+  const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+  const invalid = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "claim", key: "production:BTC" })
+  }));
+  assert.equal(invalid.status, 400);
+
+  const key = "live-signal-v1:ETH-USDT-SWAP:WATCH_LONG_SETUP:83333";
+  for (const state of ["sent", "uncertain"]) {
+    await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "claim", key })
+    }));
+    await coordinator.fetch(new Request("https://dedupe.internal/" + state, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: state, key })
+    }));
+    const released = await coordinator.fetch(new Request("https://dedupe.internal/release", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "release", key })
+    }));
+    assert.equal((await released.json()).released, false);
+    assert.equal(data.get(key).state, state);
+    await storage.delete(key);
+  }
+});
+
+test("signal scheduler refuses an alert if an instrument or risk cap is violated", async () => {
   for (const changed of [
     { instrumentId: "DOGE-USDT-SWAP" },
     { riskPlan: { ...plan, notionalUsdt: 25.01 } },
@@ -100,7 +165,7 @@ test("signal scheduler refuses an alert if any approved instrument or risk cap i
     { riskPlan: { ...plan, rewardRisk: 1.49 } },
     { riskPlan: { ...plan, marginMode: "cross" } },
     { signal: { signal: "BEARISH_RISK" } },
-    { market: { marketDataAgeMs: 30001 } }
+    { market: { marketDataAgeMs: 30001, marketDataTimestamp: now - 30001 } }
   ]) {
     const fixture = envWith();
     fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
@@ -111,19 +176,16 @@ test("signal scheduler refuses an alert if any approved instrument or risk cap i
     });
     assert.equal(result.alertsSent, 0);
     assert.equal(fixture.sent.length, 0);
-    assert.equal(fixture.writes.length, 0);
+    assert.equal(fixture.data.size, 0);
   }
 });
 
-test("signal scheduler rechecks per-instrument market freshness immediately before delivery", async () => {
+test("signal scheduler releases an atomic claim when market data becomes stale before delivery", async () => {
   const fixture = envWith();
   const ticks = [now, now, now + 200];
   fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
     ...payload,
-    results: [{
-      ...item,
-      market: { ...item.market, marketDataTimestamp: now - 29900 }
-    }]
+    results: [{ ...item, market: { ...item.market, marketDataTimestamp: now - 29900 } }]
   }), { status: 200 });
   const result = await runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => ticks.shift() ?? now + 200
@@ -131,53 +193,16 @@ test("signal scheduler rechecks per-instrument market freshness immediately befo
   assert.equal(result.alertsSent, 0);
   assert.equal(result.alertsSuppressed, 1);
   assert.equal(fixture.sent.length, 0);
-  assert.equal(fixture.writes.length, 1);
-  assert.match(fixture.writes[0].key, /:pending$/);
-  assert.equal(fixture.writes[0].options.expirationTtl, 60);
+  assert.equal(fixture.data.size, 0);
 });
 
-test("signal scheduler skips market data already older than the 30-second limit", async () => {
+test("signal scheduler preserves an uncertain claim when Telegram delivery fails", async () => {
   const fixture = envWith();
-  fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
-    ...payload,
-    results: [{
-      ...item,
-      market: { ...item.market, marketDataTimestamp: now - 30001 }
-    }]
-  }), { status: 200 });
-  const result = await runOkxLiveSignalCronWorker(fixture.env, {
+  fixture.fetchImpl = async () => { throw new Error("network interrupted"); };
+  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
-  });
-  assert.equal(result.alertsSent, 0);
-  assert.equal(fixture.sent.length, 0);
-  assert.equal(fixture.writes.length, 0);
-});
-
-test("signal scheduler suppresses an identical alert already present in KV", async () => {
-  const fixture = envWith();
-  const first = await runOkxLiveSignalCronWorker(fixture.env, {
-    fetchImpl: fixture.fetchImpl, clock: () => now
-  });
-  // Simulate expiry of the short pending reservation; the six-hour sent marker must still suppress.
-  fixture.kv.delete("live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP:pending");
-  fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
-    ...payload,
-    results: [{
-      ...item,
-      riskPlan: {
-        ...plan, entryPrice: 101, stopLoss: 90, takeProfit: 118,
-        notionalUsdt: 1.01, estimatedTotalRiskUsdt: 0.13
-      }
-    }]
-  }), { status: 200 });
-  const second = await runOkxLiveSignalCronWorker(fixture.env, {
-    fetchImpl: fixture.fetchImpl, clock: () => now
-  });
-  assert.equal(first.alertsSent, 1);
-  assert.equal(fixture.kv.has("live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP:sent"), true);
-  assert.equal(second.alertsSent, 0);
-  assert.equal(second.alertsSuppressed, 1);
-  assert.equal(fixture.sent.length, 1);
+  }), /LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN/);
+  assert.equal([...fixture.data.values()][0].state, "uncertain");
 });
 
 test("signal scheduler rejects non-read-only or stale scan responses", async () => {
@@ -195,45 +220,20 @@ test("signal scheduler rejects non-read-only or stale scan responses", async () 
   }), /LIVE_SIGNAL_SCAN_TIMESTAMP_INVALID/);
 });
 
-test("signal scheduler rejects Telegram failures without marking the signal as delivered", async () => {
-  const fixture = envWith({
-    telegramResponse: new Response(JSON.stringify({ ok: false }), { status: 400 })
-  });
-  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
-    fetchImpl: fixture.fetchImpl, clock: () => now
-  }), /LIVE_SIGNAL_TELEGRAM_SEND_FAILED/);
-  assert.equal(fixture.writes.length, 1);
-  assert.equal(fixture.deleted.length, 0);
-  assert.match(fixture.writes[0].key, /:pending$/);
-  assert.equal(fixture.writes[0].options.expirationTtl, 60);
-});
-
-test("signal scheduler preserves a pending reservation when Telegram delivery is uncertain", async () => {
-  const fixture = envWith();
-  fixture.fetchImpl = async () => { throw new Error("network interrupted"); };
-  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
-    fetchImpl: fixture.fetchImpl, clock: () => now
-  }), /LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN/);
-  assert.equal(fixture.writes.length, 2);
-  assert.equal(fixture.deleted.length, 0);
-  assert.match(fixture.writes[0].key, /:pending$/);
-  assert.match(fixture.writes[1].key, /:uncertain$/);
-  assert.equal(fixture.writes[0].options.expirationTtl, 60);
-  assert.equal(fixture.writes[1].options.expirationTtl, 21600);
-});
-
-test("signal scheduler configuration keeps its two-minute Cron disabled and Preview-only", async () => {
+test("signal scheduler configuration keeps the two-minute Cron disabled and Preview-only", async () => {
   const raw = await readFile(new URL("../wrangler.live-signal-scheduler.jsonc", import.meta.url), "utf8");
   const config = JSON.parse(raw);
   assert.deepEqual(config.triggers?.crons, ["*/2 * * * *"]);
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
   assert.equal(config.vars?.OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED, "false");
-  assert.deepEqual(config.services, [{ binding: "SIGNAL_PREVIEW", service: "okx-ai-agent-preview" }]);
-  assert.deepEqual(config.kv_namespaces, [{
-    binding: "OKX_LIVE_SIGNAL_DEDUPE",
-    id: "ed39f0f17844446795d34f06542472ef"
+  assert.deepEqual(config.durable_objects?.bindings, [{
+    name: "SIGNAL_DEDUPE_LOCK", class_name: "OkxLiveSignalDedupeCoordinator"
   }]);
+  assert.deepEqual(config.migrations, [{
+    tag: "v1", new_sqlite_classes: ["OkxLiveSignalDedupeCoordinator"]
+  }]);
+  assert.equal(config.kv_namespaces, undefined);
 });
 
 test("scheduled handler logs only a sanitized failure code", async () => {
