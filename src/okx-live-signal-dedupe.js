@@ -25,7 +25,7 @@ export class OkxLiveSignalDedupeCoordinator {
       return Response.json({ error: "INVALID_JSON" }, { status: 400 });
     }
 
-    const { action, key, claimId } = body ?? {};
+    const { action, key, claimId, marketDataTimestamp } = body ?? {};
     if (!KEY_PATTERN.test(key ?? "") ||
         !["claim", "begin_send", "sent", "uncertain", "release"].includes(action) ||
         !CLAIM_ID_PATTERN.test(claimId ?? "")) {
@@ -72,7 +72,9 @@ export class OkxLiveSignalDedupeCoordinator {
       if (action === "begin_send") {
         const age = now - current.createdAt;
         if (current.state !== "pending" || !Number.isFinite(current.createdAt) ||
-            age < 0 || age >= PENDING_LEASE_MS) {
+            age < 0 || age >= PENDING_LEASE_MS ||
+            !Number.isSafeInteger(marketDataTimestamp) || marketDataTimestamp <= 0 ||
+            marketDataTimestamp > now || now - marketDataTimestamp > 30000) {
           return { started: false, state: current.state };
         }
         await this.ctx.storage.put(key, { ...current, state: "sending", updatedAt: now });
