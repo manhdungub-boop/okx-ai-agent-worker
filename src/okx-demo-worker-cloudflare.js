@@ -17,6 +17,7 @@ import { runOkxLiveExecutionMonitorCron } from "./okx-live-execution-monitor-cro
 import { createOkxLiveExecutionMonitorCronAuthHandler } from "./okx-live-execution-monitor-cron-auth.js";
 import { createOkxLiveAccountingCronAuthHandler } from "./okx-live-accounting-cron-auth.js";
 import { createOkxLiveAccountingAuthProbeHandler } from "./okx-live-accounting-auth-probe.js";
+import { createOkxLiveMarketSignalScanHandler } from "./okx-live-market-signal-scan.js";
 import { resolveLiveOAuthClientEnvNames } from "./okx-live-reviewer-oauth-config.js";
 
 export const OkxDemoSnapshotLedger = createOkxDemoSnapshotLedgerRpcClass(DurableObject);
@@ -188,6 +189,13 @@ const wrappedWorker = {
     if (url.pathname === "/api/internal/live/accounting/cron") return handleInternalLiveAccountingCron(request, env);
     if (url.pathname === "/api/internal/live/execution/reconcile/cron") return handleInternalLiveExecutionMonitorCron(request, env);
     if (url.pathname === "/api/live/diagnostics/key-environment") return handleLiveCredentialEnvironmentDiagnostic(request, env);
+    if (url.pathname === "/api/live/market/signals") {
+      const handler = createOkxLiveMarketSignalScanHandler({
+        authenticateRequest: request => authenticateLiveReviewer(request, env),
+        fetchImpl: globalThis.fetch, clock: DEFAULT_GOOGLE_REVIEWER_CLOCK
+      });
+      return handler(request);
+    }
     if (url.pathname === "/api/live/account/health") return handleLiveReadOnly(request, env);
     if (url.pathname === "/api/live/execution/preview/status") return handleLiveExecutionPreviewStatus(request, env);
     if (url.pathname === "/api/live/execution/accounting/status" || url.pathname === "/api/live/execution/accounting/sync" || url.pathname === "/api/live/execution/kill-switch/activate") return handleLiveAccounting(request, env);
