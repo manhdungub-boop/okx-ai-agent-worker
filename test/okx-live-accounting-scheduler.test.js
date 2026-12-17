@@ -20,10 +20,25 @@ const good = () => new Response(JSON.stringify(goodPayload), {
   status: 200,
   headers: { "content-type": "application/json" }
 });
-const envWith = fetch => ({
-  CRON_TOKEN: token,
-  LIVE_ACCOUNTING_PREVIEW: { fetch }
-});
+const envWith = fetch => {
+  let probeSeen = false;
+  return {
+    CRON_TOKEN: token,
+    LIVE_ACCOUNTING_PREVIEW: {
+      fetch: async request => {
+        if (!probeSeen) {
+          probeSeen = true;
+          assert.equal(request.url, "https://okx-ai-agent-preview.internal/api/internal/live/accounting/auth-probe");
+          assert.equal(request.method, "POST");
+          assert.equal(request.headers.get("authorization"), "Bearer " + token);
+          assert.equal(request.redirect, "manual");
+          return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+        }
+        return fetch(request);
+      }
+    }
+  };
+};
 
 test("scheduler fails closed without the private service binding or a strong token", async () => {
   let calls = 0;
@@ -41,6 +56,24 @@ test("scheduler fails closed without the private service binding or a strong tok
     /LIVE_ACCOUNTING_CRON_CONFIG_INVALID/
   );
   assert.equal(calls, 0);
+});
+
+test("scheduler stops before accounting when the side-effect-free token probe fails", async () => {
+  let accountingCalls = 0;
+  const env = {
+    CRON_TOKEN: token,
+    LIVE_ACCOUNTING_PREVIEW: {
+      fetch: async request => {
+        assert.equal(request.url, "https://okx-ai-agent-preview.internal/api/internal/live/accounting/auth-probe");
+        return new Response(null, { status: 404 });
+      }
+    }
+  };
+  await assert.rejects(
+    runOkxLiveAccountingCronWorker(env, () => now),
+    /LIVE_ACCOUNTING_CRON_AUTH_PROBE_FAILED/
+  );
+  assert.equal(accountingCalls, 0);
 });
 
 test("scheduler sends only a token-authenticated POST through the private Preview service binding", async () => {
