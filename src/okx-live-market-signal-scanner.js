@@ -32,11 +32,13 @@ export function buildOkxPreviewLongRiskPlan({ entryPrice, atr14, contractValue, 
   if (!positive(entry) || !positive(stop) || stop >= entry) {
     return Object.freeze({ status: "BLOCKED", code: "INVALID_ATR_STOP_DISTANCE" });
   }
-  const target = roundTo(Math.ceil((entry + (entry - stop) * PREVIEW_RISK.minRewardRisk) / tickSize - 1e-10) * tickSize, priceDigits);
   const stopRiskPerContract = (entry - stop) * contractValue;
   const reservePerContract = entry * contractValue *
     (PREVIEW_RISK.roundTripFeeReserveRate + PREVIEW_RISK.fundingReserveRate);
   const riskPerContract = stopRiskPerContract + reservePerContract;
+  // Size the target against the full modeled loss, including fee/funding reserves.
+  const targetDistance = riskPerContract * PREVIEW_RISK.minRewardRisk / contractValue;
+  const target = roundTo(Math.ceil((entry + targetDistance) / tickSize - 1e-10) * tickSize, priceDigits);
   const notionalPerContract = entry * contractValue;
   if (![riskPerContract, notionalPerContract].every(positive)) {
     return Object.freeze({ status: "BLOCKED", code: "RISK_ARITHMETIC_INVALID" });
@@ -58,7 +60,8 @@ export function buildOkxPreviewLongRiskPlan({ entryPrice, atr14, contractValue, 
   const estimatedStopLoss = size * stopRiskPerContract;
   const feeAndFundingReserve = size * reservePerContract;
   const estimatedTotalRisk = estimatedStopLoss + feeAndFundingReserve;
-  const rewardRisk = (target - entry) / (entry - stop);
+  const grossRewardPerContract = (target - entry) * contractValue;
+  const rewardRisk = grossRewardPerContract / riskPerContract;
   if (notional > PREVIEW_RISK.maxPositionNotionalUsdt + 1e-8 ||
       estimatedTotalRisk > PREVIEW_RISK.maxLossPerTradeUsdt + 1e-8 ||
       rewardRisk + 1e-8 < PREVIEW_RISK.minRewardRisk) {
