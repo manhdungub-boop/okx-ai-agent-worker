@@ -35,11 +35,9 @@ function isQualifyingSignal(item) {
 }
 
 function signalKey(item) {
-  const plan = item.riskPlan;
-  return [
-    "live-signal-v1", item.instrumentId, item.alert,
-    plan.entryPrice, plan.stopLoss, plan.takeProfit, plan.contractSize
-  ].join(":");
+  // One alert per instrument and setup class per six-hour window keeps
+  // notifications calm and KV writes far below the Free allowance.
+  return ["live-signal-v1", item.instrumentId, item.alert].join(":");
 }
 
 function formatAlert(item, scannedAt) {
