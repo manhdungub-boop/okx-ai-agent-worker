@@ -1,3 +1,4 @@
+// CI validation branch; production source remains unchanged.
 import { analyzeOkxSwapSignal } from "./okx-signal.js";
 
 const INSTRUMENTS = Object.freeze(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
