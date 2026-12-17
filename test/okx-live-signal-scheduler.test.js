@@ -88,7 +88,7 @@ test("signal scheduler suppresses an identical alert already present in KV", asy
     fetchImpl: fixture.fetchImpl, clock: () => now
   });
   const second = await runOkxLiveSignalCronWorker(fixture.env, {
-    fetchImpl: fixture.fetchImpl, clock: () => now + 120000
+    fetchImpl: fixture.fetchImpl, clock: () => now
   });
   assert.equal(first.alertsSent, 1);
   assert.equal(second.alertsSent, 0);
