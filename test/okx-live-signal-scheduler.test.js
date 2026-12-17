@@ -157,7 +157,7 @@ test("Durable Object refuses invalid keys and never releases sent or uncertain c
   for (const state of ["sent", "uncertain"]) {
     await coordinator.fetch(new Request("https://dedupe.internal/claim", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "claim", key })
+      body: JSON.stringify({ action: "claim", key, claimId })
     }));
     await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
       method: "POST", headers: { "content-type": "application/json" },
