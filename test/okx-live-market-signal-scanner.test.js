@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createOkxLiveMarketSignalScanner } from "../src/okx-live-market-signal-scanner.js";
+import { createOkxLiveMarketSignalScanner, buildOkxPreviewLongRiskPlan } from "../src/okx-live-market-signal-scanner.js";
 
 const now = 1800000000000;
 function candlePayload(instId) {
@@ -14,7 +14,7 @@ function candlePayload(instId) {
 }
 function market(instId) {
   return { source: "OKX_PUBLIC_REST", authenticated: false, instrumentId: instId,
-    markPrice: 50500, bidPrice: 50499, askPrice: 50501, fundingRate: 0.0001,
+    markPrice: 50500, lastPrice: 50500, bidPrice: 50499, askPrice: 50501, fundingRate: 0.0001,\n    contractValue: instId.startsWith("BTC") ? 0.01 : 0.1,\n    contractValueCurrency: instId.startsWith("BTC") ? "BTC" : "ETH",\n    lotSize: 0.01, minSize: 0.01, tickSize: instId.startsWith("BTC") ? 0.1 : 0.01,
     marketDataTimestamp: now - 1000 };
 }
 
@@ -64,4 +64,36 @@ test("Live scanner allowlists only BTC and ETH linear USDT swaps and exposes no 
   assert.equal(scanner.submitOrder, undefined);
   assert.equal(scanner.approveIntent, undefined);
   await assert.rejects(() => scanner.scanInstrument("DOGE-USDT-SWAP"), /INSTRUMENT_NOT_ALLOWED/);
+});
+
+test("Preview risk sizing uses contract value and enforces 0.25 USDT risk and 25 USDT notional caps", () => {
+  const plan = buildOkxPreviewLongRiskPlan({
+    entryPrice: 50501, atr14: 20, contractValue: 0.01,
+    lotSize: 0.01, minSize: 0.01, tickSize: 0.1
+  });
+  assert.equal(plan.status, "SCENARIO_ONLY");
+  assert.ok(plan.contractSize >= 0.01);
+  assert.ok(plan.notionalUsdt <= 25);
+  assert.ok(plan.estimatedTotalRiskUsdt <= 0.25);
+  assert.ok(plan.rewardRisk >= 1.5);
+  assert.equal(plan.executionEligible, false);
+});
+
+test("Preview risk sizing blocks when exchange minimum contract size breaches risk cap", () => {
+  const plan = buildOkxPreviewLongRiskPlan({
+    entryPrice: 50501, atr14: 20, contractValue: 0.01,
+    lotSize: 1, minSize: 1, tickSize: 0.1
+  });
+  assert.equal(plan.status, "BLOCKED");
+  assert.equal(plan.code, "MINIMUM_CONTRACT_SIZE_EXCEEDS_PREVIEW_RISK_LIMIT");
+  assert.ok(plan.minimumNotionalUsdt > 25 || plan.minimumEstimatedRiskUsdt > 0.25);
+});
+
+test("Preview risk sizing rejects malformed contract metadata", () => {
+  const plan = buildOkxPreviewLongRiskPlan({
+    entryPrice: 100, atr14: 1, contractValue: 0,
+    lotSize: 0.01, minSize: 0.01, tickSize: 0.01
+  });
+  assert.equal(plan.status, "BLOCKED");
+  assert.equal(plan.code, "CONTRACT_OR_PRICE_METADATA_INVALID");
 });
