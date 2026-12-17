@@ -174,6 +174,10 @@ test("signal scheduler suppresses an identical alert already present in KV", asy
     fetchImpl: fixture.fetchImpl, clock: () => now
   });
   assert.equal(first.alertsSent, 1);
+  assert.equal(fixture.kv.has("live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP:sent"), true);
+  // Expire the short-lived reservation so this assertion proves the six-hour
+  // sent marker suppresses repeats independently of the pending marker.
+  fixture.kv.delete("live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP:pending");
   assert.equal(second.alertsSent, 0);
   assert.equal(second.alertsSuppressed, 1);
   assert.equal(fixture.sent.length, 1);
