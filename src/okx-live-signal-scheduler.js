@@ -81,6 +81,7 @@ export async function runOkxLiveSignalCronWorker(env, {
       !env.OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID.trim() ||
       typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.get !== "function" ||
       typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.put !== "function" ||
+      typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.delete !== "function" ||
       typeof fetchImpl !== "function" || typeof clock !== "function") {
     fail("LIVE_SIGNAL_CRON_CONFIG_INVALID");
   }
@@ -132,6 +133,19 @@ export async function runOkxLiveSignalCronWorker(env, {
       continue;
     }
 
+    // Reserve before sending. If Telegram accepts the message but the subsequent
+    // KV write fails, the reservation remains and suppresses a duplicate alert.
+    // KV has no compare-and-set, so this is best-effort dedupe, not strict exactly-once.
+    try {
+      await env.OKX_LIVE_SIGNAL_DEDUPE.put(
+        key,
+        JSON.stringify({ state: "pending", reservedAt: now }),
+        { expirationTtl: DEDUPE_TTL_SECONDS }
+      );
+    } catch {
+      fail("LIVE_SIGNAL_DEDUPE_RESERVE_FAILED");
+    }
+
     const telegramUrl = "https://api.telegram.org/bot" +
       env.OKX_LIVE_SIGNAL_TELEGRAM_BOT_TOKEN + "/sendMessage";
     let telegramResponse;
@@ -147,7 +161,9 @@ export async function runOkxLiveSignalCronWorker(env, {
         redirect: "manual"
       });
     } catch {
-      fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
+      // Delivery is uncertain after a transport failure. Keep the reservation
+      // to avoid immediately sending a possible duplicate.
+      fail("LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN");
     }
     if ([301, 302, 303, 307, 308].includes(telegramResponse?.status)) {
       fail("LIVE_SIGNAL_TELEGRAM_REDIRECT_REJECTED");
@@ -156,14 +172,27 @@ export async function runOkxLiveSignalCronWorker(env, {
     try {
       telegramBody = await telegramResponse.json();
     } catch {
-      fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_INVALID");
+      // A malformed response does not prove that Telegram rejected delivery.
+      fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
     }
-    if (!telegramResponse.ok || telegramBody?.ok !== true) fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
+    if (!telegramResponse.ok || telegramBody?.ok !== true) {
+      try {
+        await env.OKX_LIVE_SIGNAL_DEDUPE.delete(key);
+      } catch {
+        fail("LIVE_SIGNAL_DEDUPE_RELEASE_FAILED");
+      }
+      fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
+    }
 
     try {
-      await env.OKX_LIVE_SIGNAL_DEDUPE.put(key, String(now), { expirationTtl: DEDUPE_TTL_SECONDS });
+      await env.OKX_LIVE_SIGNAL_DEDUPE.put(
+        key,
+        JSON.stringify({ state: "sent", sentAt: now }),
+        { expirationTtl: DEDUPE_TTL_SECONDS }
+      );
     } catch {
-      fail("LIVE_SIGNAL_DEDUPE_WRITE_FAILED");
+      // The pending reservation intentionally remains as a fail-closed marker.
+      fail("LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
     }
     alertsSent += 1;
   }
