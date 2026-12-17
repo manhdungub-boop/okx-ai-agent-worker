@@ -30,6 +30,7 @@ on:
       - "wrangler.jsonc"
       - "wrangler.live-execution-monitor-scheduler.jsonc"
       - "wrangler.live-accounting-scheduler.jsonc"
+      - "wrangler.live-signal-scheduler.jsonc"
       - "wrangler.live-execution-monitor-preview.jsonc"
       - ".github/workflows/preview-ci.yml"
 
