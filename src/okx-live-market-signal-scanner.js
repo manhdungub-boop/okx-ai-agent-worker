@@ -1,8 +1,82 @@
 import { analyzeOkxSwapSignal } from "./okx-signal.js";
 
 const INSTRUMENTS = Object.freeze(["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
+const PREVIEW_RISK = Object.freeze({
+  maxLossPerTradeUsdt: 0.25,
+  maxPositionNotionalUsdt: 25,
+  minRewardRisk: 1.5,
+  roundTripFeeReserveRate: 0.001,
+  fundingReserveRate: 0.001
+});
 const positive = value => typeof value === "number" && Number.isFinite(value) && value > 0;
+const floorStep = (value, step) => Math.floor((value + Number.EPSILON) / step) * step;
+const roundTo = (value, digits) => Number(value.toFixed(Math.min(12, Math.max(0, digits))));
+function decimals(step) {
+  const text = String(step);
+  return text.includes(".") ? text.split(".")[1].length : 0;
+}
 function fail(code) { throw new Error(code); }
+
+/**
+ * Calculate a non-executable long scenario from OKX linear-swap contract specs.
+ * Preview-only limits are planning constraints, not execution authorization.
+ */
+export function buildOkxPreviewLongRiskPlan({ entryPrice, atr14, contractValue, lotSize, minSize, tickSize } = {}) {
+  if (![entryPrice, atr14, contractValue, lotSize, minSize, tickSize].every(positive)) {
+    return Object.freeze({ status: "BLOCKED", code: "CONTRACT_OR_PRICE_METADATA_INVALID" });
+  }
+  const priceDigits = decimals(tickSize);
+  const sizeDigits = decimals(lotSize);
+  const entry = roundTo(Math.ceil(entryPrice / tickSize - 1e-10) * tickSize, priceDigits);
+  const stop = roundTo(Math.floor((entry - 1.5 * atr14) / tickSize + 1e-10) * tickSize, priceDigits);
+  if (!positive(entry) || !positive(stop) || stop >= entry) {
+    return Object.freeze({ status: "BLOCKED", code: "INVALID_ATR_STOP_DISTANCE" });
+  }
+  const target = roundTo(Math.ceil((entry + (entry - stop) * PREVIEW_RISK.minRewardRisk) / tickSize - 1e-10) * tickSize, priceDigits);
+  const stopRiskPerContract = (entry - stop) * contractValue;
+  const reservePerContract = entry * contractValue *
+    (PREVIEW_RISK.roundTripFeeReserveRate + PREVIEW_RISK.fundingReserveRate);
+  const riskPerContract = stopRiskPerContract + reservePerContract;
+  const notionalPerContract = entry * contractValue;
+  if (![riskPerContract, notionalPerContract].every(positive)) {
+    return Object.freeze({ status: "BLOCKED", code: "RISK_ARITHMETIC_INVALID" });
+  }
+  const riskLimitedSize = PREVIEW_RISK.maxLossPerTradeUsdt / riskPerContract;
+  const notionalLimitedSize = PREVIEW_RISK.maxPositionNotionalUsdt / notionalPerContract;
+  const size = roundTo(floorStep(Math.min(riskLimitedSize, notionalLimitedSize), lotSize), sizeDigits);
+  if (size + Number.EPSILON < minSize) {
+    return Object.freeze({
+      status: "BLOCKED", code: "MINIMUM_CONTRACT_SIZE_EXCEEDS_PREVIEW_RISK_LIMIT",
+      entryPrice: entry, stopLoss: stop, takeProfit: target,
+      minimumSize: minSize,
+      minimumNotionalUsdt: roundTo(minSize * notionalPerContract, 8),
+      minimumEstimatedRiskUsdt: roundTo(minSize * riskPerContract, 8),
+      limits: PREVIEW_RISK
+    });
+  }
+  const notional = size * notionalPerContract;
+  const estimatedStopLoss = size * stopRiskPerContract;
+  const feeAndFundingReserve = size * reservePerContract;
+  const estimatedTotalRisk = estimatedStopLoss + feeAndFundingReserve;
+  const rewardRisk = (target - entry) / (entry - stop);
+  if (notional > PREVIEW_RISK.maxPositionNotionalUsdt + 1e-8 ||
+      estimatedTotalRisk > PREVIEW_RISK.maxLossPerTradeUsdt + 1e-8 ||
+      rewardRisk + 1e-8 < PREVIEW_RISK.minRewardRisk) {
+    return Object.freeze({ status: "BLOCKED", code: "PREVIEW_RISK_LIMIT_VALIDATION_FAILED" });
+  }
+  return Object.freeze({
+    status: "SCENARIO_ONLY", side: "long", entryType: "limit_reference",
+    entryPrice: entry, stopLoss: stop, takeProfit: target,
+    contractSize: size, notionalUsdt: roundTo(notional, 8),
+    estimatedStopLossUsdt: roundTo(estimatedStopLoss, 8),
+    feeAndFundingReserveUsdt: roundTo(feeAndFundingReserve, 8),
+    estimatedTotalRiskUsdt: roundTo(estimatedTotalRisk, 8),
+    rewardRisk: roundTo(rewardRisk, 4),
+    leverageCap: 2, marginMode: "isolated",
+    executionEligible: false,
+    note: "Preview-only sizing scenario; excludes liquidation-buffer validation, live account reconciliation, actual fee tier, slippage and approval. Not an order instruction."
+  });
+}
 
 /**
  * Live-account market scanner. It uses public unauthenticated OKX market data
@@ -32,6 +106,7 @@ export function createOkxLiveMarketSignalScanner({
         candles.bar !== bar || !Array.isArray(candles.data) ||
         market?.source !== "OKX_PUBLIC_REST" || market.authenticated !== false ||
         market.instrumentId !== instrumentId || !positive(market.markPrice) ||
+        !positive(market.bidPrice) || !positive(market.askPrice) ||
         !Number.isSafeInteger(market.marketDataTimestamp) ||
         market.marketDataTimestamp > now || now - market.marketDataTimestamp > 30000) {
       fail("TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED");
@@ -41,15 +116,25 @@ export function createOkxLiveMarketSignalScanner({
       signal.signal === "BEARISH_RISK" ? "DOWNTREND_RISK" :
       signal.signal === "OVERBOUGHT_RISK" ? "OVERBOUGHT_WARNING" :
       signal.signal === "OVERSOLD_WATCH" ? "OVERSOLD_WATCH" : "NO_SETUP";
+    const riskPlan = signal.signal === "BULLISH_SETUP"
+      ? buildOkxPreviewLongRiskPlan({
+          entryPrice: market.askPrice, atr14: signal.indicators.atr14,
+          contractValue: market.contractValue, lotSize: market.lotSize,
+          minSize: market.minSize, tickSize: market.tickSize
+        })
+      : Object.freeze({ status: "NOT_APPLICABLE", code: "NO_CONFIRMED_BULLISH_SETUP" });
     return Object.freeze({
-      instrumentId, alert, signal,
+      instrumentId, alert, signal, riskPlan,
       market: Object.freeze({
-        markPrice: market.markPrice, bidPrice: market.bidPrice, askPrice: market.askPrice,
-        fundingRate: market.fundingRate, marketDataTimestamp: market.marketDataTimestamp
+        markPrice: market.markPrice, lastPrice: market.lastPrice,
+        bidPrice: market.bidPrice, askPrice: market.askPrice,
+        fundingRate: market.fundingRate, marketDataTimestamp: market.marketDataTimestamp,
+        contractValue: market.contractValue, contractValueCurrency: market.contractValueCurrency,
+        lotSize: market.lotSize, minSize: market.minSize, tickSize: market.tickSize
       }),
       execution: Object.freeze({
         eligible: false, ordersSubmitted: false,
-        reason: "INDICATOR_ALERT_ONLY_NO_VALIDATED_ENTRY_STOP_TARGET_OR_LIVE_RISK_APPROVAL"
+        reason: "PREVIEW_RISK_SCENARIO_ONLY_NO_LIVE_EXECUTION_AUTHORIZATION"
       })
     });
   }
@@ -61,7 +146,7 @@ export function createOkxLiveMarketSignalScanner({
       readOnly: true, authenticated: false, ordersSubmitted: false,
       executionEnabled: false, bar, candleLimit, scannedAt: clock(),
       results: Object.freeze(results),
-      nextGate: "VALIDATE_ENTRY_STOP_TARGET_FEES_LIQUIDATION_AND_RECONCILED_LIVE_RISK"
+      nextGate: "VERIFY_LIQUIDATION_BUFFER_LIVE_ACCOUNT_RECONCILIATION_FEES_AND_EXPLICIT_TRADE_APPROVAL"
     });
   }
   return Object.freeze({ mode: "live", readOnly: true, scanInstrument, scanAll });
