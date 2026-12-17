@@ -14,10 +14,18 @@
       "service": "okx-ai-agent-preview"
     }
   ],
-  "kv_namespaces": [
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SIGNAL_DEDUPE_LOCK",
+        "class_name": "OkxLiveSignalDedupeCoordinator"
+      }
+    ]
+  },
+  "migrations": [
     {
-      "binding": "OKX_LIVE_SIGNAL_DEDUPE",
-      "id": "ed39f0f17844446795d34f06542472ef"
+      "tag": "v1",
+      "new_sqlite_classes": ["OkxLiveSignalDedupeCoordinator"]
     }
   ],
   "vars": {

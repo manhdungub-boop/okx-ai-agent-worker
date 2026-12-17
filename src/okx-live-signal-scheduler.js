@@ -1,6 +1,9 @@
+export { OkxLiveSignalDedupeCoordinator } from "./okx-live-signal-dedupe.js";
+
 const PREVIEW_ORIGIN = "https://okx-ai-agent-preview.internal";
 const SIGNAL_PATH = "/api/internal/live/market/signals/cron";
-const DEDUPE_TTL_SECONDS = 6 * 60 * 60;
+const DEDUPE_WINDOW_MS = 6 * 60 * 60 * 1000;
+const DEDUPE_OBJECT_NAME = "okx-live-signal-dedupe-v1";
 
 function fail(code) {
   const error = new Error(code);
@@ -34,23 +37,6 @@ function isQualifyingSignal(item) {
     item?.execution?.ordersSubmitted === false;
 }
 
-function signalKey(item) {
-  // One alert per instrument and setup class per six-hour window keeps
-  // notifications calm and KV writes far below the Free allowance.
-  return ["live-signal-v1", item.instrumentId, item.alert].join(":");
-}
-
-function pendingSignalKey(item) {
-  return signalKey(item) + ":pending";
-}
-
-function sentSignalKey(item) {
-  return signalKey(item) + ":sent";
-}
-
-function uncertainSignalKey(item) {
-  return signalKey(item) + ":uncertain";
-}
 
 function hasFreshMarketData(item, now) {
   const timestamp = item?.market?.marketDataTimestamp;
@@ -82,26 +68,47 @@ function formatAlert(item, scannedAt) {
 /**
  * Isolated signal scheduler. No OKX credentials, account API, order routes or signer.
  * It scans through a private Preview service binding and sends Telegram alerts only
- * for fully-qualified read-only scenarios. KV stores alert fingerprints for dedupe.
+ * for fully-qualified read-only scenarios. A Durable Object serializes alert claims atomically.
  */
 export async function runOkxLiveSignalCronWorker(env, {
   fetchImpl = globalThis.fetch,
-  clock = () => Date.now()
+  clock = () => Date.now(),
+  idGenerator = () => globalThis.crypto.randomUUID()
 } = {}) {
   if (env?.OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED !== "true") {
     return Object.freeze({ status: "DISABLED", alertsSent: 0, ordersSubmitted: false });
   }
   const service = env?.SIGNAL_PREVIEW;
+  const dedupeNamespace = env?.SIGNAL_DEDUPE_LOCK;
   if (typeof service?.fetch !== "function" ||
+      typeof dedupeNamespace?.idFromName !== "function" ||
+      typeof dedupeNamespace?.get !== "function" ||
       typeof env?.CRON_TOKEN !== "string" || env.CRON_TOKEN.length < 40 ||
       typeof env?.OKX_LIVE_SIGNAL_TELEGRAM_BOT_TOKEN !== "string" ||
       !env.OKX_LIVE_SIGNAL_TELEGRAM_BOT_TOKEN.trim() ||
       typeof env?.OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID !== "string" ||
       !env.OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID.trim() ||
-      typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.get !== "function" ||
-      typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.put !== "function" ||
       typeof fetchImpl !== "function" || typeof clock !== "function") {
     fail("LIVE_SIGNAL_CRON_CONFIG_INVALID");
+  }
+
+  const dedupeStub = dedupeNamespace.get(dedupeNamespace.idFromName(DEDUPE_OBJECT_NAME));
+  if (typeof dedupeStub?.fetch !== "function") fail("LIVE_SIGNAL_DEDUPE_COORDINATOR_INVALID");
+
+  async function dedupe(action, key, claimId, errorCode, extra = {}) {
+    let response;
+    try {
+      response = await dedupeStub.fetch("https://signal-dedupe.internal/" + action, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action, key, claimId, ...extra })
+      });
+      const result = await response.json();
+      if (!response.ok) fail(errorCode);
+      return result;
+    } catch {
+      fail(errorCode);
+    }
   }
 
   const request = new Request(PREVIEW_ORIGIN + SIGNAL_PATH, {
@@ -145,43 +152,38 @@ export async function runOkxLiveSignalCronWorker(env, {
     const initialNow = clock();
     if (!hasFreshMarketData(item, initialNow)) continue;
 
-    const pendingKey = pendingSignalKey(item);
-    const sentKey = sentSignalKey(item);
-    const uncertainKey = uncertainSignalKey(item);
-    let priorPending;
-    let priorSent;
-    let priorUncertain;
+    // A stable key gives a rolling six-hour cooldown rather than fixed epoch
+    // buckets, which could otherwise permit duplicate alerts at bucket edges.
+    const dedupeKey = ["live-signal-v1", item.instrumentId, item.alert].join(":");
+    let claimId;
     try {
-      [priorPending, priorSent, priorUncertain] = await Promise.all([
-        env.OKX_LIVE_SIGNAL_DEDUPE.get(pendingKey),
-        env.OKX_LIVE_SIGNAL_DEDUPE.get(sentKey),
-        env.OKX_LIVE_SIGNAL_DEDUPE.get(uncertainKey)
-      ]);
+      claimId = idGenerator();
     } catch {
-      fail("LIVE_SIGNAL_DEDUPE_READ_FAILED");
+      fail("LIVE_SIGNAL_CLAIM_ID_UNAVAILABLE");
     }
-    if (priorPending !== null && priorPending !== undefined ||
-        priorSent !== null && priorSent !== undefined ||
-        priorUncertain !== null && priorUncertain !== undefined) {
+    if (typeof claimId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(claimId)) {
+      fail("LIVE_SIGNAL_CLAIM_ID_INVALID");
+    }
+    const claim = await dedupe("claim", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_CLAIM_FAILED");
+    if (claim?.claimed !== true || claim?.claimId !== claimId) {
       alertsSuppressed += 1;
       continue;
     }
 
-    // Short-lived reservation blocks overlapping Cron invocations. A separate
-    // sent key receives the six-hour dedupe marker, so each KV key is written once.
-    try {
-      await env.OKX_LIVE_SIGNAL_DEDUPE.put(
-        pendingKey,
-        JSON.stringify({ state: "pending", reservedAt: initialNow }),
-        { expirationTtl: 60 }
-      );
-    } catch {
-      fail("LIVE_SIGNAL_DEDUPE_RESERVE_FAILED");
-    }
-
     const sendAt = clock();
     if (!hasFreshMarketData(item, sendAt)) {
-      // Leave only the 60-second pending marker; never hold a stale setup for six hours.
+      const released = await dedupe("release", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_RELEASE_FAILED");
+      if (released?.released !== true) fail("LIVE_SIGNAL_DEDUPE_RELEASE_FAILED");
+      alertsSuppressed += 1;
+      continue;
+    }
+
+    // Only a successful atomic transition authorizes the external Telegram call.
+    // A reclaimed or expired claimant cannot pass this ownership check.
+    const started = await dedupe("begin_send", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_BEGIN_SEND_FAILED", {
+      marketDataTimestamp: item.market.marketDataTimestamp
+    });
+    if (started?.started !== true || started?.state !== "sending") {
       alertsSuppressed += 1;
       continue;
     }
@@ -201,57 +203,41 @@ export async function runOkxLiveSignalCronWorker(env, {
         redirect: "manual"
       });
     } catch {
-      try {
-        await env.OKX_LIVE_SIGNAL_DEDUPE.put(
-          uncertainKey,
-          JSON.stringify({ state: "uncertain", observedAt: sendAt }),
-          { expirationTtl: DEDUPE_TTL_SECONDS }
-        );
-      } catch {
-        fail("LIVE_SIGNAL_DEDUPE_UNCERTAIN_WRITE_FAILED");
-      }
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN");
     }
     if ([301, 302, 303, 307, 308].includes(telegramResponse?.status)) {
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_REDIRECT_REJECTED");
     }
     let telegramBody;
     try {
       telegramBody = await telegramResponse.json();
     } catch {
-      try {
-        await env.OKX_LIVE_SIGNAL_DEDUPE.put(
-          uncertainKey,
-          JSON.stringify({ state: "uncertain", observedAt: sendAt }),
-          { expirationTtl: DEDUPE_TTL_SECONDS }
-        );
-      } catch {
-        fail("LIVE_SIGNAL_DEDUPE_UNCERTAIN_WRITE_FAILED");
-      }
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
     }
-    if (!telegramResponse.ok || telegramBody?.ok !== true) {
+    const conclusiveTelegramRejection = telegramBody?.ok === false &&
+      Number.isInteger(telegramResponse?.status) &&
+      telegramResponse.status >= 400 && telegramResponse.status < 500;
+    if (conclusiveTelegramRejection) {
+      // Only an explicit Telegram Bot API 4xx rejection proves non-delivery.
+      // A 5xx/proxy response may follow an accepted send, even with JSON body;
+      // keep it uncertain to prevent duplicate alerts.
+      const retryAfterSeconds = Number.isSafeInteger(telegramBody?.parameters?.retry_after)
+        ? Math.min(86400, Math.max(0, telegramBody.parameters.retry_after)) : 0;
+      await dedupe("rejected", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_REJECTION_FAILED", {
+        retryAfterSeconds
+      });
       fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
     }
+    if (!telegramResponse.ok || telegramBody?.ok !== true) {
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
+      fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
+    }
 
-    try {
-      await env.OKX_LIVE_SIGNAL_DEDUPE.put(
-        sentKey,
-        JSON.stringify({ state: "sent", sentAt: clock() }),
-        { expirationTtl: DEDUPE_TTL_SECONDS }
-      );
-    } catch {
-      // Telegram accepted the alert but the sent marker failed. Keep a separate
-      // long-lived uncertainty marker rather than risking a duplicate alert.
-      try {
-        await env.OKX_LIVE_SIGNAL_DEDUPE.put(
-          uncertainKey,
-          JSON.stringify({ state: "uncertain", observedAt: sendAt }),
-          { expirationTtl: DEDUPE_TTL_SECONDS }
-        );
-      } catch {
-        fail("LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
-      }
+    const finalized = await dedupe("sent", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
+    if (finalized?.updated !== true || finalized?.state !== "sent") {
       fail("LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
     }
     alertsSent += 1;
