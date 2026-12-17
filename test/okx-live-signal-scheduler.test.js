@@ -359,6 +359,18 @@ test("signal scheduler preserves an uncertain claim when Telegram delivery fails
   assert.equal([...fixture.data.values()][0].state, "uncertain");
 });
 
+test("Telegram server errors remain uncertain because non-delivery is not proven", async () => {
+  const fixture = envWith({
+    telegramResponse: new Response(JSON.stringify({
+      ok: false, error_code: 500
+    }), { status: 500, headers: { "content-type": "application/json" } })
+  });
+  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  }), /LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN/);
+  assert.equal([...fixture.data.values()][0].state, "uncertain");
+});
+
 test("conclusive Telegram rejection is retryable and honors retry_after without marking delivery uncertain", async () => {
   const fixture = envWith({
     telegramResponse: new Response(JSON.stringify({
