@@ -72,7 +72,8 @@ function formatAlert(item, scannedAt) {
  */
 export async function runOkxLiveSignalCronWorker(env, {
   fetchImpl = globalThis.fetch,
-  clock = () => Date.now()
+  clock = () => Date.now(),
+  idGenerator = () => globalThis.crypto.randomUUID()
 } = {}) {
   if (env?.OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED !== "true") {
     return Object.freeze({ status: "DISABLED", alertsSent: 0, ordersSubmitted: false });
@@ -94,13 +95,13 @@ export async function runOkxLiveSignalCronWorker(env, {
   const dedupeStub = dedupeNamespace.get(dedupeNamespace.idFromName(DEDUPE_OBJECT_NAME));
   if (typeof dedupeStub?.fetch !== "function") fail("LIVE_SIGNAL_DEDUPE_COORDINATOR_INVALID");
 
-  async function dedupe(action, key, errorCode) {
+  async function dedupe(action, key, claimId, errorCode) {
     let response;
     try {
       response = await dedupeStub.fetch("https://signal-dedupe.internal/" + action, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, key })
+        body: JSON.stringify({ action, key, claimId })
       });
       const result = await response.json();
       if (!response.ok) fail(errorCode);
@@ -154,16 +155,33 @@ export async function runOkxLiveSignalCronWorker(env, {
     // A stable key gives a rolling six-hour cooldown rather than fixed epoch
     // buckets, which could otherwise permit duplicate alerts at bucket edges.
     const dedupeKey = ["live-signal-v1", item.instrumentId, item.alert].join(":");
-    const claim = await dedupe("claim", dedupeKey, "LIVE_SIGNAL_DEDUPE_CLAIM_FAILED");
-    if (claim?.claimed !== true) {
+    let claimId;
+    try {
+      claimId = idGenerator();
+    } catch {
+      fail("LIVE_SIGNAL_CLAIM_ID_UNAVAILABLE");
+    }
+    if (typeof claimId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(claimId)) {
+      fail("LIVE_SIGNAL_CLAIM_ID_INVALID");
+    }
+    const claim = await dedupe("claim", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_CLAIM_FAILED");
+    if (claim?.claimed !== true || claim?.claimId !== claimId) {
       alertsSuppressed += 1;
       continue;
     }
 
     const sendAt = clock();
     if (!hasFreshMarketData(item, sendAt)) {
-      const released = await dedupe("release", dedupeKey, "LIVE_SIGNAL_DEDUPE_RELEASE_FAILED");
+      const released = await dedupe("release", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_RELEASE_FAILED");
       if (released?.released !== true) fail("LIVE_SIGNAL_DEDUPE_RELEASE_FAILED");
+      alertsSuppressed += 1;
+      continue;
+    }
+
+    // Only a successful atomic transition authorizes the external Telegram call.
+    // A reclaimed or expired claimant cannot pass this ownership check.
+    const started = await dedupe("begin_send", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_BEGIN_SEND_FAILED");
+    if (started?.started !== true || started?.state !== "sending") {
       alertsSuppressed += 1;
       continue;
     }
@@ -183,26 +201,26 @@ export async function runOkxLiveSignalCronWorker(env, {
         redirect: "manual"
       });
     } catch {
-      await dedupe("uncertain", dedupeKey, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN");
     }
     if ([301, 302, 303, 307, 308].includes(telegramResponse?.status)) {
-      await dedupe("uncertain", dedupeKey, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_REDIRECT_REJECTED");
     }
     let telegramBody;
     try {
       telegramBody = await telegramResponse.json();
     } catch {
-      await dedupe("uncertain", dedupeKey, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
     }
     if (!telegramResponse.ok || telegramBody?.ok !== true) {
-      await dedupe("uncertain", dedupeKey, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
+      await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
     }
 
-    const finalized = await dedupe("sent", dedupeKey, "LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
+    const finalized = await dedupe("sent", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
     if (finalized?.updated !== true || finalized?.state !== "sent") {
       fail("LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
     }
