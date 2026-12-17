@@ -217,13 +217,13 @@ export async function runOkxLiveSignalCronWorker(env, {
       await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
     }
-    const conclusiveRejection = telegramBody?.ok === false &&
-      (telegramResponse.ok === true ||
-       (Number.isInteger(telegramResponse.status) &&
-        telegramResponse.status >= 400 && telegramResponse.status < 500));
-    if (conclusiveRejection) {
-      // A parsed Telegram API rejection is conclusive. Preserve retry_after
-      // (e.g. HTTP 429) without treating it as an ambiguous delivery.
+    const conclusiveTelegramRejection = telegramBody?.ok === false &&
+      Number.isInteger(telegramResponse?.status) &&
+      telegramResponse.status >= 400 && telegramResponse.status < 500;
+    if (conclusiveTelegramRejection) {
+      // Only an explicit Telegram Bot API 4xx rejection proves non-delivery.
+      // A 5xx/proxy response may follow an accepted send, even with JSON body;
+      // keep it uncertain to prevent duplicate alerts.
       const retryAfterSeconds = Number.isSafeInteger(telegramBody?.parameters?.retry_after)
         ? Math.min(86400, Math.max(0, telegramBody.parameters.retry_after)) : 0;
       await dedupe("rejected", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_REJECTION_FAILED", {
@@ -232,8 +232,6 @@ export async function runOkxLiveSignalCronWorker(env, {
       fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
     }
     if (!telegramResponse.ok || telegramBody?.ok !== true) {
-      // A 5xx, malformed envelope, or contradictory response does not prove
-      // non-delivery. Keep it fail-closed to avoid sending a duplicate.
       await dedupe("uncertain", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_UNCERTAIN_FAILED");
       fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
     }
