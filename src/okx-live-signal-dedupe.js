@@ -29,21 +29,24 @@ export class OkxLiveSignalDedupeCoordinator {
       return Response.json({ error: "INVALID_DEDUPE_OPERATION" }, { status: 400 });
     }
 
-    const result = await this.ctx.storage.transaction(async txn => {
-      const current = await txn.get(key);
+    // For SQLite-backed Durable Objects, Cloudflare documents direct ctx.storage
+    // operations inside transaction() as participating in that transaction.
+    // The txn argument is obsolete for the SQLite backend.
+    const result = await this.ctx.storage.transaction(async () => {
+      const current = await this.ctx.storage.get(key);
 
       if (action === "claim") {
         if (current !== undefined) {
           return { claimed: false, state: current.state };
         }
-        await txn.put(key, { state: "pending", updatedAt: Date.now() });
+        await this.ctx.storage.put(key, { state: "pending", updatedAt: Date.now() });
         return { claimed: true, state: "pending" };
       }
 
       if (action === "release") {
         // Only a pending claim may be released, and only when no message was sent.
         if (current?.state === "pending") {
-          await txn.delete(key);
+          await this.ctx.storage.delete(key);
           return { released: true };
         }
         return { released: false, state: current?.state ?? "missing" };
@@ -56,7 +59,7 @@ export class OkxLiveSignalDedupeCoordinator {
         return { updated: false, state: current.state };
       }
 
-      await txn.put(key, { state: action, updatedAt: Date.now() });
+      await this.ctx.storage.put(key, { state: action, updatedAt: Date.now() });
       return { updated: true, state: action };
     });
 
