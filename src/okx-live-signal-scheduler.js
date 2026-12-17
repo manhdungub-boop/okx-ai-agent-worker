@@ -40,6 +40,25 @@ function signalKey(item) {
   return ["live-signal-v1", item.instrumentId, item.alert].join(":");
 }
 
+function pendingSignalKey(item) {
+  return signalKey(item) + ":pending";
+}
+
+function sentSignalKey(item) {
+  return signalKey(item) + ":sent";
+}
+
+function uncertainSignalKey(item) {
+  return signalKey(item) + ":uncertain";
+}
+
+function hasFreshMarketData(item, now) {
+  const timestamp = item?.market?.marketDataTimestamp;
+  return Number.isSafeInteger(now) && now > 0 &&
+    Number.isSafeInteger(timestamp) && timestamp > 0 &&
+    timestamp <= now && now - timestamp <= 30000;
+}
+
 function formatAlert(item, scannedAt) {
   const plan = item.riskPlan;
   return [
@@ -81,7 +100,6 @@ export async function runOkxLiveSignalCronWorker(env, {
       !env.OKX_LIVE_SIGNAL_TELEGRAM_CHAT_ID.trim() ||
       typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.get !== "function" ||
       typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.put !== "function" ||
-      typeof env?.OKX_LIVE_SIGNAL_DEDUPE?.delete !== "function" ||
       typeof fetchImpl !== "function" || typeof clock !== "function") {
     fail("LIVE_SIGNAL_CRON_CONFIG_INVALID");
   }
@@ -121,29 +139,51 @@ export async function runOkxLiveSignalCronWorker(env, {
   let alertsSuppressed = 0;
   for (const item of payload.results) {
     if (!isQualifyingSignal(item)) continue;
-    const key = signalKey(item);
-    let prior;
+
+    // Recheck the per-instrument market timestamp, not only the aggregate scan
+    // timestamp. The second check runs immediately before Telegram delivery.
+    const initialNow = clock();
+    if (!hasFreshMarketData(item, initialNow)) continue;
+
+    const pendingKey = pendingSignalKey(item);
+    const sentKey = sentSignalKey(item);
+    const uncertainKey = uncertainSignalKey(item);
+    let priorPending;
+    let priorSent;
+    let priorUncertain;
     try {
-      prior = await env.OKX_LIVE_SIGNAL_DEDUPE.get(key);
+      [priorPending, priorSent, priorUncertain] = await Promise.all([
+        env.OKX_LIVE_SIGNAL_DEDUPE.get(pendingKey),
+        env.OKX_LIVE_SIGNAL_DEDUPE.get(sentKey),
+        env.OKX_LIVE_SIGNAL_DEDUPE.get(uncertainKey)
+      ]);
     } catch {
       fail("LIVE_SIGNAL_DEDUPE_READ_FAILED");
     }
-    if (prior !== null && prior !== undefined) {
+    if (priorPending !== null && priorPending !== undefined ||
+        priorSent !== null && priorSent !== undefined ||
+        priorUncertain !== null && priorUncertain !== undefined) {
       alertsSuppressed += 1;
       continue;
     }
 
-    // Reserve before sending. If Telegram accepts the message but the subsequent
-    // KV write fails, the reservation remains and suppresses a duplicate alert.
-    // KV has no compare-and-set, so this is best-effort dedupe, not strict exactly-once.
+    // Short-lived reservation blocks overlapping Cron invocations. A separate
+    // sent key receives the six-hour dedupe marker, so each KV key is written once.
     try {
       await env.OKX_LIVE_SIGNAL_DEDUPE.put(
-        key,
-        JSON.stringify({ state: "pending", reservedAt: now }),
-        { expirationTtl: DEDUPE_TTL_SECONDS }
+        pendingKey,
+        JSON.stringify({ state: "pending", reservedAt: initialNow }),
+        { expirationTtl: 60 }
       );
     } catch {
       fail("LIVE_SIGNAL_DEDUPE_RESERVE_FAILED");
+    }
+
+    const sendAt = clock();
+    if (!hasFreshMarketData(item, sendAt)) {
+      // Leave only the 60-second pending marker; never hold a stale setup for six hours.
+      alertsSuppressed += 1;
+      continue;
     }
 
     const telegramUrl = "https://api.telegram.org/bot" +
@@ -161,8 +201,15 @@ export async function runOkxLiveSignalCronWorker(env, {
         redirect: "manual"
       });
     } catch {
-      // Delivery is uncertain after a transport failure. Keep the reservation
-      // to avoid immediately sending a possible duplicate.
+      try {
+        await env.OKX_LIVE_SIGNAL_DEDUPE.put(
+          uncertainKey,
+          JSON.stringify({ state: "uncertain", observedAt: sendAt }),
+          { expirationTtl: DEDUPE_TTL_SECONDS }
+        );
+      } catch {
+        fail("LIVE_SIGNAL_DEDUPE_UNCERTAIN_WRITE_FAILED");
+      }
       fail("LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN");
     }
     if ([301, 302, 303, 307, 308].includes(telegramResponse?.status)) {
@@ -172,26 +219,39 @@ export async function runOkxLiveSignalCronWorker(env, {
     try {
       telegramBody = await telegramResponse.json();
     } catch {
-      // A malformed response does not prove that Telegram rejected delivery.
+      try {
+        await env.OKX_LIVE_SIGNAL_DEDUPE.put(
+          uncertainKey,
+          JSON.stringify({ state: "uncertain", observedAt: sendAt }),
+          { expirationTtl: DEDUPE_TTL_SECONDS }
+        );
+      } catch {
+        fail("LIVE_SIGNAL_DEDUPE_UNCERTAIN_WRITE_FAILED");
+      }
       fail("LIVE_SIGNAL_TELEGRAM_RESPONSE_UNCERTAIN");
     }
     if (!telegramResponse.ok || telegramBody?.ok !== true) {
-      try {
-        await env.OKX_LIVE_SIGNAL_DEDUPE.delete(key);
-      } catch {
-        fail("LIVE_SIGNAL_DEDUPE_RELEASE_FAILED");
-      }
       fail("LIVE_SIGNAL_TELEGRAM_SEND_FAILED");
     }
 
     try {
       await env.OKX_LIVE_SIGNAL_DEDUPE.put(
-        key,
-        JSON.stringify({ state: "sent", sentAt: now }),
+        sentKey,
+        JSON.stringify({ state: "sent", sentAt: clock() }),
         { expirationTtl: DEDUPE_TTL_SECONDS }
       );
     } catch {
-      // The pending reservation intentionally remains as a fail-closed marker.
+      // Telegram accepted the alert but the sent marker failed. Keep a separate
+      // long-lived uncertainty marker rather than risking a duplicate alert.
+      try {
+        await env.OKX_LIVE_SIGNAL_DEDUPE.put(
+          uncertainKey,
+          JSON.stringify({ state: "uncertain", observedAt: sendAt }),
+          { expirationTtl: DEDUPE_TTL_SECONDS }
+        );
+      } catch {
+        fail("LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
+      }
       fail("LIVE_SIGNAL_DEDUPE_FINALIZE_FAILED");
     }
     alertsSent += 1;
