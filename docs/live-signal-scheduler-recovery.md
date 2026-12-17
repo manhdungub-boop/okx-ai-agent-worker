@@ -11,6 +11,13 @@ The scheduler is alert-only. It has no OKX credentials, signer, order route, or
 cancel route. The two-minute Cron must remain disabled until the release gates
 are independently satisfied.
 
+A `*/2 * * * *` trigger produces 720 scheduled invocations per day (about
+21,600 in a 30-day month), before any additional requests made by each run.
+Do not assume this is free: verify the active Cloudflare plan's request and
+Cron allowances and current account usage before enabling it. If the allowance
+cannot be confirmed within the user's zero-cost constraint, leave the trigger
+disabled.
+
 ## State meanings
 
 - `pending`: a pre-send claim. It may be reclaimed only after its 120-second
