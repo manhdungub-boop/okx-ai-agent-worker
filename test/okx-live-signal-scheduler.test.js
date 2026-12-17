@@ -116,7 +116,7 @@ test("signal scheduler sends one qualified read-only alert and atomically marks 
 test("Durable Object transaction allows exactly one winner across concurrent claims", async () => {
   const { data, storage } = createStorage();
   const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
-  const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP:83333";
+  const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP";
   const request = () => coordinator.fetch(new Request("https://dedupe.internal/claim", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ action: "claim", key })
@@ -125,6 +125,21 @@ test("Durable Object transaction allows exactly one winner across concurrent cla
   const bodies = await Promise.all(results.map(response => response.json()));
   assert.equal(bodies.filter(body => body.claimed === true).length, 1);
   assert.equal(bodies.filter(body => body.claimed === false).length, 19);
+  assert.equal(data.get(key).state, "pending");
+});
+
+
+test("Durable Object uses a rolling six-hour cooldown without epoch-bucket edge duplicates", async () => {
+  const { data, storage } = createStorage();
+  const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+  const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP";
+  data.set(key, { state: "sent", updatedAt: Date.now() - 6 * 60 * 60 * 1000 - 1 });
+  const response = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "claim", key })
+  }));
+  const result = await response.json();
+  assert.equal(result.claimed, true);
   assert.equal(data.get(key).state, "pending");
 });
 
@@ -137,7 +152,7 @@ test("Durable Object refuses invalid keys and never releases sent or uncertain c
   }));
   assert.equal(invalid.status, 400);
 
-  const key = "live-signal-v1:ETH-USDT-SWAP:WATCH_LONG_SETUP:83333";
+  const key = "live-signal-v1:ETH-USDT-SWAP:WATCH_LONG_SETUP";
   for (const state of ["sent", "uncertain"]) {
     await coordinator.fetch(new Request("https://dedupe.internal/claim", {
       method: "POST", headers: { "content-type": "application/json" },
