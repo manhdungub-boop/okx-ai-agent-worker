@@ -16,10 +16,16 @@ export function createOkxLiveMarketSignalScanHandler({
   return async function handle(request) {
     const url = new URL(request.url);
     if (url.pathname !== "/api/live/market/signals") return null;
-    if (request.method !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
-    const auth = await authenticateRequest(request);
+    if (request.method !== "GET") return new Response(null, {
+      status: 405, headers: { allow: "GET", "cache-control": "no-store", vary: "cookie" }
+    });
+    let auth = null;
+    try { auth = await authenticateRequest(request); } catch { auth = null; }
     if (!auth || !Array.isArray(auth.roles) || !auth.roles.includes("reviewer")) return new Response(JSON.stringify({ error: "REVIEWER_AUTHENTICATION_REQUIRED" }), {
-      status: 401, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+      status: 401, headers: {
+        "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+        "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", vary: "cookie"
+      }
     });
     try {
       const result = await runOkxLiveMarketSignalScan(fetchImpl, clock);
