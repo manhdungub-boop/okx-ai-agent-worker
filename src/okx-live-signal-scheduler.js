@@ -95,13 +95,13 @@ export async function runOkxLiveSignalCronWorker(env, {
   const dedupeStub = dedupeNamespace.get(dedupeNamespace.idFromName(DEDUPE_OBJECT_NAME));
   if (typeof dedupeStub?.fetch !== "function") fail("LIVE_SIGNAL_DEDUPE_COORDINATOR_INVALID");
 
-  async function dedupe(action, key, claimId, errorCode) {
+  async function dedupe(action, key, claimId, errorCode, extra = {}) {
     let response;
     try {
       response = await dedupeStub.fetch("https://signal-dedupe.internal/" + action, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, key, claimId })
+        body: JSON.stringify({ action, key, claimId, ...extra })
       });
       const result = await response.json();
       if (!response.ok) fail(errorCode);
@@ -180,7 +180,9 @@ export async function runOkxLiveSignalCronWorker(env, {
 
     // Only a successful atomic transition authorizes the external Telegram call.
     // A reclaimed or expired claimant cannot pass this ownership check.
-    const started = await dedupe("begin_send", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_BEGIN_SEND_FAILED");
+    const started = await dedupe("begin_send", dedupeKey, claimId, "LIVE_SIGNAL_DEDUPE_BEGIN_SEND_FAILED", {
+      marketDataTimestamp: item.market.marketDataTimestamp
+    });
     if (started?.started !== true || started?.state !== "sending") {
       alertsSuppressed += 1;
       continue;
