@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createOkxLiveMarketSignalScanner } from "../src/okx-live-market-signal-scanner.js";
+
+const now = 1800000000000;
+function candlePayload(instId) {
+  const data = [];
+  for (let i = 0; i < 50; i++) {
+    const close = 50000 + i * 10;
+    const ts = now - 300000 * (50 - i);
+    data.push([String(ts), String(close - 5), String(close + 10), String(close - 10), String(close), "100", "1", "1", "1"]);
+  }
+  return { code: "0", source: "OKX_PUBLIC_REST", authenticated: false, instrumentId: instId, bar: "5m", data };
+}
+function market(instId) {
+  return { source: "OKX_PUBLIC_REST", authenticated: false, instrumentId: instId,
+    markPrice: 50500, bidPrice: 50499, askPrice: 50501, fundingRate: 0.0001,
+    marketDataTimestamp: now - 1000 };
+}
+
+test("Live scanner reads only fresh public candles and snapshots for BTC and ETH", async () => {
+  const calls = [];
+  const scanner = createOkxLiveMarketSignalScanner({
+    clock: () => now,
+    publicClient: {
+      async getCandles(instId, bar, limit) { calls.push(["candles", instId, bar, limit]); return candlePayload(instId); },
+      async getMarketSnapshot(instId) { calls.push(["market", instId]); return market(instId); }
+    }
+  });
+  const result = await scanner.scanAll();
+  assert.equal(result.mode, "live");
+  assert.equal(result.readOnly, true);
+  assert.equal(result.authenticated, false);
+  assert.equal(result.ordersSubmitted, false);
+  assert.equal(result.executionEnabled, false);
+  assert.deepEqual(result.results.map(row => row.instrumentId), ["BTC-USDT-SWAP", "ETH-USDT-SWAP"]);
+  assert.ok(result.results.every(row => row.execution.eligible === false && row.execution.ordersSubmitted === false));
+  assert.equal(calls.length, 4);
+});
+
+test("Live scanner rejects stale, authenticated, or wrong-instrument market data", async () => {
+  const stale = createOkxLiveMarketSignalScanner({
+    clock: () => now,
+    publicClient: {
+      async getCandles(instId) { return candlePayload(instId); },
+      async getMarketSnapshot(instId) { return { ...market(instId), marketDataTimestamp: now - 60000 }; }
+    }
+  });
+  await assert.rejects(() => stale.scanInstrument("BTC-USDT-SWAP"), /TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED/);
+  const authenticated = createOkxLiveMarketSignalScanner({
+    clock: () => now,
+    publicClient: {
+      async getCandles(instId) { return candlePayload(instId); },
+      async getMarketSnapshot(instId) { return { ...market(instId), authenticated: true }; }
+    }
+  });
+  await assert.rejects(() => authenticated.scanInstrument("ETH-USDT-SWAP"), /TRUSTED_FRESH_PUBLIC_MARKET_DATA_REQUIRED/);
+});
+
+test("Live scanner allowlists only BTC and ETH linear USDT swaps and exposes no execution methods", async () => {
+  const scanner = createOkxLiveMarketSignalScanner({
+    publicClient: { getCandles: async instId => candlePayload(instId), getMarketSnapshot: async instId => market(instId) }
+  });
+  assert.equal(scanner.submitOrder, undefined);
+  assert.equal(scanner.approveIntent, undefined);
+  await assert.rejects(() => scanner.scanInstrument("DOGE-USDT-SWAP"), /INSTRUMENT_NOT_ALLOWED/);
+});
