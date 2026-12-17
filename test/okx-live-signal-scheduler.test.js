@@ -374,3 +374,52 @@ test("scheduled handler logs only a sanitized failure code", async () => {
   assert.deepEqual(messages, [["LIVE_SIGNAL_CRON_FAILED", { code: "LIVE_SIGNAL_CRON_CONFIG_INVALID" }]]);
   assert.equal(JSON.stringify(messages).includes(token), false);
 });
+
+
+test("Durable Object fails closed on malformed pending and sent timestamps", async () => {
+  const key = "live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP";
+  const replacementId = "66666666-6666-4666-8666-666666666666";
+  const malformedRecords = [
+    { state: "pending", claimId },
+    { state: "pending", claimId, createdAt: "not-a-timestamp" },
+    { state: "sent" },
+    { state: "sent", updatedAt: "not-a-timestamp" },
+    { state: "sent", updatedAt: Date.now() + 1000 }
+  ];
+
+  for (const record of malformedRecords) {
+    const { data, storage } = createStorage();
+    const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+    data.set(key, record);
+    const response = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "claim", key, claimId: replacementId })
+    }));
+    const result = await response.json();
+    assert.equal(result.claimed, false, JSON.stringify(record));
+    assert.deepEqual(data.get(key), record);
+  }
+});
+
+test("Durable Object rejects zero, fractional, future, and stale market timestamps at begin_send", async () => {
+  const key = "live-signal-v1:ETH-USDT-SWAP:WATCH_LONG_SETUP";
+  const invalidTimestamps = [0, Date.now() + 1000, Date.now() - 30001, 123.5, "not-a-timestamp"];
+
+  for (const marketDataTimestamp of invalidTimestamps) {
+    const { data, storage } = createStorage();
+    const coordinator = new OkxLiveSignalDedupeCoordinator({ storage });
+    const currentClaimId = "77777777-7777-4777-8777-777777777777";
+    const claim = await coordinator.fetch(new Request("https://dedupe.internal/claim", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "claim", key, claimId: currentClaimId })
+    }));
+    assert.equal((await claim.json()).claimed, true);
+
+    const response = await coordinator.fetch(new Request("https://dedupe.internal/begin_send", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "begin_send", key, claimId: currentClaimId, marketDataTimestamp })
+    }));
+    assert.equal((await response.json()).started, false, String(marketDataTimestamp));
+    assert.equal(data.get(key).state, "pending");
+  }
+});
