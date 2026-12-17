@@ -1,8 +1,8 @@
 /**
  * Durable Object coordinator for atomic, fail-closed signal-alert deduplication.
  * Abandoned pre-send reservations may be reclaimed after a bounded lease.
- * Ambiguous deliveries remain blocked; explicit Telegram API rejections may
- * be retried after a bounded, owner-checked retry deadline.
+ * Ambiguous sends remain blocked; only explicit Telegram Bot API 4xx
+ * rejections may be retried after their persisted retry deadline.
  */
 const KEY_PATTERN = /^live-signal-v1:(BTC-USDT-SWAP|ETH-USDT-SWAP):WATCH_LONG_SETUP$/;
 const CLAIM_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
