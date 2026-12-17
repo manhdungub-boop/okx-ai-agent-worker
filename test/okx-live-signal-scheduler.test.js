@@ -25,12 +25,14 @@ const payload = {
 function envWith({ kv = new Map(), scanResponse, telegramResponse } = {}) {
   const sent = [];
   const writes = [];
+  const deleted = [];
   const store = {
     async get(key) { return kv.get(key) ?? null; },
-    async put(key, value, options) { kv.set(key, value); writes.push({ key, value, options }); }
+    async put(key, value, options) { kv.set(key, value); writes.push({ key, value, options }); },
+    async delete(key) { kv.delete(key); deleted.push(key); }
   };
   return {
-    sent, writes, kv,
+    sent, writes, deleted, kv,
     env: {
       OKX_LIVE_SIGNAL_SCAN_CRON_ENABLED: "true",
       CRON_TOKEN: token,
@@ -80,8 +82,11 @@ test("signal scheduler sends a qualified read-only alert once and stores a six-h
   assert.equal(fixture.sent.length, 1);
   assert.equal(fixture.sent[0].body.chat_id, "123456");
   assert.match(fixture.sent[0].body.text, /KHÔNG tự đặt lệnh/);
-  assert.equal(fixture.writes.length, 1);
+  assert.equal(fixture.writes.length, 2);
+  assert.deepEqual(JSON.parse(fixture.writes[0].value), { state: "pending", reservedAt: now });
+  assert.deepEqual(JSON.parse(fixture.writes[1].value), { state: "sent", sentAt: now });
   assert.equal(fixture.writes[0].options.expirationTtl, 21600);
+  assert.equal(fixture.writes[1].options.expirationTtl, 21600);
 });
 
 test("signal scheduler refuses an alert if any approved instrument or risk cap is violated", async () => {
@@ -153,7 +158,19 @@ test("signal scheduler rejects Telegram failures without marking the signal as d
   await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
   }), /LIVE_SIGNAL_TELEGRAM_SEND_FAILED/);
-  assert.equal(fixture.writes.length, 0);
+  assert.equal(fixture.writes.length, 1);
+  assert.equal(fixture.deleted.length, 1);
+});
+
+test("signal scheduler preserves a pending reservation when Telegram delivery is uncertain", async () => {
+  const fixture = envWith();
+  fixture.fetchImpl = async () => { throw new Error("network interrupted"); };
+  await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  }), /LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN/);
+  assert.equal(fixture.writes.length, 1);
+  assert.equal(fixture.deleted.length, 0);
+  assert.equal(JSON.parse(fixture.kv.get("live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP")).state, "pending");
 });
 
 test("signal scheduler configuration keeps its two-minute Cron disabled and Preview-only", async () => {
