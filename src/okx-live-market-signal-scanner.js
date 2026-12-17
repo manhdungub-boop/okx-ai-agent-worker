@@ -129,7 +129,8 @@ export function createOkxLiveMarketSignalScanner({
       market: Object.freeze({
         markPrice: market.markPrice, lastPrice: market.lastPrice,
         bidPrice: market.bidPrice, askPrice: market.askPrice,
-        fundingRate: market.fundingRate, marketDataTimestamp: market.marketDataTimestamp,\n        marketDataAgeMs: now - market.marketDataTimestamp,
+        fundingRate: market.fundingRate, marketDataTimestamp: market.marketDataTimestamp,
+        marketDataAgeMs: now - market.marketDataTimestamp,
         contractValue: market.contractValue, contractValueCurrency: market.contractValueCurrency,
         lotSize: market.lotSize, minSize: market.minSize, tickSize: market.tickSize
       }),
