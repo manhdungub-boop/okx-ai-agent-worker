@@ -14,7 +14,7 @@ const plan = {
 };
 const item = {
   instrumentId: "BTC-USDT-SWAP", alert: "WATCH_LONG_SETUP",
-  signal: { signal: "BULLISH_SETUP" }, market: { marketDataAgeMs: 1000 },
+  signal: { signal: "BULLISH_SETUP" }, market: { marketDataAgeMs: 1000, marketDataTimestamp: now - 1000 },
   riskPlan: plan, execution: { eligible: false, ordersSubmitted: false }
 };
 const payload = {
@@ -83,9 +83,12 @@ test("signal scheduler sends a qualified read-only alert once and stores a six-h
   assert.equal(fixture.sent[0].body.chat_id, "123456");
   assert.match(fixture.sent[0].body.text, /KHÔNG tự đặt lệnh/);
   assert.equal(fixture.writes.length, 2);
+  assert.match(fixture.writes[0].key, /:pending$/);
+  assert.match(fixture.writes[1].key, /:sent$/);
+  assert.notEqual(fixture.writes[0].key, fixture.writes[1].key);
   assert.deepEqual(JSON.parse(fixture.writes[0].value), { state: "pending", reservedAt: now });
   assert.deepEqual(JSON.parse(fixture.writes[1].value), { state: "sent", sentAt: now });
-  assert.equal(fixture.writes[0].options.expirationTtl, 21600);
+  assert.equal(fixture.writes[0].options.expirationTtl, 60);
   assert.equal(fixture.writes[1].options.expirationTtl, 21600);
 });
 
@@ -110,6 +113,44 @@ test("signal scheduler refuses an alert if any approved instrument or risk cap i
     assert.equal(fixture.sent.length, 0);
     assert.equal(fixture.writes.length, 0);
   }
+});
+
+test("signal scheduler rechecks per-instrument market freshness immediately before delivery", async () => {
+  const fixture = envWith();
+  const ticks = [now, now, now + 200];
+  fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
+    ...payload,
+    results: [{
+      ...item,
+      market: { ...item.market, marketDataTimestamp: now - 29900 }
+    }]
+  }), { status: 200 });
+  const result = await runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => ticks.shift() ?? now + 200
+  });
+  assert.equal(result.alertsSent, 0);
+  assert.equal(result.alertsSuppressed, 1);
+  assert.equal(fixture.sent.length, 0);
+  assert.equal(fixture.writes.length, 1);
+  assert.match(fixture.writes[0].key, /:pending$/);
+  assert.equal(fixture.writes[0].options.expirationTtl, 60);
+});
+
+test("signal scheduler skips market data already older than the 30-second limit", async () => {
+  const fixture = envWith();
+  fixture.env.SIGNAL_PREVIEW.fetch = async () => new Response(JSON.stringify({
+    ...payload,
+    results: [{
+      ...item,
+      market: { ...item.market, marketDataTimestamp: now - 30001 }
+    }]
+  }), { status: 200 });
+  const result = await runOkxLiveSignalCronWorker(fixture.env, {
+    fetchImpl: fixture.fetchImpl, clock: () => now
+  });
+  assert.equal(result.alertsSent, 0);
+  assert.equal(fixture.sent.length, 0);
+  assert.equal(fixture.writes.length, 0);
 });
 
 test("signal scheduler suppresses an identical alert already present in KV", async () => {
@@ -159,7 +200,9 @@ test("signal scheduler rejects Telegram failures without marking the signal as d
     fetchImpl: fixture.fetchImpl, clock: () => now
   }), /LIVE_SIGNAL_TELEGRAM_SEND_FAILED/);
   assert.equal(fixture.writes.length, 1);
-  assert.equal(fixture.deleted.length, 1);
+  assert.equal(fixture.deleted.length, 0);
+  assert.match(fixture.writes[0].key, /:pending$/);
+  assert.equal(fixture.writes[0].options.expirationTtl, 60);
 });
 
 test("signal scheduler preserves a pending reservation when Telegram delivery is uncertain", async () => {
@@ -168,9 +211,12 @@ test("signal scheduler preserves a pending reservation when Telegram delivery is
   await assert.rejects(() => runOkxLiveSignalCronWorker(fixture.env, {
     fetchImpl: fixture.fetchImpl, clock: () => now
   }), /LIVE_SIGNAL_TELEGRAM_SEND_UNCERTAIN/);
-  assert.equal(fixture.writes.length, 1);
+  assert.equal(fixture.writes.length, 2);
   assert.equal(fixture.deleted.length, 0);
-  assert.equal(JSON.parse(fixture.kv.get("live-signal-v1:BTC-USDT-SWAP:WATCH_LONG_SETUP")).state, "pending");
+  assert.match(fixture.writes[0].key, /:pending$/);
+  assert.match(fixture.writes[1].key, /:uncertain$/);
+  assert.equal(fixture.writes[0].options.expirationTtl, 60);
+  assert.equal(fixture.writes[1].options.expirationTtl, 21600);
 });
 
 test("signal scheduler configuration keeps its two-minute Cron disabled and Preview-only", async () => {
