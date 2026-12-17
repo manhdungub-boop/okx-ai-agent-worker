@@ -60,7 +60,8 @@ function analyzeOkxMarketSignal(payload, instrument, bar = "5m", nowMs = Date.no
   const fastEma = ema(closes.slice(-Math.max(60, closes.length)), 9);
   const slowEma = ema(closes.slice(-Math.max(60, closes.length)), 21);
   const rsi14 = rsi(closes, 14);
-  const recent = unique.slice(-14);
+  // ATR(14) needs 14 true ranges, which require 15 candle closes.
+  const recent = unique.slice(-15);
   const trueRanges = recent.slice(1).map((c, i) => Math.max(
     c.high - c.low,
     Math.abs(c.high - recent[i].close),
