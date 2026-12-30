@@ -118,3 +118,36 @@ test("Live reconciliation coalesces concurrent requests per intent but permits d
   assert.equal(firstResult.intentId, "intent-1");
   assert.equal(independentResult.intentId, "intent-2");
 });
+
+
+test("monitor RPC method adds no SQL after cold-start initialization has completed", async () => {
+  const token = "s".repeat(48);
+  const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => 1000);
+  const ctx = contextFixture();
+  const instance = new LiveLedger(ctx, {
+    OKX_LIVE_REVIEWER_SCOPE_ID: "okx-live-reviewer-preview-v1",
+    OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
+    OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token
+  });
+
+  // A cold start initializes reviewer tables and, when configured, the
+  // execution ledger. Await both promises before measuring the RPC method.
+  await instance.ready;
+  await instance.executionLedgerReady;
+  const statementsAfterInitialization = ctx.statements.length;
+  assert.ok(statementsAfterInitialization > 3);
+
+  assert.deepEqual(instance.verifyExecutionMonitorRpc({ internalRpcSecret: token }), {
+    status: "OK",
+    mode: "live",
+    scopeId: "okx-live-execution-preview-v1",
+    readOnly: true,
+    exchangeOrderWrites: false
+  });
+  assert.equal(ctx.statements.length, statementsAfterInitialization);
+  assert.throws(
+    () => instance.verifyExecutionMonitorRpc({ internalRpcSecret: "wrong" }),
+    /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
+  );
+  assert.equal(ctx.statements.length, statementsAfterInitialization);
+});

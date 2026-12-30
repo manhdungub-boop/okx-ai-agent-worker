@@ -290,6 +290,20 @@ export function createOkxLiveReviewerLedgerRpcClass(DurableObjectBase, operation
 
     async claimExecutionSubmission(input) { return (await this.#getExecutionLedger()).claimSubmission(input); }
     async recordExecutionSubmissionOutcome(input) { return (await this.#getExecutionLedger()).recordSubmissionOutcome(input); }
+    /** Side-effect-free authenticated connectivity probe for the isolated Preview monitor. */
+    verifyExecutionMonitorRpc(input = {}) {
+      if (!constantTimeEqual(input?.internalRpcSecret, this.#executionMonitorRpcSecret)) {
+        fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
+      }
+      return Object.freeze({
+        status: "OK",
+        mode: "live",
+        scopeId: this.#env?.OKX_LIVE_EXECUTION_SCOPE_ID ?? null,
+        readOnly: true,
+        exchangeOrderWrites: false
+      });
+    }
+
     async recordExecutionReconciliation(input = {}) {
       if (!constantTimeEqual(input?.internalRpcSecret, this.#executionMonitorRpcSecret)) {
         fail("LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED");
