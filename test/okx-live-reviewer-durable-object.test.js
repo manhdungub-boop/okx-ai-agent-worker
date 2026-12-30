@@ -120,7 +120,7 @@ test("Live reconciliation coalesces concurrent requests per intent but permits d
 });
 
 
-test("authenticated monitor RPC ping is side-effect-free and returns only Preview read-only state", async () => {
+test("monitor RPC method adds no SQL after cold-start initialization has completed", async () => {
   const token = "s".repeat(48);
   const LiveLedger = createOkxLiveReviewerLedgerRpcClass(Base, () => 1000);
   const ctx = contextFixture();
@@ -129,7 +129,14 @@ test("authenticated monitor RPC ping is side-effect-free and returns only Previe
     OKX_LIVE_EXECUTION_SCOPE_ID: "okx-live-execution-preview-v1",
     OKX_LIVE_EXECUTION_MONITOR_CRON_TOKEN: token
   });
-  const statementsBefore = ctx.statements.length;
+
+  // A cold start initializes reviewer tables and, when configured, the
+  // execution ledger. Await both promises before measuring the RPC method.
+  await instance.ready;
+  await instance.executionLedgerReady;
+  const statementsAfterInitialization = ctx.statements.length;
+  assert.ok(statementsAfterInitialization > 3);
+
   assert.deepEqual(instance.verifyExecutionMonitorRpc({ internalRpcSecret: token }), {
     status: "OK",
     mode: "live",
@@ -137,10 +144,10 @@ test("authenticated monitor RPC ping is side-effect-free and returns only Previe
     readOnly: true,
     exchangeOrderWrites: false
   });
-  assert.equal(ctx.statements.length, statementsBefore);
+  assert.equal(ctx.statements.length, statementsAfterInitialization);
   assert.throws(
     () => instance.verifyExecutionMonitorRpc({ internalRpcSecret: "wrong" }),
     /LIVE_EXECUTION_RECONCILIATION_AUTH_REQUIRED/
   );
-  assert.equal(ctx.statements.length, statementsBefore);
+  assert.equal(ctx.statements.length, statementsAfterInitialization);
 });
